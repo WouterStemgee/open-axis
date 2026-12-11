@@ -36,6 +36,29 @@ tells the agent exactly what *its own change* made worse, at the moment it can s
 - **Private by design.** No account, no telemetry, no network unless you turn it on, and it never
   executes the code it analyses.
 
+## Quick start
+
+Open Axis is not on PyPI yet. With [uv](https://docs.astral.sh/uv/) you can run it straight from
+this repository:
+
+```bash
+uv tool install git+https://github.com/WouterStemgee/open-axis
+```
+
+Then, in any git repository:
+
+```bash
+open-axis check       # what did my change make worse, compared with the base branch?
+open-axis ratings     # maintainability ratings of the whole system
+open-axis findings    # refactoring candidates, highest impact first
+open-axis init        # write open-axis.toml with the defaults
+```
+
+`open-axis check --format markdown|json|sarif|junit|github` produces reports for pull requests and
+CI, and `--fail-on objectives` turns the verdict into an exit code. Version 0.1 covers the unit
+properties and duplication; the agent plugin, architecture, security and open-source health follow
+in the next milestones.
+
 ## How it works
 
 ```mermaid

@@ -1,0 +1,109 @@
+"""``open-axis init`` and ``open-axis doctor`` (SPEC §13)."""
+
+from __future__ import annotations
+
+import platform
+from collections import Counter
+from importlib.metadata import version
+from pathlib import Path
+
+from open_axis import __version__, git
+from open_axis.analysis import scope_rules
+from open_axis.config import Config
+from open_axis.model import load_model
+from open_axis.scope import ScopeRules, classify
+
+GITIGNORE_ENTRIES = (".open-axis/reports/", ".open-axis/handovers/", ".open-axis/cache/")
+GITATTRIBUTES_ENTRY = ".open-axis/triage.jsonl merge=union"
+CONFIG_TEMPLATE = """\
+# Open Axis configuration. Every key is optional; see docs/SPEC.md §14 for all of them.
+# https://github.com/WouterStemgee/open-axis
+
+[project]
+base = "{base}"                # base branch for change checks; empty: detect
+
+[scope]
+exclude = []                   # gitignore-style globs to leave out entirely
+test = []                      # extra test-code patterns
+generated = []                 # extra generated-code patterns
+
+[objectives]
+maintainability = 3.5
+"""
+
+
+def initialise(repo: Path) -> list[str]:
+    """Write ``open-axis.toml`` (never overwriting) and ignore local state in ``.gitignore``."""
+    messages = []
+    config = repo / "open-axis.toml"
+    if config.exists():
+        messages.append("open-axis.toml already exists; left unchanged")
+    else:
+        base = git.resolve_base_ref(repo, None) or ""
+        config.write_text(CONFIG_TEMPLATE.format(base=base), encoding="utf-8")
+        messages.append(f"wrote open-axis.toml (base branch: {base or 'detect'})")
+    added = _ignore_local_state(repo / ".gitignore")
+    if _mark_union_merge(repo / ".gitattributes"):
+        messages.append("marked the triage ledger merge=union in .gitattributes")
+    messages.append(
+        f"added {', '.join(added)} to .gitignore"
+        if added
+        else ".gitignore already ignores local state"
+    )
+    return messages
+
+
+def _ignore_local_state(gitignore: Path) -> list[str]:
+    existing = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
+    missing = [entry for entry in GITIGNORE_ENTRIES if entry not in existing]
+    if missing:
+        prefix = "" if not existing or existing[-1] == "" else "\n"
+        block = prefix + "# Open Axis local state\n" + "\n".join(missing) + "\n"
+        with gitignore.open("a", encoding="utf-8") as handle:
+            handle.write(block)
+    return missing
+
+
+def _mark_union_merge(gitattributes: Path) -> bool:
+    existing = gitattributes.read_text(encoding="utf-8") if gitattributes.exists() else ""
+    if GITATTRIBUTES_ENTRY in existing.splitlines():
+        return False
+    separator = "" if not existing or existing.endswith("\n") else "\n"
+    gitattributes.write_text(f"{existing}{separator}{GITATTRIBUTES_ENTRY}\n", encoding="utf-8")
+    return True
+
+
+def diagnose(repo: Path, config: Config) -> list[str]:
+    """Describe what Open Axis sees and can do in this repository."""
+    base_ref = git.resolve_base_ref(repo, config.get("project", "base") or None)
+    model = load_model(str(config.get("model", "name")), config.get("model", "thresholds") or None)
+    versions = f"Python {platform.python_version()}, lizard {version('lizard')}"
+    source = config.source.name if config.source else "defaults (no open-axis.toml)"
+    lines = [
+        f"open-axis {__version__} ({versions})",
+        f"repository: {repo}",
+        f"configuration: {source}",
+        f"base branch: {base_ref or 'none found'}",
+        f"model: {model.label}",
+        f"network: {'enabled' if config.get('network', 'enabled') else 'disabled'}",
+        "",
+        "files by category:",
+    ]
+    lines += [f"  {name:<11} {count}" for name, count in _categories(repo, scope_rules(config))]
+    lines += ["", "capabilities:", "  maintainability  available"]
+    lines += [
+        f"  {name:<16} arrives in a later release"
+        for name in ("architecture", "security", "reliability", "open-source")
+    ]
+    return lines
+
+
+def _categories(repo: Path, rules: ScopeRules) -> list[tuple[str, int]]:
+    counts: Counter[str] = Counter()
+    for path in git.list_files(repo):
+        file = repo / path
+        head = file.read_bytes()[:4096] if file.is_file() else b""
+        classified = classify(path, head, rules)
+        language = f" ({classified.language.name})" if classified.language else ""
+        counts[f"{classified.category.value}{language}"] += 1
+    return sorted(counts.items())
