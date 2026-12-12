@@ -149,7 +149,13 @@ _GLOB_LISTS = {
     ("reliability", "exclude"),
 }
 # The security and reliability models whose CWE mappings ship with Open Axis (SPEC §9.3.2).
-SECURITY_MODELS = ("owasp-top10-2021", "owasp-top10-2025", "cwe-top25", "iso-5055-security")
+SECURITY_MODELS = (
+    "owasp-top10-2021",
+    "owasp-top10-2025",
+    "cwe-top25",
+    "iso-5055-security",
+    "owasp-asvs-4",
+)
 RELIABILITY_MODELS = ("reliability-top10", "iso-5055-reliability")
 _CHOICES = {
     ("security", "model"): SECURITY_MODELS,

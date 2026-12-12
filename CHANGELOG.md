@@ -8,6 +8,13 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- The security model `owasp-asvs-4`: findings categorised by OWASP ASVS 4.0 chapters (V1–V14),
+  from the CWEs that ASVS 4.0.3 lists per requirement (part of #35). Its data file is derived from
+  ASVS and licensed CC BY-SA 4.0 (NOTICE); the package's licence expression is now
+  `Apache-2.0 AND CC-BY-SA-4.0`.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

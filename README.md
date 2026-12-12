@@ -110,6 +110,8 @@ good place to start. Report security issues privately as described in [SECURITY.
 
 ## License
 
-[Apache License 2.0](LICENSE). Open Axis is an independent open-source project. It is not
+[Apache License 2.0](LICENSE), except the OWASP ASVS 4.0 security model's data file, which is
+derived from OWASP ASVS and licensed [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt); see
+[NOTICE](NOTICE) for every third-party source. Open Axis is an independent open-source project. It is not
 affiliated with, endorsed by, or compatible by certification with any commercial code-quality
 product. Product names mentioned in the documentation are trademarks of their owners.

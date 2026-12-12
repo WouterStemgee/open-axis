@@ -7,10 +7,14 @@ still get one. Ancestors are found through the view's own ChildOf relations when
 parents only when the primary line finds nothing. When several ancestors at the same distance are
 listed, the one with the lowest CWE number decides, so an inherited CWE has one category.
 
-Usage (needs network access once, to download the catalog):
+The OWASP ASVS 4.0 model takes its categories from the ASVS chapters and its CWEs from the
+requirements of ASVS 4.0.3's machine-readable release; the standard is licensed CC BY-SA 4.0, and
+so is that model's file (NOTICE).
+
+Usage (needs network access once, to download the catalog and ASVS):
 
     python scripts/build_security_models.py --download
-    python scripts/build_security_models.py --catalog path/to/cwec_v5.0.xml
+    python scripts/build_security_models.py --catalog path/to/cwec_v5.0.xml --asvs path/to/asvs.json
 
 The output in `src/open_axis/data/security_models/` is committed; Open Axis never downloads it at
 run time.
@@ -28,6 +32,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 CATALOG_URL = "https://cwe.mitre.org/data/xml/cwec_latest.xml.zip"
 OUTPUT = Path(__file__).resolve().parent.parent / "src" / "open_axis" / "data" / "security_models"
@@ -45,7 +50,15 @@ MODELS = {
     "iso-5055-security": ("1305", "grouping:1308"),
     "iso-5055-reliability": ("1305", "grouping:1306"),
     "reliability-top10": ("", "curated"),
+    "owasp-asvs-4": ("", "asvs"),
 }
+# OWASP ASVS 4.0.3, machine-readable release: each requirement lists its CWEs. The standard is
+# licensed CC BY-SA 4.0, and so is the model built from it (NOTICE).
+ASVS_URL = (
+    "https://raw.githubusercontent.com/OWASP/ASVS/v4.0.3/4.0/docs_en/"
+    "OWASP%20Application%20Security%20Verification%20Standard%204.0.3-en.json"
+)
+ASVS_LICENSE = "CC-BY-SA-4.0"
 # Open Axis's own reliability model (SPEC §9.4): its categories and the CWEs placed in them.
 # Inter-process communication has no CWE assigned yet.
 RELIABILITY_TOP10 = {
@@ -115,8 +128,10 @@ class Catalog:
         return item.get("Name", "") if item is not None else ""
 
 
-def build(catalog: Catalog, model: str) -> dict[str, object]:
+def build(catalog: Catalog, model: str, asvs: dict[str, Any] | None = None) -> dict[str, object]:
     view, how = MODELS[model]
+    if how == "asvs":
+        return _asvs_model(catalog, model, asvs or {})
     if how == "curated":
         categories, direct = _curated()
     elif how == "groupings":
@@ -140,6 +155,34 @@ def build(catalog: Catalog, model: str) -> dict[str, object]:
 
 
 Built = tuple[dict[str, str], dict[str, set[str]]]
+
+
+def _asvs_model(catalog: Catalog, model: str, asvs: dict[str, Any]) -> dict[str, object]:
+    """ASVS chapters as categories, from the CWEs each requirement lists; a CWE no requirement
+    lists takes the chapters of its nearest listed ancestor in the Research Concepts view."""
+    categories: dict[str, str] = {}
+    direct: dict[str, set[str]] = defaultdict(set)
+    for chapter in asvs["Requirements"]:
+        categories[chapter["Shortcode"]] = chapter["Name"]
+        for section in chapter["Items"]:
+            for requirement in section["Items"]:
+                for cwe in requirement.get("CWE") or []:
+                    direct[str(cwe)].add(chapter["Shortcode"])
+    chapters = {code: int(code[1:]) for code in categories}  # V1 .. V14, in that order
+    mapping = {cwe: sorted(found, key=chapters.__getitem__) for cwe, found in direct.items()}
+    for cwe in catalog.weaknesses:
+        if cwe not in mapping and (inherited := _inherited(catalog, str(cwe), direct, "")):
+            mapping[str(cwe)] = sorted(inherited, key=chapters.__getitem__)
+    return {
+        "model": model,
+        "source": (
+            f"OWASP ASVS {asvs['Version']} (CC BY-SA 4.0), requirement CWEs; inherited along "
+            f"MITRE CWE {catalog.version} ({catalog.date})"
+        ),
+        "license": ASVS_LICENSE,
+        "categories": dict(sorted(categories.items(), key=lambda item: int(item[0][1:]))),
+        "cwe": dict(sorted(mapping.items(), key=lambda item: int(item[0]))),
+    }
 
 
 def _curated() -> Built:
@@ -214,16 +257,27 @@ def _nearest(
     return set()
 
 
+def _load_asvs(path: Path | None) -> dict[str, Any]:
+    if path is not None:
+        loaded: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return loaded
+    with urllib.request.urlopen(ASVS_URL, timeout=120) as response:
+        downloaded: dict[str, Any] = json.loads(response.read())
+        return downloaded
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--download", action="store_true", help=f"download {CATALOG_URL}")
     source.add_argument("--catalog", type=Path, help="a downloaded cwec_*.xml file")
+    parser.add_argument("--asvs", type=Path, help=f"a downloaded ASVS 4.0.3 JSON ({ASVS_URL})")
     arguments = parser.parse_args()
     catalog = Catalog(load_catalog(arguments))
+    asvs = _load_asvs(arguments.asvs)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     for model in MODELS:
-        data = build(catalog, model)
+        data = build(catalog, model, asvs)
         target = OUTPUT / f"{model}.json"
         target.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"{target.name}: {len(data['categories'])} categories, {len(data['cwe'])} CWEs")
