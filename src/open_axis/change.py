@@ -23,6 +23,7 @@ from open_axis.analysis import (
 )
 from open_axis.config import Config
 from open_axis.findings import Finding
+from open_axis.layout import layout_of
 from open_axis.maintainability import MaintainabilityRatings, metric_value
 from open_axis.model import UNIT_PROPERTIES, Model
 from open_axis.rating import Risk, risk_category
@@ -120,7 +121,7 @@ def snapshots(
 ) -> tuple[Snapshot, Snapshot]:
     """Analyse the base revision and the working side of the change."""
     rules = scope_rules(config)
-    depth = int(config.get("maintainability", "component_depth"))
+    layout = layout_of(config)
     read = _index_reader(repo) if change.staged else _disk_reader(repo)
     base_sources = revision_sources(repo, change.base) if change.base else {}
     if change.head is not None:
@@ -128,8 +129,8 @@ def snapshots(
     else:
         work_sources = _apply(change, base_sources, read)
     fixes = corrections(config)
-    base = analyse_sources(base_sources, rules, model, depth, corrections=fixes)
-    return base, analyse_sources(work_sources, rules, model, depth, corrections=fixes)
+    base = analyse_sources(base_sources, rules, model, layout, corrections=fixes)
+    return base, analyse_sources(work_sources, rules, model, layout, corrections=fixes)
 
 
 def _disk_reader(repo: Path) -> Callable[[str], bytes | None]:

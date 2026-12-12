@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from functools import cached_property
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from open_axis import (
@@ -35,6 +35,7 @@ from open_axis.config import Config
 from open_axis.deadlines import summary
 from open_axis.findings import SCHEMA_VERSION, SEVERITIES, Finding
 from open_axis.findings_models import ModelFindings, enabled
+from open_axis.layout import layout_of
 from open_axis.maintainability import MaintainabilityRatings
 from open_axis.model import Model
 from open_axis.open_source import OpenSourceResult
@@ -81,7 +82,7 @@ def working_snapshot(repo: Path, config: Config, model: Model) -> Snapshot:
         working_tree_sources(repo),
         scope_rules(config),
         model,
-        int(config.get("maintainability", "component_depth")),
+        layout_of(config),
         corrections=corrections(config),
     )
 
@@ -132,9 +133,7 @@ def analyse_repository(
 def architecture_settings(config: Config) -> Settings:
     """The architecture model's settings from configuration."""
     return Settings(
-        roots=tuple(
-            PurePosixPath(root).as_posix() for root in config.get("project", "source_roots")
-        ),
+        layout=layout_of(config),
         utility=tuple(config.get("architecture", "utility")),
         process_metrics=bool(config.get("architecture", "process_metrics")),
         history_months=int(config.get("architecture", "history_months")),
