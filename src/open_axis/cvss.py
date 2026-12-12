@@ -152,6 +152,10 @@ def _macrovector(metrics: dict[str, str]) -> str:
     return f"{eq1}{eq2}{eq3}{eq4}{eq5}{eq6}"
 
 
+_STEP = 0.1  # a score's resolution, which the severity distances are expressed in
+_EQUIVALENCES = ("eq1", "eq2", "eq3eq6", "eq4", "eq5")
+
+
 def _score4(metrics: dict[str, str]) -> float:
     missing = [metric for metric in _BASE4 if metric not in metrics]
     if missing:
@@ -159,50 +163,63 @@ def _score4(metrics: dict[str, str]) -> float:
     if all(_value(metrics, metric) == "N" for metric in ("VC", "VI", "VA", "SC", "SI", "SA")):
         return 0.0
     tables = _tables()
-    lookup: dict[str, float] = tables["lookup"]
     macro = _macrovector(metrics)
     eq = [int(digit) for digit in macro]
+    lookup: dict[str, float] = tables["lookup"]
     value = lookup[macro]
+    distances = _severity_distances(metrics, macro, tables["max_composed"])
+    proportions = _proportions(_current(distances), _maxima(eq, tables["max_severity"]))
+    normalized = [
+        (value - lower) * proportions[name]
+        for name, lower in _next_lower(eq, lookup).items()
+        if lower is not None
+    ]
+    mean = sum(normalized) / len(normalized) if normalized else 0.0
+    result = min(max(value - mean, 0.0), 10.0)
+    # Halves round up; the epsilon keeps a value such as 5.65 from landing just below its half.
+    return math.floor(result * 10 + 0.5 + 1e-9) / 10
+
+
+def _next_lower(eq: list[int], lookup: dict[str, float]) -> dict[str, float | None]:
+    """The score of the next lower macrovector along each equivalence class."""
 
     def lower(*steps: int) -> float | None:
         key = "".join(str(level + step) for level, step in zip(eq, steps, strict=True))
         return lookup.get(key)
 
-    next_lower = {
+    return {
         "eq1": lower(1, 0, 0, 0, 0, 0),
         "eq2": lower(0, 1, 0, 0, 0, 0),
         "eq3eq6": _eq3eq6_lower(eq, lower),
         "eq4": lower(0, 0, 0, 1, 0, 0),
         "eq5": lower(0, 0, 0, 0, 1, 0),
     }
-    distances = _severity_distances(metrics, macro, tables["max_composed"])
-    current = {
+
+
+def _current(distances: dict[str, float]) -> dict[str, float]:
+    """The severity distance of the vector within each equivalence class's macrovector."""
+    return {
         "eq1": distances["AV"] + distances["PR"] + distances["UI"],
         "eq2": distances["AC"] + distances["AT"],
         "eq3eq6": sum(distances[name] for name in ("VC", "VI", "VA", "CR", "IR", "AR")),
         "eq4": distances["SC"] + distances["SI"] + distances["SA"],
         "eq5": 0.0,
     }
-    severity = tables["max_severity"]
-    step = 0.1
-    maxima = {
-        "eq1": severity["eq1"][str(eq[0])] * step,
-        "eq2": severity["eq2"][str(eq[1])] * step,
-        "eq3eq6": severity["eq3eq6"][str(eq[2])][str(eq[5])] * step,
-        "eq4": severity["eq4"][str(eq[3])] * step,
+
+
+def _maxima(eq: list[int], severity: dict[str, Any]) -> dict[str, float]:  # Any: table JSON
+    """The largest severity distance within each equivalence class's macrovector."""
+    return {
+        "eq1": severity["eq1"][str(eq[0])] * _STEP,
+        "eq2": severity["eq2"][str(eq[1])] * _STEP,
+        "eq3eq6": severity["eq3eq6"][str(eq[2])][str(eq[5])] * _STEP,
+        "eq4": severity["eq4"][str(eq[3])] * _STEP,
     }
-    normalized = []
-    for name in ("eq1", "eq2", "eq3eq6", "eq4", "eq5"):
-        score_lower = next_lower[name]
-        if score_lower is None:
-            continue
-        available = value - score_lower
-        percent = 0.0 if name == "eq5" else current[name] / maxima[name]
-        normalized.append(available * percent)
-    mean = sum(normalized) / len(normalized) if normalized else 0.0
-    result = min(max(value - mean, 0.0), 10.0)
-    # Halves round up; the epsilon keeps a value such as 5.65 from landing just below its half.
-    return math.floor(result * 10 + 0.5 + 1e-9) / 10
+
+
+def _proportions(current: dict[str, float], maxima: dict[str, float]) -> dict[str, float]:
+    """How far into its macrovector the vector is, per class (eq5 has no distance)."""
+    return {name: 0.0 if name == "eq5" else current[name] / maxima[name] for name in _EQUIVALENCES}
 
 
 def _eq3eq6_lower(eq: list[int], lower: Callable[..., float | None]) -> float | None:
