@@ -405,7 +405,10 @@ def test_ruff_results_get_open_axis_severities_and_cwes() -> None:
         )
         return scanners._ruff_finding(found)
 
-    assert (ruff("b006").severity, ruff("b006").cwe) == ("low", (1188,))
+    from open_axis.builtin_rules import RULES_BY_ID  # noqa: PLC0415
+
+    mutable = RULES_BY_ID["reliability/open-axis/mutable-default-argument"].cwe
+    assert (ruff("b006").severity, ruff("b006").cwe) == ("low", mutable)
     assert (ruff("e722").severity, ruff("e722").cwe) == ("low", (396,))
     assert ruff("b904").severity == "low"
     assert ruff("ple0101").severity == "medium"
