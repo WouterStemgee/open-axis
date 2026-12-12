@@ -641,44 +641,58 @@ def ratings(assessments: Sequence[Assessment]) -> Ratings:
     rating and the geometric mean of the others."""
     measured = {
         dimension: [
-            str(item.counted(dimension))
-            for item in assessments
-            if item.counted(dimension) is not None
+            str(counted) for item in assessments if (counted := item.counted(dimension)) is not None
         ]
         for dimension in DIMENSIONS
     }
     dimensions: dict[str, float | None] = dict.fromkeys(DIMENSIONS)
-    if measured["license"]:
-        dimensions["license"] = license_rating(measured["license"])
-    if measured["vulnerability"]:
-        dimensions["vulnerability"] = vulnerability_rating(measured["vulnerability"])
-    for dimension, columns in AGE_SCALES.items():
-        ages = [
-            years
-            for item in assessments
-            if item.counted(dimension) is not None
-            and item.releases is not None
-            and (years := _years(item.releases, dimension)) is not None
-        ]
-        if ages:
-            dimensions[dimension] = min(
-                rate(PERCENT * sum(1 for age in ages if age > floor) / len(ages), scale)
-                for floor, scale in columns
-            )
-    if measured["management"]:
-        unmanaged_share = (
-            PERCENT * measured["management"].count("high") / len(measured["management"])
-        )
-        dimensions["management"] = rate(unmanaged_share, MANAGEMENT_SCALE)
+    dimensions["license"] = license_rating(measured["license"]) if measured["license"] else None
+    dimensions["vulnerability"] = (
+        vulnerability_rating(measured["vulnerability"]) if measured["vulnerability"] else None
+    )
+    for dimension in AGE_SCALES:
+        dimensions[dimension] = _age_rating(assessments, dimension)
+    dimensions["management"] = _management_rating(measured["management"])
+    return Ratings(dimensions, _overall(dimensions))
+
+
+def _age_rating(assessments: Sequence[Assessment], dimension: str) -> float | None:
+    """Freshness or activity: the worst rating over the dimension's age floors."""
+    ages = [
+        years
+        for item in assessments
+        if item.counted(dimension) is not None
+        and item.releases is not None
+        and (years := _years(item.releases, dimension)) is not None
+    ]
+    if not ages:
+        return None
+    return min(
+        rate(PERCENT * sum(1 for age in ages if age > floor) / len(ages), scale)
+        for floor, scale in AGE_SCALES[dimension]
+    )
+
+
+def _management_rating(risks: list[str]) -> float | None:
+    if not risks:
+        return None
+    return rate(PERCENT * risks.count("high") / len(risks), MANAGEMENT_SCALE)
+
+
+def _overall(dimensions: dict[str, float | None]) -> float | None:
+    """The minimum of the vulnerability rating and the geometric mean of the dimensions other
+    than vulnerability and stability."""
     others = [
         value
         for dimension, value in dimensions.items()
         if value is not None and dimension not in ("vulnerability", "stability")
     ]
-    mean = geometric_mean(others)
-    vulnerability = dimensions["vulnerability"]
-    parts = [value for value in (vulnerability, mean) if value is not None]
-    return Ratings(dimensions, min(parts) if parts else None)
+    parts = [
+        value
+        for value in (dimensions["vulnerability"], geometric_mean(others))
+        if value is not None
+    ]
+    return min(parts) if parts else None
 
 
 # Build output and dependency folders: binaries there are not copies someone checked in.
