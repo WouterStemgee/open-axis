@@ -8,6 +8,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Added
 
 - Explicit components, groups and flattening (`architecture.components`, `architecture.groups`,
@@ -26,6 +28,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   FastAPI, Express, NestJS, ASP.NET Core and Go (net/http, gin, echo). Calls come from requests,
   httpx, fetch, axios, Angular HttpClient, RestTemplate, WebClient, Feign, C# HttpClient and Go
   net/http. A call that two modules could serve gives no edge.
+
+### Changed
+
+- Globs in `[scope]`, `security.include`/`exclude` and `reliability.include`/`exclude` are
+  compiled when the configuration loads: an invalid glob is a configuration error that names its
+  key, instead of an internal error later.
+- Configuration errors raised by an MCP tool come back as tool errors, not internal errors.
+- The model file `spokeshave-2026` rates data coupling with its own points (rating kind
+  `points`).
 
 ## [0.6.0] - 2026-12-12
 
@@ -220,7 +231,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `spokeshave` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/spokeshave/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/spokeshave/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/WouterStemgee/spokeshave/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/WouterStemgee/spokeshave/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/WouterStemgee/spokeshave/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/WouterStemgee/spokeshave/compare/v0.3.0...v0.4.0
