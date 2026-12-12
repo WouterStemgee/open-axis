@@ -277,36 +277,46 @@ def analyse_sources(
     """Analyse file contents keyed by repository-relative path. Without a layout, top-level
     components are the directories directly below the source roots."""
     files = {path: _analyse_file(path, content, rules) for path, content in sorted(sources.items())}
-    duplication = detect(_comparable_files(files))
-    config_files = {
+    return Snapshot(
+        files,
+        detect(_comparable_files(files)),
+        model,
+        layout or Layout(roots=rules.source_roots),
+        rules.source_roots,
+        _config_files(sources, files, rules),
+        corrections or Corrections(),
+        script_heads=_script_heads(sources, files),
+        schema_files=_schema_files(sources, files),
+    )
+
+
+def _config_files(
+    sources: Mapping[str, bytes], files: Mapping[str, AnalysedFile], rules: ScopeRules
+) -> dict[str, bytes]:
+    """Dependency configuration of the system, and the files that its requirement files include
+    with `-r`, under the same scope rules: never from tests, vendored code or excluded paths."""
+    found = {
         path: sources[path]
-        for path, item in files.items()
+        for path in files
         if _is_dependency_config(path) and _config_category(path, sources[path], rules)
     }
-    # Files that requirement files include with `-r`, under the same scope rules: never from
-    # tests, vendored code or excluded paths.
     in_scope = {
         path: sources[path]
         for path, item in files.items()
         if item.file.category not in (Category.EXCLUDED, Category.VENDORED, Category.TEST)
     }
-    config_files |= {path: in_scope[path] for path in requirement_includes(in_scope)}
-    script_heads = {
+    return found | {path: in_scope[path] for path in requirement_includes(in_scope)}
+
+
+def _script_heads(
+    sources: Mapping[str, bytes], files: Mapping[str, AnalysedFile]
+) -> dict[str, bytes]:
+    """The first bytes of JavaScript files where a copied library may be (SPEC §9.5.1)."""
+    return {
         path: sources[path][:SCRIPT_HEAD_BYTES]
         for path, item in files.items()
         if path.endswith(".js") and item.file.category in LIBRARY_CATEGORIES
     }
-    return Snapshot(
-        files,
-        duplication,
-        model,
-        layout or Layout(roots=rules.source_roots),
-        rules.source_roots,
-        config_files,
-        corrections or Corrections(),
-        script_heads=script_heads,
-        schema_files=_schema_files(sources, files),
-    )
 
 
 SCRIPT_HEAD_BYTES = 1024
