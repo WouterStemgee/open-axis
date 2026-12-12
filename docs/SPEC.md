@@ -294,7 +294,8 @@ Open Axis has two kinds of models:
   findings with a status. You triage them.
 
 All models are versioned together under a model name. This specification defines
-`open-axis-2026`. A repository can pin a model with `model.name`; a new model version never
+`open-axis-2026.1`, the default, calibrated from the open benchmark, and the uncalibrated
+`open-axis-2026` it was derived from. A repository can pin a model with `model.name`; a new model version never
 silently changes the numbers of a pinned repository.
 
 ### 9.1 Maintainability
@@ -406,29 +407,33 @@ test quality.
 
 A risk-profile property is rated by comparing its cumulative percentages (LOC in `moderate` or worse,
 `high` or worse, `very high`) with the model's rating table ([§9.6](#96-ratings-objectives-and-trends)
-defines the interpolation). The `open-axis-2026` tables:
+defines the interpolation). The tables of the default model, `open-axis-2026.1`, calibrated from
+the open benchmark ([§9.6.5](#965-calibration-and-the-open-benchmark)):
 
 | Property | Stars | moderate or worse | high or worse | very high |
 |---|---|---|---|---|
-| Unit size | 5 / **4** / 3 / 2 | 24.0 / **48.0** / 72.0 / 100 | 12.1 / **24.2** / 36.3 / 54.5 | 4.6 / **9.1** / 13.7 / 20.5 |
-| Unit complexity | 5 / **4** / 3 / 2 | 10.4 / **20.7** / 31.1 / 46.6 | 3.8 / **7.5** / 11.3 / 16.9 | 0.6 / **1.1** / 1.7 / 2.5 |
-| Unit interfacing | 5 / **4** / 3 / 2 | 7.7 / **15.4** / 23.1 / 34.7 | 1.7 / **3.4** / 5.1 / 7.7 | 0.5 / **0.9** / 1.4 / 2.0 |
-| Module coupling | 5 / **4** / 3 / 2 | 4.9 / **9.7** / 14.6 / 21.8 | 2.7 / **5.3** / 8.0 / 11.9 | 0.9 / **1.8** / 2.7 / 4.1 |
+| Unit size | 5 / **4** / 3 / 2 | 22.7 / **48.0** / 60.0 / 75.0 | 7.2 / **24.2** / 30.3 / 43.3 | 2.3 / **9.1** / 11.7 / 31.0 |
+| Unit complexity | 5 / **4** / 3 / 2 | 11.4 / **20.7** / 31.7 / 50.7 | 1.9 / **7.5** / 17.7 / 31.1 | 0.3 / **1.1** / 7.1 / 16.1 |
+| Unit interfacing | 5 / **4** / 3 / 2 | 7.7 / **15.4** / 22.9 / 36.1 | 0.9 / **3.4** / 4.8 / 16.9 | 0.2 / **0.9** / 1.1 / 11.1 |
+| Module coupling | 5 / **4** / 3 / 2 | 2.4 / **9.7** / 40.4 / 75.7 | 1.3 / **5.3** / 31.5 / 60.3 | 0.5 / **1.8** / 20.2 / 36.3 |
 
 | System-level property | 5 stars | **4** | 3 | 2 |
 |---|---|---|---|---|
-| Duplication, % redundant LOC (at most) | 2.9 | **5.8** | 8.7 | 13.1 |
-| Component independence, % hidden LOC (at least) | 97.3 | **94.5** | 91.8 | 87.6 |
-| Component entanglement, violation degree % (at most) | 2.5 | **5.0** | 7.5 | 11.3 |
+| Duplication, % redundant LOC (at most) | 1.5 | **5.8** | 7.3 | 18.0 |
+| Component independence, % hidden LOC (at least) | 98.6 | **94.5** | 71.9 | 40.9 |
+| Component entanglement, violation degree % (at most) | 1.3 | **5.0** | 6.3 | 27.5 |
 
 The **bold 4-star columns** are the 4-star limits published in public maintainability guidance for
 producers ([§21](#21-references)), except component entanglement, whose published limit applies to
 a combined metric whose normalisation is not publicly documented; Open Axis's 5% is its own. The
-other columns are derived from the 4-star column (5 stars: × 0.5; 3 stars: × 1.5; 2 stars: × 2.25,
-capped at 100%; for component independence the factors apply to the exposed share) until the open
-benchmark calibrates them ([ADR 0006](adr/0006-open-quality-model.md)). Tables show values rounded
-half up to one decimal; the model data file holds the exact derived values. Every output that shows a rating names
-the model and marks it `uncalibrated` until then.
+other columns come from the open benchmark, bounded so that every band keeps a width of its own
+([§9.6.5](#965-calibration-and-the-open-benchmark)). The uncalibrated model
+`open-axis-2026`, which stays available with `model.name = "open-axis-2026"`, derives all three
+columns from the 4-star column (5 stars: × 0.5; 3 stars: × 1.5; 2 stars: × 2.25, capped at 100%;
+for component independence the factors apply to the exposed share). Tables show values rounded
+half up to one decimal; the model data files hold the exact values. Every output that shows a
+rating names the model and marks an uncalibrated model `uncalibrated`
+([ADR 0006](adr/0006-open-quality-model.md)).
 
 #### 9.1.9 Sub-characteristics and overall rating
 
@@ -1037,6 +1042,32 @@ changed on the current branch or in the working tree move to the top of their ti
 files without changes in the history period move down one tier. Vendored, generated and non-code
 files are excluded; test files form their own tier.
 
+#### 9.6.5 Calibration and the open benchmark
+
+The **open benchmark** ([benchmark.md](benchmark.md)) is a list of open-source repositories at
+pinned commits (`benchmark/repositories.toml`), and the measurement of each with Open Axis's
+default configuration (`benchmark/results/`): its production LOC, the cumulative risk profiles of
+the profile properties, and the system-level values (duplication, exposed share for component
+independence, component entanglement). `scripts/benchmark.py` pins, fetches (shallow clones,
+nothing is run) and measures them; `scripts/calibrate.py` derives a model from the results.
+
+For every cumulative column and system value, the 5-, 3- and 2-star maxima are the 5th, 65th and
+95th percentiles of the benchmark systems (sample quantiles, interpolating between ranks): the
+points a 5/30/30/30/5 distribution of stars would use. The 4-star maximum stays the published
+limit, so the benchmark's own systems are not spread 5/30/30/30/5. Every band keeps a width of its
+own, so that a small difference in a value never costs a whole star: the 5-star point lies between
+a quarter and three quarters of the 4-star limit, the 3-star point is at least 1.25 times the
+4-star limit, and the 2-star point at least 1.25 times the 3-star point; a percentile outside these
+bounds is moved to the nearest one. Percentages stop at 100%. Component independence and
+entanglement are calibrated only from systems whose top-level components communicate, since with
+one component, or none depending on another, independence is trivially complete. Values are
+rounded to two decimals. A calibrated model stores these
+points (`[scales]`) and is marked `calibrated`. A model with `model.thresholds` overrides is
+`custom` and not calibrated: an overridden 4-star limit derives that property's other points with
+the derivation factors again, and overridden risk categories drop every calibrated profile point. The architecture
+scales are not calibrated yet: they keep the published 4-star limits and the derived points
+([§9.2.4](#924-architecture-properties)). Every recalibration is an ADR.
+
 ## 10. Findings
 
 ### 10.1 Schema
@@ -1478,7 +1509,7 @@ vendored = []
 check_tests = false              # maintainability rules on test code in change checks
 
 [model]
-name = "open-axis-2026"
+name = "open-axis-2026.1"
 thresholds = {}                  # overrides, same shape as the model data file (§9.1.8)
 
 [objectives]
@@ -1939,7 +1970,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 
 ```text
 open-axis: failed. maintainability worsened (changed code 4.1 → 3.2, objective 3.5)
-model: open-axis-2026 (uncalibrated), base: origin/main
+model: open-axis-2026.1, base: origin/main
 
 1. src/checkout/discounts.py:88 apply_discount
    unit complexity 14 (was 6), guideline ≤ 5 [worsened, medium]

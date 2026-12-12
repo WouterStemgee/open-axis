@@ -17,7 +17,7 @@ from open_axis.rating import (
     unbounded_scale,
 )
 
-DEFAULT_MODEL = "open-axis-2026"
+DEFAULT_MODEL = "open-axis-2026.1"
 UNIT_PROPERTIES = ("unit_size", "unit_complexity", "unit_interfacing")
 PROFILE_PROPERTIES = (*UNIT_PROPERTIES, "module_coupling")
 
@@ -61,11 +61,16 @@ class Model:
 
 
 def load_model(name: str = DEFAULT_MODEL, overrides: dict[str, Any] | None = None) -> Model:
-    """Load a model by name, applying threshold overrides from configuration."""
+    """Load a model by name, applying threshold overrides from configuration. An overridden
+    model is `custom` and not calibrated: a 4-star limit that is overridden has its other points
+    derived from it, and other risk categories drop every calibrated profile point, since those
+    were measured with the model's own categories."""
     data = _read(name)
     if overrides:
         data = _merge(data, overrides)
         data["name"] = "custom"
+        data["calibrated"] = False
+        _drop_overridden_scales(data, overrides)
     try:
         return _build(data)
     except (KeyError, TypeError, ValueError) as error:
@@ -88,17 +93,33 @@ def _merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def _drop_overridden_scales(data: dict[str, Any], overrides: dict[str, Any]) -> None:
+    if "risk_categories" in overrides:
+        data.get("scales", {}).pop("profiles", None)
+    four_star = overrides.get("four_star", {})
+    for section in ("profiles", "system"):
+        for key in four_star.get(section, {}):
+            data.get("scales", {}).get(section, {}).pop(key, None)
+
+
 def _build(data: dict[str, Any]) -> Model:
     derivation = data["derivation"]
     factors = (float(derivation["five"]), float(derivation["three"]), float(derivation["two"]))
     profiles = data["four_star"]["profiles"]
     system = data["four_star"]["system"]
+    scales = data.get("scales", {})
+    profile_scales = {key: _profile_scales(values, factors) for key, values in profiles.items()}
+    profile_scales |= {
+        key: _explicit_profile(key, rows) for key, rows in scales.get("profiles", {}).items()
+    }
+    system_scales = {key: derived_scale(float(value), factors) for key, value in system.items()}
+    system_scales |= {key: _explicit(key, row) for key, row in scales.get("system", {}).items()}
     return Model(
         name=str(data["name"]),
         calibrated=bool(data["calibrated"]),
         risk_edges={key: _edges(value) for key, value in data["risk_categories"].items()},
-        profile_scales={key: _profile_scales(values, factors) for key, values in profiles.items()},
-        system_scales={key: derived_scale(float(value), factors) for key, value in system.items()},
+        profile_scales=profile_scales,
+        system_scales=system_scales,
         sub_characteristics={
             key: tuple(value) for key, value in data["sub_characteristics"].items()
         },
@@ -125,6 +146,19 @@ def _kind(kind: str) -> str:
     if kind not in _KINDS:
         raise ValueError(f"unknown rating kind {kind!r}")
     return kind
+
+
+def _explicit(key: str, row: list[float]) -> Scale:
+    """A calibrated scale: the 5-, 4-, 3- and 2-star maxima, in increasing order."""
+    five, four, three, two = (float(value) for value in row)
+    if not five <= four <= three <= two <= PERCENT:
+        raise ValueError(f"scales.{key}: the maxima must increase from 5 to 2 stars")
+    return Scale(five, four, three, two)
+
+
+def _explicit_profile(key: str, rows: list[list[float]]) -> tuple[Scale, Scale, Scale]:
+    moderate, high, very_high = (_explicit(key, row) for row in rows)
+    return (moderate, high, very_high)
 
 
 def _edges(values: list[int]) -> tuple[int, int, int]:

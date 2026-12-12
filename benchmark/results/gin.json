@@ -1,0 +1,39 @@
+{
+  "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+  "exclude": [],
+  "language": "go",
+  "loc_by_language": {
+    "go": 5364
+  },
+  "open-axis": "0.8.0.dev0",
+  "production_loc": 5364,
+  "profiles": {
+    "module_coupling": [
+      60.384,
+      33.7248,
+      10.9433
+    ],
+    "unit_complexity": [
+      29.4743,
+      18.1022,
+      9.1723
+    ],
+    "unit_interfacing": [
+      19.78,
+      1.6219,
+      0.2796
+    ],
+    "unit_size": [
+      35.645,
+      18.2699,
+      14.5973
+    ]
+  },
+  "repository": "gin",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 24.3102,
+    "duplication": 3.6167
+  },
+  "url": "https://github.com/gin-gonic/gin"
+}

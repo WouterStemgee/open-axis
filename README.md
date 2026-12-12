@@ -96,6 +96,7 @@ sequenceDiagram
 
 - [Specification](docs/SPEC.md): what Open Axis measures and how it behaves.
 - [Architecture](docs/architecture.md): shaping the component tree with configuration.
+- [Open benchmark](docs/benchmark.md): how the rating tables are calibrated.
 - [Architecture decision records](docs/adr/README.md): why.
 - [Roadmap](docs/ROADMAP.md): in which order it gets built.
 - [Prior art](docs/prior-art.md): how Open Axis relates to other tools.

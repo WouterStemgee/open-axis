@@ -1,0 +1,42 @@
+{
+  "commit": "6fb123e235695267d63355a5871773c206db200b",
+  "exclude": [
+    "src/Benchmark/",
+    "src/TestApp/"
+  ],
+  "language": "csharp",
+  "loc_by_language": {
+    "csharp": 8026,
+    "python": 24
+  },
+  "open-axis": "0.8.0.dev0",
+  "production_loc": 8050,
+  "profiles": {
+    "module_coupling": [
+      27.7888,
+      17.0559,
+      8.7329
+    ],
+    "unit_complexity": [
+      27.4286,
+      13.5901,
+      4.6087
+    ],
+    "unit_interfacing": [
+      24.0994,
+      12.2857,
+      0.8696
+    ],
+    "unit_size": [
+      47.8758,
+      31.1801,
+      18.5714
+    ]
+  },
+  "repository": "automapper",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 0.6584
+  },
+  "url": "https://github.com/AutoMapper/AutoMapper"
+}
