@@ -784,18 +784,22 @@ the configured **security model**:
 | `owasp-top10-2025` | OWASP Top 10 2025 |
 | `cwe-top25` | the current CWE Top 25 Most Dangerous Software Weaknesses |
 | `iso-5055-security` | ISO/IEC 5055 security weaknesses |
+| `owasp-asvs-4` | OWASP ASVS 4.0 chapters (V1–V14), from the CWEs of ASVS 4.0.3's requirements |
 | `pci-dss-4` (planned) | PCI DSS 4.0.1 requirement 6 secure-coding topics |
 | `owasp-asvs-5` (planned) | OWASP ASVS 5.0 chapters |
-| `owasp-asvs-4` (planned) | OWASP ASVS 4.0 chapters |
 | `owasp-lcnc-top10` (planned) | OWASP Low-Code/No-Code Top 10 |
 
 The planned models follow once a published CWE mapping exists to build them from. Mappings are data
-files under `src/spokeshave/data/security_models/`, built from MITRE's CWE views by
-`scripts/build_security_models.py`, each citing its source; the rating output names the model and
+files under `src/spokeshave/data/security_models/`, built from MITRE's CWE views (and, for
+`owasp-asvs-4`, from the CWEs that OWASP ASVS 4.0.3's machine-readable release lists per
+requirement) by `scripts/build_security_models.py`, each citing its source. The `owasp-asvs-4`
+file is derived from OWASP ASVS and licensed CC BY-SA 4.0 (NOTICE); the rating output names the model and
 its source. A CWE that a view does not list takes the category of its nearest listed ancestor: along
 the view's own hierarchy when it has one (ISO/IEC 5055), else along primary parents in the Research
 Concepts view, then other parents; at equal distance the lowest CWE number decides, so an inherited
-CWE has one category. Every finding links its CWE to the CWE website and to OWASP OpenCRE.
+CWE takes the categories of one ancestor. In the MITRE views a CWE has one category; in
+`owasp-asvs-4` a CWE belongs to every chapter whose requirements list it, and a finding counts in
+each of its chapters. Every finding links its CWE to the CWE website and to OWASP OpenCRE.
 
 #### 9.3.3 Severity
 

@@ -49,3 +49,15 @@ c5b0d409ae9f57c44264c6ce5f27d89298e1d32a), under the BSD 2-Clause License:
   CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
   OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+OWASP Application Security Verification Standard
+------------------------------------------------
+src/spokeshave/data/security_models/owasp-asvs-4.json is derived from the OWASP Application
+Security Verification Standard 4.0.3 (https://github.com/OWASP/ASVS, tag v4.0.3), Copyright
+The OWASP Foundation, licensed under the Creative Commons Attribution-ShareAlike 4.0
+International licence (https://creativecommons.org/licenses/by-sa/4.0/). Changes: the CWE
+identifiers that ASVS lists for each requirement were gathered per chapter, and CWEs that no
+requirement lists were given the chapters of their nearest listed ancestor in the CWE Research
+Concepts view (scripts/build_security_models.py). That file is distributed under the same licence,
+CC BY-SA 4.0; its text is in LICENSES/CC-BY-SA-4.0.txt. OWASP is a trademark of the OWASP
+Foundation; Spokeshave is not affiliated with or endorsed by OWASP.

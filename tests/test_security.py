@@ -322,8 +322,11 @@ def test_every_shipped_model_maps_the_built_in_rules() -> None:
     from spokeshave.security_models import categorize  # noqa: PLC0415
 
     # CWE-489 (active debug code) is not in MITRE's OWASP Top Ten 2021 view: uncategorised there.
-    unmapped = {("owasp-top10-2021", "security/spokeshave/debug-enabled")}
-    for model in ("owasp-top10-2021", "owasp-top10-2025"):
+    unmapped = {
+        ("owasp-top10-2021", "security/spokeshave/debug-enabled"),
+        ("owasp-asvs-4", "security/spokeshave/debug-enabled"),  # ASVS 4.0.3 names no CWE-489
+    }
+    for model in ("owasp-top10-2021", "owasp-top10-2025", "owasp-asvs-4"):
         for rule in (rule for rule in RULES if rule.model == "security"):
             if (model, rule.rule_id) in unmapped:
                 continue
@@ -369,8 +372,13 @@ def test_inherited_cwes_have_one_category() -> None:
 
     folder = resources.files("spokeshave").joinpath("data", "security_models")
     for entry in folder.iterdir():
-        mapping = json.loads(entry.read_text(encoding="utf-8"))["cwe"]
-        assert all(len(categories) == 1 for categories in mapping.values()), entry.name
+        data = json.loads(entry.read_text(encoding="utf-8"))
+        if entry.name == "owasp-asvs-4.json":
+            # ASVS lists a CWE under every chapter whose requirements name it.
+            chapters = set(data["categories"])
+            assert all(set(found) <= chapters and found for found in data["cwe"].values())
+            continue
+        assert all(len(categories) == 1 for categories in data["cwe"].values()), entry.name
 
 
 @pytest.mark.parametrize(
@@ -465,3 +473,14 @@ def test_benchmark_means_never_round_up_into_a_higher_band() -> None:
 
     assert module._mean([7.0] * 24 + [6.9]) == 6.99
     assert module._mean([7.0, 7.0]) == 7.0
+
+
+def test_asvs_4_categorises_by_chapter_and_carries_its_licence() -> None:
+    from spokeshave.security_models import categories_of, categorize, source_of  # noqa: PLC0415
+
+    sql = categorize([_security_finding("security/x/sqli", (89,))], "owasp-asvs-4")[0]
+    secret = categorize([_security_finding("security/x/key", (798,))], "owasp-asvs-4")[0]
+    assert list(sql.categories) == ["V5"]
+    assert set(secret.categories) == {"V2", "V3", "V6"}
+    assert categories_of("owasp-asvs-4")["V5"] == "Validation, Sanitization and Encoding"
+    assert "CC BY-SA 4.0" in source_of("owasp-asvs-4")
