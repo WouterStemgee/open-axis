@@ -13,6 +13,7 @@ import re
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -126,43 +127,50 @@ def _cyclonedx_license(licenses: Sequence[Any]) -> str | None:
 
 
 def _spdx(path: str, data: Mapping[str, Any]) -> Iterator[Dependency]:
-    described = {
-        str(item.get("relatedSpdxElement"))
-        for item in data.get("relationships") or []
-        if isinstance(item, dict) and item.get("relationshipType") == "DESCRIBES"
-    } | set(data.get("documentDescribes") or [])
-    direct = {
-        str(item.get("relatedSpdxElement"))
-        for item in data.get("relationships") or []
-        if isinstance(item, dict)
-        and item.get("relationshipType") == "DEPENDS_ON"
-        and item.get("spdxElementId") in described
-    }
+    """The packages of an SPDX document, except the ones it describes; direct when the
+    described element depends on them (or when no dependency is recorded)."""
+    described = set(_related(data, "DESCRIBES")) | set(data.get("documentDescribes") or [])
+    direct = set(_related(data, "DEPENDS_ON", described))
     for package in data.get("packages") or []:
-        if not isinstance(package, dict) or package.get("SPDXID") in described:
+        if isinstance(package, dict) and package.get("SPDXID") not in described:
+            dependency = _spdx_dependency(path, package)
+            if dependency is not None:
+                identifier = package.get("SPDXID")
+                yield replace(dependency, direct=not direct or identifier in direct)
+
+
+def _related(data: Mapping[str, Any], kind: str, sources: set[str] | None = None) -> Iterator[str]:
+    """The elements of the relationships of one kind (from some sources, when given)."""
+    for item in data.get("relationships") or []:
+        if not isinstance(item, dict) or item.get("relationshipType") != kind:
             continue
-        purl = next(
-            (
-                ref.get("referenceLocator")
-                for ref in package.get("externalRefs") or []
-                if isinstance(ref, dict) and ref.get("referenceType") == "purl"
-            ),
-            None,
-        )
-        parsed = parse_purl(purl) if isinstance(purl, str) else None
-        if parsed is None:
-            continue
-        kind, name, version = parsed
-        declared = package.get("licenseConcluded") or package.get("licenseDeclared")
-        yield Dependency(
-            kind,
-            name,
-            version or package.get("versionInfo"),
-            path,
-            direct=not direct or package.get("SPDXID") in direct,
-            locked=True,
-            license=None if declared in (None, "NOASSERTION", "NONE") else str(declared),
-        )
+        if sources is None or item.get("spdxElementId") in sources:
+            yield str(item.get("relatedSpdxElement"))
+
+
+def _spdx_dependency(path: str, package: Mapping[str, Any]) -> Dependency | None:
+    """A package with a purl as a locked dependency, with its concluded or declared license."""
+    purl = next(
+        (
+            ref.get("referenceLocator")
+            for ref in package.get("externalRefs") or []
+            if isinstance(ref, dict) and ref.get("referenceType") == "purl"
+        ),
+        None,
+    )
+    parsed = parse_purl(purl) if isinstance(purl, str) else None
+    if parsed is None:
+        return None
+    kind, name, version = parsed
+    declared = package.get("licenseConcluded") or package.get("licenseDeclared")
+    return Dependency(
+        kind,
+        name,
+        version or package.get("versionInfo"),
+        path,
+        locked=True,
+        license=None if declared in (None, "NOASSERTION", "NONE") else str(declared),
+    )
 
 
 def imported(repo: Path, paths: Sequence[str]) -> tuple[list[Dependency], list[str]]:
