@@ -1026,8 +1026,13 @@ delta is `improved`, `unchanged` or `worsened`.
 #### 9.6.3 Trends and multi-repository overviews
 
 `open-axis snapshot` writes the ratings, risk profiles, objective statuses, finding counts per
-status and severity, and the dependency inventory of the current revision to
-`.open-axis/snapshots/<commit>.json`. Teams decide whether to commit snapshots or keep them as CI
+status and severity, the dependency inventory and the system's **structure** of the current
+revision to `.open-axis/snapshots/<commit>.json`. The structure lists the top-level components
+with their LOC, maintainability rating and open findings, each component's five files with the most
+open findings, and the dependency lines between components. The repository report shows it as
+tables, and the HTML report also draws it: a **code map** (a treemap of components sized by LOC
+and coloured by maintainability stars) and a **component graph** (the 24 largest components on a
+circle, an arrow per dependency line, thicker for more references), as static SVG without scripts. Teams decide whether to commit snapshots or keep them as CI
 artifacts. `open-axis report` renders a static HTML or Markdown report with trends from the
 snapshots it is given; given the latest snapshots of several repositories it renders a
 **multi-repository overview**: ratings per repository, objective progress, systems with critical or

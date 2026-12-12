@@ -45,7 +45,9 @@ LOC times the change in its rating. Negative is worse.
 - the commits in the 90 days up to `HEAD`, for hotspots;
 - the dependency inventory (package URLs and the manifests that declare them), for the library
   inventory of an overview;
-- `project.metadata`, for overviews.
+- `project.metadata`, for overviews;
+- the structure: top-level components with their LOC, maintainability and open findings, each
+  component's five files with the most open findings, and the dependency lines between components.
 
 It also records whether there were uncommitted changes (Open Axis's own `.open-axis/` folder
 does not count), and the repository's root commit, which tells two repositories with the same
@@ -66,6 +68,9 @@ A snapshot is written whole or not at all.
   - objectives with their trend (improved, unchanged, worsened);
   - maintainability properties with risk profiles;
   - open findings;
+  - the components and the dependencies between them; the HTML report also draws a code map (a
+    treemap of components sized by LOC and coloured by maintainability stars) and a component
+    graph, as static SVG;
   - a trend line per model;
   - process signals: open findings over time; per snapshot, the findings that are new, recurring
     (open again after they were resolved), still open, or resolved since the previous snapshot;

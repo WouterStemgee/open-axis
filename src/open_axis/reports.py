@@ -8,7 +8,7 @@ import html
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any
@@ -16,6 +16,7 @@ from typing import Any
 from open_axis import __version__
 from open_axis.objectives import trend
 from open_axis.rating import display, stars
+from open_axis.report_figures import graph, treemap
 
 MODELS = ("maintainability", "architecture", "security", "reliability", "open_source")
 TITLES = {
@@ -116,6 +117,8 @@ class Document:
     subtitle: str
     tables: list[Table]
     charts: list[tuple[str, list[float | None], list[str]]]  # title, values, labels
+    # Static SVG figures for HTML: title and markup; Markdown shows their tables instead.
+    figures: list[tuple[str, str]] = field(default_factory=list)
 
 
 def repository_report(history: Sequence[dict[str, Any]]) -> Document:
@@ -127,13 +130,56 @@ def repository_report(history: Sequence[dict[str, Any]]) -> Document:
         _objectives_table(latest, previous),
         _properties_table(latest),
         _findings_table(latest),
+        *_structure_tables(latest),
         *_process(snapshots),
     ]
     subtitle = (
         f"{latest.get('repository', '')} at {str(latest['revision'])[:12]}"
         f" ({latest.get('committed_at') or 'no commit date'}), {len(snapshots)} snapshot(s)"
     )
-    return Document("Open Axis report", subtitle, tables, _rating_charts(snapshots))
+    figures = _figures(latest)
+    return Document("Open Axis report", subtitle, tables, _rating_charts(snapshots), figures)
+
+
+def _structure_tables(latest: Record) -> list[Table]:
+    """The components with their LOC, rating, open findings and riskiest files, and the lines
+    between them (SPEC §9.6.3); none for a snapshot without its structure."""
+    shape = latest.get("structure")
+    if not shape:
+        return []
+    components = Table(
+        "Components",
+        ("Component", "LOC", "Maintainability", "Open findings", "Files with the most findings"),
+        [
+            (
+                str(item["name"]),
+                str(item["loc"]),
+                _stars(item.get("maintainability")),
+                str(item["open_findings"]),
+                ", ".join(f"{file['path']} ({file['open_findings']})" for file in item["files"]),
+            )
+            for item in sorted(shape["components"], key=lambda item: (-item["loc"], item["name"]))
+        ],
+    )
+    lines = Table(
+        "Dependencies between components",
+        ("From", "To", "References"),
+        [
+            (str(line["source"]), str(line["target"]), str(line["weight"]))
+            for line in shape["lines"]
+        ],
+    )
+    return [components, lines]
+
+
+def _figures(latest: Record) -> list[tuple[str, str]]:
+    shape = latest.get("structure")
+    if not shape or not shape["components"]:
+        return []
+    return [
+        ("Code map: components by LOC, coloured by maintainability", treemap(shape["components"])),
+        ("Dependencies between components", graph(shape["components"], shape["lines"])),
+    ]
 
 
 Record = dict[str, Any]  # one snapshot as read from disk
@@ -505,6 +551,8 @@ def render_html(document: Document) -> str:
         parts.append(
             f"<figure>{_sparkline(values, labels)}<figcaption>{escape(title)}</figcaption></figure>"
         )
+    for title, svg in document.figures:
+        parts.append(f"<figure>{svg}<figcaption>{escape(title)}</figcaption></figure>")
     for table in document.tables:
         parts.append(f"<h2>{escape(table.title)}</h2>")
         if not table.rows:

@@ -21,6 +21,7 @@ from open_axis.findings import Finding
 from open_axis.objectives import evaluate
 from open_axis.queries import triaged
 from open_axis.security import OPEN_STATUSES
+from open_axis.structure import structure
 from open_axis.system import SystemResult, ratings_dict
 from open_axis.triage import Decision
 from open_axis.triage import read as read_ledger
@@ -40,8 +41,11 @@ def build(repo: Path, config: Config, result: SystemResult) -> dict[str, Any]:
     shallow = git.is_shallow(repo)
     counts: dict[str, Counter[tuple[str, str]]] = {}
     open_findings: dict[str, list[str]] = {}
+    still_open: list[Finding] = []
     for finding in triaged(repo, result):
         counts.setdefault(finding.model, Counter())[(finding.status, finding.severity)] += 1
+        if _open(finding):
+            still_open.append(finding)
         if finding.model in PROCESS_MODELS and _open(finding):
             open_findings.setdefault(finding.model, []).append(finding.fingerprint)
     return {
@@ -62,6 +66,7 @@ def build(repo: Path, config: Config, result: SystemResult) -> dict[str, Any]:
         "open_findings": {model: sorted(found) for model, found in sorted(open_findings.items())},
         "time_to_resolve_days": time_to_resolve(read_ledger(repo)),
         "dependencies": _dependencies(result),
+        "structure": structure(result.snapshot, still_open),
     }
 
 
@@ -289,7 +294,45 @@ _SHAPE: tuple[tuple[str, Any], ...] = (
     ),
     ("dependencies", _optional(_listing(_dependency))),
     ("metadata", _optional(lambda value: isinstance(value, dict))),
+    ("structure", _optional(lambda value: _structure(value))),  # noqa: PLW0108 - defined below
 )
+
+
+def _structure(value: Any) -> bool:
+    """Components with their files, and lines between components (SPEC §9.6.3)."""
+    if not isinstance(value, dict):
+        return False
+    components, lines = value.get("components"), value.get("lines")
+    return bool(_listing(_component)(components) and _listing(_line)(lines))
+
+
+def _component(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and _text(value.get("name"))
+        and _count(value.get("loc"))
+        and _optional(_number)(value.get("maintainability"))
+        and _count(value.get("open_findings"))
+        and _listing(_file)(value.get("files"))
+    )
+
+
+def _file(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and _text(value.get("path"))
+        and _count(value.get("loc"))
+        and _count(value.get("open_findings"))
+    )
+
+
+def _line(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and _text(value.get("source"))
+        and _text(value.get("target"))
+        and _count(value.get("weight"))
+    )
 
 
 def _finite(value: Any) -> bool:
