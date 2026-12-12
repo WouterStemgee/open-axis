@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -294,52 +294,84 @@ SEVERITY_LEVELS = ("information", "low", "medium", "high", "critical")
 FINDINGS_LIMIT = 100
 
 
+@dataclass(frozen=True)
+class _FindingsQuery:
+    """The validated arguments of a findings-model tool."""
+
+    minimum: str
+    chosen: str  # the security or reliability model whose categories are shown
+    statuses: Collection[str]  # as given, like before
+    prefix: str | None
+    limit: int
+
+
+def _findings_query(
+    context: _Context, model: tuple[str, tuple[str, ...]], arguments: dict[str, Any]
+) -> _FindingsQuery:
+    name, choices = model
+    minimum = arguments.get("severity_min") or "low"
+    if minimum not in SEVERITY_LEVELS:
+        raise ToolError(f"severity_min must be one of {', '.join(SEVERITY_LEVELS)}")
+    chosen = arguments.get("model") or str(context.config().get(name, "model"))
+    if chosen not in choices:
+        raise ToolError(f"model must be one of {', '.join(choices)}")
+    limit = arguments.get("limit") or 25
+    if not isinstance(limit, int) or not 1 <= limit <= FINDINGS_LIMIT:
+        raise ToolError(f"limit must be between 1 and {FINDINGS_LIMIT}")
+    prefix = arguments.get("path_prefix")
+    return _FindingsQuery(
+        minimum,
+        chosen,
+        arguments.get("status") or OPEN_STATUSES,
+        _relative(context.repo, prefix) if prefix else None,
+        limit,
+    )
+
+
+def _selected(context: _Context, model: str, query: _FindingsQuery) -> list[Finding]:
+    """The model's findings the query asks for, categorised, most severe first."""
+    floor = severity_rank(query.minimum)
+    findings = [
+        finding
+        for finding in _all_findings(context, models=(model,))
+        if finding.model == model
+        and finding.status in query.statuses
+        and severity_rank(finding.severity) >= floor
+        and (query.prefix is None or finding.location.path.startswith(query.prefix))
+    ]
+    findings = categorize(findings, query.chosen)
+    findings.sort(
+        key=lambda f: (-severity_rank(f.severity), f.location.path, f.location.start_line)
+    )
+    return findings
+
+
+def _add_deadlines(
+    context: _Context, listed: list[dict[str, Any]], findings: list[Finding]
+) -> None:
+    """Each listed security finding's remediation deadline (SPEC §9.3.5)."""
+    sla = context.config().get("security", "sla_days")
+    due = {item.finding.fingerprint: item for item in deadlines(context.repo, findings, sla)}
+    for summary, finding in zip(listed, findings, strict=False):
+        if finding.fingerprint in due:
+            summary["due"] = due[finding.fingerprint].due.date().isoformat()
+            summary["overdue_days"] = due[finding.fingerprint].overdue_days
+
+
 def _findings_model_tool(context: _Context, model: str) -> Tool:
     choices = SECURITY_MODELS if model == "security" else RELIABILITY_MODELS
 
     def handler(arguments: dict[str, Any]) -> dict[str, Any]:
-        minimum = arguments.get("severity_min") or "low"
-        if minimum not in SEVERITY_LEVELS:
-            raise ToolError(f"severity_min must be one of {', '.join(SEVERITY_LEVELS)}")
-        chosen = arguments.get("model") or str(context.config().get(model, "model"))
-        if chosen not in choices:
-            raise ToolError(f"model must be one of {', '.join(choices)}")
-        statuses = arguments.get("status") or list(OPEN_STATUSES)
-        prefix = (
-            _relative(context.repo, arguments["path_prefix"])
-            if arguments.get("path_prefix")
-            else None
-        )
-        limit = arguments.get("limit") or 25
-        if not isinstance(limit, int) or not 1 <= limit <= FINDINGS_LIMIT:
-            raise ToolError(f"limit must be between 1 and {FINDINGS_LIMIT}")
-        findings = [
-            finding
-            for finding in _all_findings(context, models=(model,))
-            if finding.model == model
-            and finding.status in statuses
-            and severity_rank(finding.severity) >= severity_rank(minimum)
-            and (prefix is None or finding.location.path.startswith(prefix))
-        ]
-        findings = categorize(findings, chosen)
-        findings.sort(
-            key=lambda f: (-severity_rank(f.severity), f.location.path, f.location.start_line)
-        )
-        listed = [_finding_summary(finding) for finding in findings[:limit]]
+        query = _findings_query(context, (model, choices), arguments)
+        findings = _selected(context, model, query)
+        listed = [_finding_summary(finding) for finding in findings[: query.limit]]
         if model == "security":
-            sla = context.config().get("security", "sla_days")
-            due = {
-                item.finding.fingerprint: item for item in deadlines(context.repo, findings, sla)
-            }
-            for summary, finding in zip(listed, findings, strict=False):
-                if finding.fingerprint in due:
-                    summary["due"] = due[finding.fingerprint].due.date().isoformat()
-                    summary["overdue_days"] = due[finding.fingerprint].overdue_days
+            _add_deadlines(context, listed, findings)
         return {
             "model": model,
-            "categories_from": chosen,
+            "categories_from": query.chosen,
             "total": len(findings),
-            "truncated": len(findings) > limit,
+            "truncated": len(findings) > query.limit,
             "findings": listed,
         }
 
