@@ -325,49 +325,28 @@ def _number(value: Any) -> float:
 def overview(latest_by_repository: dict[str, list[dict[str, Any]]]) -> Document:
     """Several repositories: ratings, objective progress, critical and high findings, improving
     and declining systems, hotspots and the library inventory."""
-    rows, attention, movement, hotspots = [], [], [], []
-    for name, history in sorted(latest_by_repository.items()):
-        snapshots = ordered(history)
-        latest, previous = snapshots[-1], snapshots[-2] if len(snapshots) > 1 else None
-        objectives = latest.get("objectives") or {}
-        met = sum(1 for item in objectives.values() if item.get("status") == "met")
-        severe = sum(
-            _open(latest, model, ("critical", "high"))
-            for model in ("security", "reliability", "open-source")
-        )
-        change = _difference(previous, latest)
-        rows.append(
-            (
-                name,
-                _metadata(latest),
-                *(_stars(rating_of(latest, model)) for model in MODELS),
-                f"{met}/{len(objectives)}",
-                str(severe),
-            )
-        )
-        if severe:
-            attention.append((name, str(severe)))
-        if change:  # any change in the truncated ratings
-            movement.append((name, "improving" if change > 0 else "declining", f"{change:+.1f}"))
-        activity = _count((latest.get("activity") or {}).get("commits_90_days"))
-        hotspots.append((name, str(activity), "" if change is None else f"{change:+.1f}"))
-    hotspots.sort(key=lambda row: -int(row[1]))
-    rows.sort(key=lambda row: (row[1], row[0]))  # grouped by `project.metadata`
+    summaries = [
+        _summary(name, ordered(history)) for name, history in sorted(latest_by_repository.items())
+    ]
+    rows = sorted((item.row for item in summaries), key=lambda row: (row[1], row[0]))
+    attention = [(item.name, str(item.severe)) for item in summaries if item.severe]
+    movement = [
+        (item.name, "improving" if item.change > 0 else "declining", f"{item.change:+.1f}")
+        for item in summaries
+        if item.change  # any change in the truncated ratings
+    ]
+    hotspots = sorted(
+        (
+            (item.name, str(item.activity), "" if item.change is None else f"{item.change:+.1f}")
+            for item in summaries
+        ),
+        key=lambda row: -int(row[1]),
+    )
     return Document(
         "Open Axis overview",
         f"{len(latest_by_repository)} repositories",
         [
-            Table(
-                "Repositories",
-                (
-                    "Repository",
-                    "Metadata",
-                    *(TITLES[model] for model in MODELS),
-                    "Objectives met",
-                    "Critical/high",
-                ),
-                rows,
-            ),
+            Table("Repositories", _OVERVIEW_COLUMNS, rows),
             Table("Systems with critical or high findings", ("Repository", "Open"), attention),
             Table(
                 "Improving and declining", ("Repository", "Direction", "Maintainability"), movement
@@ -381,6 +360,45 @@ def overview(latest_by_repository: dict[str, list[dict[str, Any]]]) -> Document:
         ],
         [],
     )
+
+
+_OVERVIEW_COLUMNS = (
+    "Repository",
+    "Metadata",
+    *(TITLES[model] for model in MODELS),
+    "Objectives met",
+    "Critical/high",
+)
+
+
+@dataclass(frozen=True)
+class _Summary:
+    """One repository's line in the overview, and what the other tables take from it."""
+
+    name: str
+    row: tuple[str, ...]
+    severe: int
+    change: float | None
+    activity: int
+
+
+def _summary(name: str, snapshots: Sequence[dict[str, Any]]) -> _Summary:
+    latest, previous = snapshots[-1], snapshots[-2] if len(snapshots) > 1 else None
+    objectives = latest.get("objectives") or {}
+    met = sum(1 for item in objectives.values() if item.get("status") == "met")
+    severe = sum(
+        _open(latest, model, ("critical", "high"))
+        for model in ("security", "reliability", "open-source")
+    )
+    row = (
+        name,
+        _metadata(latest),
+        *(_stars(rating_of(latest, model)) for model in MODELS),
+        f"{met}/{len(objectives)}",
+        str(severe),
+    )
+    activity = _count((latest.get("activity") or {}).get("commits_90_days"))
+    return _Summary(name, row, severe, _difference(previous, latest), activity)
 
 
 def library_inventory(latest_by_repository: dict[str, list[dict[str, Any]]]) -> Table:
