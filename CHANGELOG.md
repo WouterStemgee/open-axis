@@ -21,6 +21,11 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   statements in string literals. Modules that use them get `DATA_ACCESS` edges, and data coupling
   is rated per store and per component on its own scale. Stores can be merged with
   `architecture.merge_data_stores`. The graph export includes the entities.
+- Interface calls between services (closes #28): an HTTP call whose URL matches a route declared
+  elsewhere in the repository becomes an `INTERFACE_CALL` edge. Routes come from Spring, Flask,
+  FastAPI, Express, NestJS, ASP.NET Core and Go (net/http, gin, echo). Calls come from requests,
+  httpx, fetch, axios, Angular HttpClient, RestTemplate, WebClient, Feign, C# HttpClient and Go
+  net/http. A call that two modules could serve gives no edge.
 
 ## [0.6.0] - 2026-12-12
 

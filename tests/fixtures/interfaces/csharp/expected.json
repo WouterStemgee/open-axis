@@ -1,0 +1,29 @@
+{
+  "edges": [
+    {
+      "lines": [
+        [
+          12,
+          9
+        ],
+        [
+          14,
+          12
+        ]
+      ],
+      "source": "Billing/OrdersClient.cs",
+      "target": "Orders/OrdersController.cs"
+    },
+    {
+      "lines": [
+        [
+          16,
+          4
+        ]
+      ],
+      "source": "Billing/OrdersClient.cs",
+      "target": "Program.cs"
+    }
+  ],
+  "note": "An ASP.NET controller with [Route(\"api/[controller]\")], a minimal API, and HttpClient calls with interpolated URLs."
+}

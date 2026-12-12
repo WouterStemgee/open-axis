@@ -1,0 +1,33 @@
+{
+  "edges": [
+    {
+      "lines": [
+        [
+          9,
+          6
+        ],
+        [
+          21,
+          7
+        ]
+      ],
+      "source": "web/client.go",
+      "target": "orders/server.go"
+    },
+    {
+      "lines": [
+        [
+          13,
+          7
+        ],
+        [
+          17,
+          8
+        ]
+      ],
+      "source": "web/client.go",
+      "target": "users/router.go"
+    }
+  ],
+  "note": "net/http patterns with a method, gin routes in a group; http.Get with a Sprintf base URL and http.NewRequest."
+}
