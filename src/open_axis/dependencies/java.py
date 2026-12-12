@@ -66,25 +66,52 @@ def parse(source: str) -> ModuleSyntax:
     """Read the package, imports, top-level types and type references of a Java file."""
     root = parser("java").parse(source.encode("utf-8")).root_node
     found = captures("java", _QUERY, root)
-    package = ""
-    for node in found.get("package", []):
-        names = [
-            child for child in node.children if child.type in ("scoped_identifier", "identifier")
-        ]
-        package = text(names[0]) if names else ""
     imports = [_import(node) for node in found.get("import", [])]
     # A static import is shadowed by the file's own methods, parameters and locals.
     locals_ = {text(node) for node in found.get("local", [])}
     statics = {item.local for item in imports if item.kind == "import" and item.local} - locals_
-    shadowed = {text(node) for node in found.get("parameter", [])} | {
+    return ModuleSyntax(
+        package=_package(found.get("package", [])),
+        imports=tuple(imports),
+        definitions=_types(root),
+        uses=tuple(_type_uses(found) + _static_uses(found, statics)),
+        members=_members(root),
+        shadowed=frozenset(_shadowed(found)),
+    )
+
+
+def _package(nodes: list[Node]) -> str:
+    """The name of the last package declaration (there is at most one)."""
+    package = ""
+    for node in nodes:
+        names = [
+            child for child in node.children if child.type in ("scoped_identifier", "identifier")
+        ]
+        package = text(names[0]) if names else ""
+    return package
+
+
+def _shadowed(found: dict[str, list[Node]]) -> set[str]:
+    """Names the file declares below its top level: parameters, nested types and members."""
+    return {text(node) for node in found.get("parameter", [])} | {
         text(node.child_by_field_name("name"))
         for node in found.get("declaration", [])
         if node.parent is not None and node.parent.type != "program"
     }
+
+
+def _type_uses(found: dict[str, list[Node]]) -> list[Use]:
+    """Uses of type names and of capitalised objects (`Orders.create()`)."""
     uses = [Use(text(node), (), line(node)) for node in found.get("type", []) if _is_type_use(node)]
     uses += [
         Use(text(node), (), line(node)) for node in found.get("object", []) if _capitalised(node)
     ]
+    return uses
+
+
+def _static_uses(found: dict[str, list[Node]], statics: set[str]) -> list[Use]:
+    """Uses of statically imported methods (unqualified calls) and fields."""
+    uses = []
     for call in found.get("call", []):
         name = call.child_by_field_name("name")
         if (
@@ -93,17 +120,12 @@ def parse(source: str) -> ModuleSyntax:
             and text(name) in statics
         ):
             uses.append(Use(text(name), (), line(name)))
-    for node in found.get("id", []):
-        if text(node) in statics and _is_static_value(node):
-            uses.append(Use(text(node), (), line(node)))
-    return ModuleSyntax(
-        package=package,
-        imports=tuple(imports),
-        definitions=_types(root),
-        uses=tuple(uses),
-        members=_members(root),
-        shadowed=frozenset(shadowed),
-    )
+    uses += [
+        Use(text(node), (), line(node))
+        for node in found.get("id", [])
+        if text(node) in statics and _is_static_value(node)
+    ]
+    return uses
 
 
 def _import(node: Node) -> Import:
