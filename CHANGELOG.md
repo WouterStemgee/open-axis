@@ -8,6 +8,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 
 - Agent loop (milestone M2): the hook contract (`open-axis hook`) for Claude Code, Codex, git and
@@ -36,5 +38,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `open-axis` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/WouterStemgee/open-axis/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/WouterStemgee/open-axis/releases/tag/v0.1.0
