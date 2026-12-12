@@ -10,6 +10,12 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- Manual security and reliability findings (`open-axis findings add`), kept in
+  `.open-axis/findings.jsonl` with the reviewer's Impact and Exploitability labels.
+- Finding activity (`new`, `recurring`, `resolved`) in the JSON output of `open-axis findings`,
+  and `findings --group-by activity|tool|severity|status|cwe|location|model`.
+- `open-axis ratings --component <path>` and `--technology <language>`.
+- `open-axis architecture worst --show-authors`: who changed each component, on request only.
 - A Kotlin dependency resolver, sharing Java's index so mixed Java and Kotlin repositories resolve
   across both (refs #29). Kotlin modules now count for module coupling, component independence,
   component entanglement and the architecture model.

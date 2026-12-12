@@ -173,3 +173,26 @@ output lists the most overdue ones. `security_get_findings` gives each finding i
 sla_days = { critical = 7, high = 30, medium = 90, low = 180 }
 ```
 
+## Manual findings
+
+A reviewer records what no tool found with `open-axis findings add`:
+
+```bash
+open-axis findings add --model security --path app/search.py --line 42 \
+  --title "SQL built from the search parameter" --impact HIGH --exploitability HIGH \
+  --cwe 89 --remark "reached from the public search form"
+```
+
+Manual findings are kept in `.open-axis/findings.jsonl` (commit it with the triage ledger) and
+listed with the tools' findings under the rule `security/manual` (or `reliability/manual`), with
+tool `manual`. Their severity comes from the Impact and Exploitability labels and they start as
+`REFINED`; the labels, the author (the git identity) and the remark are recorded in the ledger. A
+manual finding follows its first line when lines move, and stays where it was when that line
+changes. It is resolved by triage, or when its file is removed.
+
+## Activity and grouping
+
+Each finding has an activity: `new`, `recurring` (open again after it was fixed) or `resolved`.
+The JSON output of `open-axis findings` carries it. `open-axis findings --group-by` groups
+findings by `activity`, `tool`, `severity`, `status`, `cwe`, `location` (file) or `model`, as text
+or JSON. A finding with several CWEs appears under each of them.
