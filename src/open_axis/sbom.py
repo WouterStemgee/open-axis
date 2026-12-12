@@ -217,15 +217,6 @@ def cyclonedx(
         _cyclonedx_component(item, reference)
         for item, reference in zip(items, references, strict=True)
     ]
-    root_properties = [
-        {"name": f"open-axis:ratings:{dimension}", "value": _number(value)}
-        for dimension, value in result.ratings.dimensions.items()
-        if value is not None
-    ]
-    if result.ratings.overall is not None:
-        root_properties.append(
-            {"name": "open-axis:ratings:open_source", "value": _number(result.ratings.overall)}
-        )
     direct = sorted(
         reference
         for item, reference in zip(items, references, strict=True)
@@ -236,23 +227,44 @@ def cyclonedx(
         "specVersion": "1.6",
         "serialNumber": f"urn:uuid:{_identity(revision, components)}",
         "version": 1,
-        "metadata": {
-            "timestamp": timestamp,
-            "tools": {
-                "components": [{"type": "application", "name": "open-axis", "version": __version__}]
-            },
-            "component": {
-                "type": "application",
-                "bom-ref": "root",
-                "name": name,
-                **({"version": revision} if revision else {}),
-                "properties": root_properties,
-            },
-        },
+        "metadata": _cyclonedx_metadata(result, (name, revision), timestamp),
         "components": components,
         "dependencies": [{"ref": "root", "dependsOn": direct}, *_graph(items, references)],
         "vulnerabilities": _vulnerabilities(items, references),
     }
+
+
+def _cyclonedx_metadata(
+    result: OpenSourceResult, root: tuple[str, str | None], timestamp: str
+) -> dict[str, Any]:
+    """The tool and the root component, with the open-source ratings as its properties."""
+    name, revision = root
+    return {
+        "timestamp": timestamp,
+        "tools": {
+            "components": [{"type": "application", "name": "open-axis", "version": __version__}]
+        },
+        "component": {
+            "type": "application",
+            "bom-ref": "root",
+            "name": name,
+            **({"version": revision} if revision else {}),
+            "properties": _rating_properties(result),
+        },
+    }
+
+
+def _rating_properties(result: OpenSourceResult) -> list[dict[str, str]]:
+    properties = [
+        {"name": f"open-axis:ratings:{dimension}", "value": _number(value)}
+        for dimension, value in result.ratings.dimensions.items()
+        if value is not None
+    ]
+    if result.ratings.overall is not None:
+        properties.append(
+            {"name": "open-axis:ratings:open_source", "value": _number(result.ratings.overall)}
+        )
+    return properties
 
 
 _METHODS = {"CVSS:4.0": "CVSSv4", "CVSS:3.1": "CVSSv31", "CVSS:3.0": "CVSSv3"}
