@@ -105,38 +105,57 @@ def _drop_overridden_scales(data: dict[str, Any], overrides: dict[str, Any]) -> 
 def _build(data: dict[str, Any]) -> Model:
     derivation = data["derivation"]
     factors = (float(derivation["five"]), float(derivation["three"]), float(derivation["two"]))
-    profiles = data["four_star"]["profiles"]
-    system = data["four_star"]["system"]
-    scales = data.get("scales", {})
-    profile_scales = {key: _profile_scales(values, factors) for key, values in profiles.items()}
-    profile_scales |= {
-        key: _explicit_profile(key, rows) for key, rows in scales.get("profiles", {}).items()
-    }
-    system_scales = {key: derived_scale(float(value), factors) for key, value in system.items()}
-    system_scales |= {key: _explicit(key, row) for key, row in scales.get("system", {}).items()}
+    profiles, system = _maintainability_scales(data, factors)
+    architecture = data["architecture"]
     return Model(
         name=str(data["name"]),
         calibrated=bool(data["calibrated"]),
         risk_edges={key: _edges(value) for key, value in data["risk_categories"].items()},
-        profile_scales=profile_scales,
-        system_scales=system_scales,
+        profile_scales=profiles,
+        system_scales=system,
         sub_characteristics={
             key: tuple(value) for key, value in data["sub_characteristics"].items()
         },
         architecture_limits={
             key: (float(value["limit"]), _kind(str(value["kind"])))
-            for key, value in data["architecture"]["four_star"].items()
+            for key, value in architecture["four_star"].items()
         },
-        architecture_points={
-            key: tuple((float(x), float(rating)) for x, rating in value["points"])
-            for key, value in data["architecture"]["four_star"].items()
-            if value["kind"] == "points"
-        },
+        architecture_points=_architecture_points(architecture["four_star"]),
         architecture_sub_characteristics={
-            key: tuple(value) for key, value in data["architecture"]["sub_characteristics"].items()
+            key: tuple(value) for key, value in architecture["sub_characteristics"].items()
         },
         derivation=factors,
     )
+
+
+def _maintainability_scales(
+    data: dict[str, Any], factors: tuple[float, float, float]
+) -> tuple[dict[str, tuple[Scale, Scale, Scale]], dict[str, Scale]]:
+    """Every scale derived from its 4-star limit, then the calibrated ones in their place."""
+    scales = data.get("scales", {})
+    profiles = {
+        key: _profile_scales(values, factors)
+        for key, values in data["four_star"]["profiles"].items()
+    }
+    profiles |= {
+        key: _explicit_profile(key, rows) for key, rows in scales.get("profiles", {}).items()
+    }
+    system = {
+        key: derived_scale(float(value), factors)
+        for key, value in data["four_star"]["system"].items()
+    }
+    system |= {key: _explicit(key, row) for key, row in scales.get("system", {}).items()}
+    return profiles, system
+
+
+def _architecture_points(
+    limits: dict[str, Any],
+) -> dict[str, tuple[tuple[float, float], ...]]:  # Any: TOML values
+    return {
+        key: tuple((float(x), float(rating)) for x, rating in value["points"])
+        for key, value in limits.items()
+        if value["kind"] == "points"
+    }
 
 
 _KINDS = ("lower-count", "lower-percent", "higher-percent", "higher-unbounded", "points")
