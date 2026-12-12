@@ -9,7 +9,12 @@ nothing is published from a laptop.
 2. Open a pull request that:
    - sets the version in `pyproject.toml` (for example `0.2.0`) and runs `uv lock`,
    - moves the `Unreleased` entries to a new section `## [0.2.0] - YYYY-MM-DD`,
-   - updates the plugin manifests' `version` fields to the same version.
+   - updates the plugin to the same version: the `version` fields of
+     `plugins/open-axis/.claude-plugin/plugin.json`, `plugins/open-axis/.codex-plugin/plugin.json`
+     and `.claude-plugin/marketplace.json`, `OPEN_AXIS_PLUGIN_VERSION` in
+     `plugins/open-axis/bin/open-axis-run`, and the `@v<version>` install commands in the
+     READMEs and `docs/agents.md`. Between releases the plugin keeps the latest released version,
+     so its install commands always name a tag that exists.
 3. Merge it, then tag the merge commit and push the tag:
 
    ```bash
