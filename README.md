@@ -55,7 +55,9 @@ open-axis init        # write open-axis.toml with the defaults
 ```
 
 `open-axis check --format markdown|json|sarif|junit|github` produces reports for pull requests and
-CI, and `--fail-on objectives` turns the verdict into an exit code.
+CI, and `--fail-on objectives` turns the verdict into an exit code. `open-axis delta`, `snapshot` and `report` add delta
+quality between revisions, trends and multi-repository overviews
+([docs/reports.md](docs/reports.md)).
 
 For your agent, install the plugin (Claude Code shown; see [docs/agents.md](docs/agents.md) for
 Codex and MCP recipes for other agents):
