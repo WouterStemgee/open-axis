@@ -6,7 +6,7 @@ router = APIRouter(prefix="/users")
 
 @router.get("/{user_id}")
 def read_user(user_id: int):
-    return {"id": user_id}
+    return {}
 
 
 @router.post("/")

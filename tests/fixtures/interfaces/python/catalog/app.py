@@ -6,7 +6,7 @@ items = Blueprint("items", __name__, url_prefix="/items")
 
 @items.route("/<int:item_id>", methods=["GET", "DELETE"])
 def item(item_id):
-    return str(item_id)
+    return "item"
 
 
 @app.get("/health")
