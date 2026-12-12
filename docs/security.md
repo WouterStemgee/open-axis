@@ -128,12 +128,15 @@ ancestors.
 | `owasp-top10-2021` (default) | CWE view 1344 |
 | `owasp-top10-2025` | CWE view 1450 (release candidate 1) |
 | `cwe-top25` | CWE view 1435 (2025); each weakness is its own category |
+| `owasp-asvs-4` | OWASP ASVS 4.0.3: the chapters V1–V14, with the CWEs its requirements list; licensed CC BY-SA 4.0 |
 | `iso-5055-security` | CWE view 1305, CISQ security measures; each weakness is its own category |
 | `reliability-top10` (default for reliability) | Spokeshave's own categories, mapped from CWE |
 | `iso-5055-reliability` | CWE view 1305, CISQ reliability measures |
 
-`pci-dss-4`, `owasp-asvs-5`, `owasp-asvs-4` and `owasp-lcnc-top10` follow once a published CWE
-mapping exists to build them from.
+`pci-dss-4`, `owasp-asvs-5` and `owasp-lcnc-top10` follow once a published CWE mapping exists to
+build them from. The `owasp-asvs-4` data file is derived from OWASP ASVS, which is licensed
+CC BY-SA 4.0, and is distributed under that licence (NOTICE, `LICENSES/CC-BY-SA-4.0.txt`); the
+rest of Spokeshave stays Apache-2.0.
 
 Before triage, a security finding's severity comes from the **CWE benchmark**: the average CVSS base
 score of the CVEs published in the five years before the model's release that carry the finding's
