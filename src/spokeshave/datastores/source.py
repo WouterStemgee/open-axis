@@ -109,3 +109,18 @@ def _value(literal: str) -> str:
     body = literal.lstrip(_PREFIXES)
     width = 3 if body[:3] in ('"""', "'''") else 1
     return body[width:-width] if len(body) >= 2 * width else ""
+
+
+def closing(text: str, opening: int) -> int:
+    """The index of the bracket that closes the one at `opening`, in text without literals
+    (`Source.bare`); the end of the text when it is never closed."""
+    close = {"(": ")", "{": "}", "[": "]"}[text[opening]]
+    depth = 0
+    for index in range(opening, len(text)):
+        if text[index] == text[opening]:
+            depth += 1
+        elif text[index] == close:
+            depth -= 1
+            if depth == 0:
+                return index
+    return len(text)

@@ -1,0 +1,39 @@
+{
+  "edges": [
+    {
+      "lines": [
+        [
+          9,
+          8
+        ],
+        [
+          13,
+          13
+        ]
+      ],
+      "source": "billing/src/main/java/shop/billing/BillingClient.java",
+      "target": "orders/src/main/java/shop/orders/OrderController.java"
+    },
+    {
+      "lines": [
+        [
+          8,
+          8
+        ]
+      ],
+      "source": "gateway/src/main/java/shop/gateway/OrdersApi.java",
+      "target": "orders/src/main/java/shop/orders/OrderController.java"
+    },
+    {
+      "lines": [
+        [
+          6,
+          18
+        ]
+      ],
+      "source": "reports/src/main/kotlin/shop/reports/ReportClient.kt",
+      "target": "orders/src/main/java/shop/orders/OrderController.java"
+    }
+  ],
+  "note": "Spring routes with the class prefix; RestTemplate, WebClient (Kotlin) and Feign calls. A call on a domain-name host leaves the repository."
+}

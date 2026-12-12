@@ -490,12 +490,38 @@ documented in [dependencies.md](dependencies.md).
 - References that cannot be resolved to exactly one module (dynamic dispatch, dependency injection,
   reflection, string-based lookups, ambiguous names) create no edge. **The graph under-reports and
   never over-reports**: a missing edge means "not measured", not "independent".
-- Edge types: `CODE_CALL` (resolved in-process reference), `INTERFACE_CALL` (an HTTP or messaging
-  call whose route matches a route declared elsewhere in the repository, for supported frameworks),
+- Edge types: `CODE_CALL` (resolved in-process reference), `INTERFACE_CALL` (an HTTP call whose
+  path matches a route declared elsewhere in the repository, for supported frameworks; see below),
   `DATA_ACCESS` (a module reading or writing a detected data entity, [§9.2.3](#923-data-stores)),
   and the hidden types `CO_EVOLUTION` and `DUPLICATION` ([§9.2.5](#925-history-based-properties)).
 - References to code outside the repository are recorded per module as **external dependencies**
   (package name) for open-source health and architecture views; they are not graph edges.
+- **Interface calls.** Routes are read from Spring (mappings under their own class's
+  `@RequestMapping`), Flask and FastAPI (route decorators on an app, blueprint or router created in
+  the same file, under its constructor's prefix), Express (routes on an `express()` app nothing
+  mounts, and on routers and sub-apps that only such apps mount with a literal prefix), NestJS
+  (`@Controller` and `@Get`, under the `setGlobalPrefix` of the application whose bootstrap file is
+  in the deepest directory above the controller), ASP.NET Core (`[Route]` on the controller and
+  `[HttpGet]` on the action; minimal `MapGet` on the app or its `MapGroup`s) and Go (`HandleFunc`,
+  gorilla with `.Methods`, gin and echo, under their groups and subrouters, on routers the file
+  creates or receives as an engine). A route whose full path cannot be known is left out: a path
+  or prefix in a constant, a router or blueprint when any is mounted with a prefix
+  (`include_router(prefix=...)`), a router mounted by another router, an action with its own
+  `[Route]`, a template with `[action]`, a group received as a parameter. Calls are read from
+  Python `requests` and `httpx` (and their sessions and clients), `fetch` (its method from its own
+  options), `axios` and Angular's `HttpClient`, `RestTemplate` (on a variable of that type),
+  `WebClient` and Feign clients, C# `HttpClient` (on a variable of that type) and Go's `net/http`,
+  when the URL is a string literal (interpolations included) that is not part of a concatenation.
+  A URL that starts with a constant of the same file is read with the constant's value. Paths are
+  compared segment by segment, ignoring case; a parameter or interpolation on either side matches
+  any one segment, and a leading interpolation (a base URL), the scheme, host, query and fragment
+  are ignored. A URL on a host with a domain name (`api.example.com`, except `.local`,
+  `.internal`, `.svc` and `.test` names), and a Feign client whose `url` is on one, is outside the
+  repository. Routes and calls that are only parameters, the root path and catch-all routes are
+  left out. Methods must agree where both are known. A call gets an edge when the routes it can
+  reach are all in one module, to the route that agrees with it in the most segments; a call two
+  modules could serve gives no edge. Messaging calls are not detected yet. Routes and calls in
+  comments and strings count for nothing.
 - Test, generated and vendored code is not in the graph.
 - Manual corrections from configuration (`architecture.add_dependencies`,
   `architecture.remove_dependencies`) are applied last and marked as manual.

@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
-from spokeshave.datastores.source import Source
+from spokeshave.datastores.source import Source, closing
 
 DEFAULT_STORE = "default"
 
@@ -55,20 +55,6 @@ def _option(pattern: str, text: str) -> str | None:
 def snake(name: str) -> str:
     """`OrderItem` as `order_item`."""
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
-
-
-def _closing(text: str, opening: int) -> int:
-    """The index of the bracket that closes the one at `opening` (in text without literals)."""
-    close = {"(": ")", "{": "}", "[": "]"}[text[opening]]
-    depth = 0
-    for index in range(opening, len(text)):
-        if text[index] == text[opening]:
-            depth += 1
-        elif text[index] == close:
-            depth -= 1
-            if depth == 0:
-                return index
-    return len(text)
 
 
 def _top_level(args: str) -> str:
@@ -119,7 +105,7 @@ def jpa(source: Source, definitions: Definitions) -> Iterator[Entity]:
 
 def _args(source: Source, opening: int) -> str:
     """The top-level arguments of a call or annotation, with their string literals."""
-    return _top_level(source.code[opening + 1 : _closing(source.bare, opening)])
+    return _top_level(source.code[opening + 1 : closing(source.bare, opening)])
 
 
 # -- Python: Django, SQLAlchemy, SQLModel ------------------------------------------------------
@@ -213,7 +199,7 @@ _METADATA = re.compile(r"""^\s*["']([^"']+)["']\s*,\s*(?:[\w.]*metadata\b|MetaDa
 def _core_tables(source: Source, lines: Mapping[str, int]) -> Iterator[Entity]:
     """`name = Table("table", metadata, ...)`: a table with a name and a metadata argument."""
     for found in _CORE_TABLE.finditer(source.bare):
-        call = source.code[found.end() : _closing(source.bare, found.end() - 1)]
+        call = source.code[found.end() : closing(source.bare, found.end() - 1)]
         named = _METADATA.match(call)
         if named is None:
             continue
@@ -318,7 +304,7 @@ def entity_framework(sources: list[Source], definitions: Definitions) -> Iterato
     }
     for source in sources:
         for context in _CONTEXT.finditer(source.bare):
-            end = _closing(source.bare, context.end() - 1)
+            end = closing(source.bare, context.end() - 1)
             for found in _DBSET.finditer(source.bare, context.end(), end):
                 yield _class_entity(
                     (found.group(1), tables.get(found.group(1), found.group(2)), context.group(1)),
@@ -351,7 +337,7 @@ _TS_CLASS = re.compile(
 def typeorm(source: Source, definitions: Definitions) -> Iterator[Entity]:
     """`@Entity()` classes; the table comes from the decorator's name, else the class name."""
     for found in _TS_ENTITY.finditer(source.bare):
-        close = _closing(source.bare, found.end() - 1)
+        close = closing(source.bare, found.end() - 1)
         declared = _TS_CLASS.match(source.bare, close)
         if declared is None:
             continue

@@ -222,6 +222,28 @@ Their production modules are listed as `partial`: they count for unit properties
 not for module coupling, component independence or component entanglement, and `spokeshave ratings`
 names them.
 
+## Interface calls
+
+Besides in-process references, the graph has `INTERFACE_CALL` edges: an HTTP call in one module
+whose URL matches a route that another module of the repository declares. The frameworks and
+client libraries, and the matching rules, are in [SPEC §9.2.1](SPEC.md#921-dependency-graph);
+`tests/fixtures/interfaces/` has a fixture per stack. Like other edges, they count for module
+coupling and the component properties, and `architecture.remove_dependencies` removes them.
+
+What is left out, so that the graph never over-reports:
+
+- URLs built by concatenation (`base + "/orders"`), and URLs that are only a variable;
+- calls to hosts with a domain name, which leave the repository, including through a base-URL
+  constant of the same file or a Feign client's `url`;
+- calls on objects that are not of the client library's type (a cache's `GetStringAsync`, a map's
+  `put`);
+- routes whose full path is unknown: FastAPI routers and Flask blueprints when any is mounted with
+  a prefix, Express routers that no top-level app mounts with a literal prefix, NestJS controllers
+  without a bootstrap file above them, ASP.NET actions with their own `[Route]` and templates with
+  `[action]` or `[area]`, Go groups received as parameters, and paths in constants;
+- calls that routes in two modules could serve;
+- messaging (Kafka, RabbitMQ, and similar) and gRPC.
+
 ## Manual corrections
 
 When the graph misses a dependency that matters, for example one created by dependency injection,

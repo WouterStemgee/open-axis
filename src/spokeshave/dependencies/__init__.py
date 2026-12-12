@@ -111,7 +111,8 @@ def build_graph(
         "php": {},
         "ruby": {},
     }
-    for module in modules:
+    chosen = list(modules)
+    for module in chosen:
         if module.language not in RESOLVED_LANGUAGES:
             graph.partial[module.path] = module.language
             continue
@@ -139,6 +140,10 @@ def build_graph(
             for reference in resolver.references(path):
                 graph.add(path, reference)
             graph.external[path] = resolver.externals(path)
+    # Imported here: interface detection reads modules with this package's helpers.
+    from spokeshave import interfaces  # noqa: PLC0415
+
+    interfaces.link(graph, chosen)
     _apply_corrections(graph, add, remove)
     return graph
 

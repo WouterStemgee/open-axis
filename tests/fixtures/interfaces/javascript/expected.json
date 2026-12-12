@@ -1,0 +1,39 @@
+{
+  "edges": [
+    {
+      "lines": [
+        [
+          6,
+          5
+        ],
+        [
+          10,
+          6
+        ]
+      ],
+      "source": "web/src/client.ts",
+      "target": "api/routes/orders.js"
+    },
+    {
+      "lines": [
+        [
+          14,
+          5
+        ]
+      ],
+      "source": "web/src/client.ts",
+      "target": "nest/src/users.controller.ts"
+    },
+    {
+      "lines": [
+        [
+          7,
+          10
+        ]
+      ],
+      "source": "web/src/users.service.ts",
+      "target": "nest/src/users.controller.ts"
+    }
+  ],
+  "note": "An Express router mounted by app.use in another file, NestJS with a global prefix; fetch with a method, an axios instance and Angular's HttpClient."
+}
