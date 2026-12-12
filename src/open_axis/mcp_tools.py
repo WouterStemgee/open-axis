@@ -13,6 +13,7 @@ from open_axis.config import Config, load_config
 from open_axis.findings import Finding
 from open_axis.languages import language_for
 from open_axis.mcp import Tool, ToolError
+from open_axis.mcp_architecture import architecture_tools
 from open_axis.model import Model, load_model
 from open_axis.queries import (
     component_ratings,
@@ -82,6 +83,7 @@ def tools_for(repo: Path, client: Callable[[], str] = lambda: "mcp") -> list[Too
         _findings_tool(context),
         _get_finding_tool(context),
         _update_finding_tool(context),
+        *architecture_tools(repo),
     ]
 
 
