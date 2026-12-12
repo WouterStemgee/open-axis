@@ -17,6 +17,7 @@ from open_axis.findings import Finding, severity_rank
 from open_axis.languages import language_for
 from open_axis.mcp import Tool, ToolError
 from open_axis.mcp_architecture import architecture_tools
+from open_axis.mcp_open_source import open_source_tools
 from open_axis.model import Model, load_model
 from open_axis.queries import (
     component_ratings,
@@ -91,6 +92,7 @@ def tools_for(repo: Path, client: Callable[[], str] = lambda: "mcp") -> list[Too
         _findings_model_tool(context, "security"),
         _findings_model_tool(context, "reliability"),
         *architecture_tools(repo),
+        *open_source_tools(repo),
     ]
     return [replace(tool, handler=_stamped(repo, tool.handler)) for tool in tools]
 

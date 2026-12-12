@@ -166,6 +166,15 @@ def test_the_architecture_explorer_agent_ships_with_the_nudge() -> None:
     assert "mcp__plugin_open-axis_open-axis__architecture_get_internal" in tools.group(1)
 
 
+def test_the_dependency_researcher_cannot_see_the_repository() -> None:
+    """It receives only a package and its risks, so internal code never reaches a web search."""
+    text = (PLUGIN / "agents" / "dependency-researcher.md").read_text(encoding="utf-8")
+    frontmatter = text.split("---\n")[1]
+    tools = re.search(r"^tools: (.+)$", frontmatter, re.MULTILINE)
+    assert tools is not None
+    assert {tool.strip() for tool in tools.group(1).split(",")} == {"WebFetch", "WebSearch"}
+
+
 def _plugin_version() -> tuple[int, int, int]:
     launcher = (PLUGIN / "bin" / "open-axis-run").read_text(encoding="utf-8")
     found = re.search(r'OPEN_AXIS_PLUGIN_VERSION="(\d+)\.(\d+)\.(\d+)"', launcher)
