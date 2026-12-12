@@ -23,7 +23,7 @@ from open_axis import spdx as expressions
 from open_axis.inventory import Dependency
 
 if TYPE_CHECKING:
-    from open_axis.open_source import OpenSourceResult
+    from open_axis.open_source import Assessment, OpenSourceResult
 
 SBOM_DIRECTORY = Path(".open-axis") / "sbom"
 FORMATS = ("cyclonedx-json", "spdx-json")
@@ -383,67 +383,12 @@ def spdx(
         result.assessments, key=lambda item: (item.dependency.purl, item.dependency.manifest)
     )
     creator = f"Tool: open-axis-{__version__}"
-    packages = [
-        {
-            "SPDXID": "SPDXRef-Root",
-            "name": name,
-            **({"versionInfo": revision} if revision else {}),
-            "downloadLocation": "NOASSERTION",
-            "filesAnalyzed": False,
-            "licenseConcluded": "NOASSERTION",
-            "licenseDeclared": "NOASSERTION",
-            "copyrightText": "NOASSERTION",
-        }
-    ]
-    relationships = [
-        {
-            "spdxElementId": "SPDXRef-DOCUMENT",
-            "relationshipType": "DESCRIBES",
-            "relatedSpdxElement": "SPDXRef-Root",
-        }
-    ]
+    packages = [_spdx_root(name, revision)]
+    relationships = [_relationship("SPDXRef-DOCUMENT", "DESCRIBES", "SPDXRef-Root")]
     for index, item in enumerate(items, start=1):
-        dependency: Dependency = item.dependency
         identifier = f"SPDXRef-Package-{index}"
-        license_ = item.license.strip() if item.license else ""
-        packages.append(
-            {
-                "SPDXID": identifier,
-                "name": dependency.name,
-                **({"versionInfo": dependency.version} if dependency.version else {}),
-                "downloadLocation": "NOASSERTION",
-                "filesAnalyzed": False,
-                "licenseConcluded": "NOASSERTION",
-                "licenseDeclared": _declared(license_),
-                "copyrightText": "NOASSERTION",
-                "externalRefs": [
-                    {
-                        "referenceCategory": "PACKAGE-MANAGER",
-                        "referenceType": "purl",
-                        "referenceLocator": dependency.purl,
-                    }
-                ],
-                "annotations": [
-                    {
-                        "annotationType": "OTHER",
-                        "annotator": creator,
-                        "annotationDate": timestamp,
-                        "comment": f"open-axis:risk:{dimension}={risk}",
-                    }
-                    for dimension, risk in item.risks.items()
-                    if risk is not None and dimension not in item.excluded
-                ],
-            }
-        )
-        relationship = "DEPENDS_ON" if dependency.direct else "OTHER"
-        relationships.append(
-            {
-                "spdxElementId": "SPDXRef-Root",
-                "relationshipType": relationship,
-                "relatedSpdxElement": identifier,
-                **({} if dependency.direct else {"comment": "transitive dependency"}),
-            }
-        )
+        packages.append(_spdx_package(item, identifier, (creator, timestamp)))
+        relationships.append(_root_relationship(item.dependency, identifier))
     relationships += _spdx_edges(items)
     namespace = f"https://spdx.org/spdxdocs/open-axis-{_identity(revision, packages)}"
     return {
@@ -455,6 +400,63 @@ def spdx(
         "creationInfo": {"created": timestamp, "creators": [creator]},
         "packages": packages,
         "relationships": relationships,
+    }
+
+
+def _spdx_root(name: str, revision: str | None) -> dict[str, Any]:
+    return {
+        "SPDXID": "SPDXRef-Root",
+        "name": name,
+        **({"versionInfo": revision} if revision else {}),
+        "downloadLocation": "NOASSERTION",
+        "filesAnalyzed": False,
+        "licenseConcluded": "NOASSERTION",
+        "licenseDeclared": "NOASSERTION",
+        "copyrightText": "NOASSERTION",
+    }
+
+
+def _relationship(element: str, kind: str, related: str) -> dict[str, Any]:
+    return {"spdxElementId": element, "relationshipType": kind, "relatedSpdxElement": related}
+
+
+def _root_relationship(dependency: Dependency, identifier: str) -> dict[str, Any]:
+    """The root depends on a direct dependency; a transitive one is related otherwise."""
+    if dependency.direct:
+        return _relationship("SPDXRef-Root", "DEPENDS_ON", identifier)
+    return _relationship("SPDXRef-Root", "OTHER", identifier) | {"comment": "transitive dependency"}
+
+
+def _spdx_package(item: Assessment, identifier: str, annotator: tuple[str, str]) -> dict[str, Any]:
+    """A dependency as an SPDX package, with its purl and its risks as annotations."""
+    dependency, (creator, timestamp) = item.dependency, annotator
+    license_ = item.license.strip() if item.license else ""
+    return {
+        "SPDXID": identifier,
+        "name": dependency.name,
+        **({"versionInfo": dependency.version} if dependency.version else {}),
+        "downloadLocation": "NOASSERTION",
+        "filesAnalyzed": False,
+        "licenseConcluded": "NOASSERTION",
+        "licenseDeclared": _declared(license_),
+        "copyrightText": "NOASSERTION",
+        "externalRefs": [
+            {
+                "referenceCategory": "PACKAGE-MANAGER",
+                "referenceType": "purl",
+                "referenceLocator": dependency.purl,
+            }
+        ],
+        "annotations": [
+            {
+                "annotationType": "OTHER",
+                "annotator": creator,
+                "annotationDate": timestamp,
+                "comment": f"open-axis:risk:{dimension}={risk}",
+            }
+            for dimension, risk in item.risks.items()
+            if risk is not None and dimension not in item.excluded
+        ],
     }
 
 
