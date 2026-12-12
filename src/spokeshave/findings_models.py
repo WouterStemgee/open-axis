@@ -111,47 +111,75 @@ def lines_reader(snapshot: Snapshot, repo: Path) -> scanners.LinesOf:
     return lines_of
 
 
+@dataclass(frozen=True)
+class _Run:
+    """One findings model being analysed on the working tree."""
+
+    repo: Path
+    config: Config
+    snapshot: Snapshot
+    model: str
+
+
 def analyse(
     repo: Path, config: Config, snapshot: Snapshot, model: str, *, run_scanners: bool = True
 ) -> ModelFindings:
     """Every finding of a findings-based model in the working tree, with triage applied."""
     if model not in FINDINGS_MODELS:
         raise ValueError(f"not a findings-based model: {model}")
+    run = _Run(repo, config, snapshot, model)
     result = ModelFindings(model, analysed=[f"{model}/spokeshave/"])
     disabled = frozenset(config.get(model, "disabled_rules"))
     found = builtin_rules.scan(source_files(snapshot, config, model), model, disabled)
     lines_of = lines_reader(snapshot, repo)
     if run_scanners:
-        code = tuple(path for path in snapshot.files if in_scope(snapshot, config, model, path))
-        everything = tuple(path for path in snapshot.files if secret_scope(snapshot, config, path))
-        target = scanners.Target(repo, code, lines_of, secret_paths=everything)
-        scanned = scanners.scan(target, config, model)
-        found += scanned.findings
-        result.notes += scanned.notes
-        result.scanners = scanned.ran
-        result.analysed += [
-            SECRET_RULE if name == "gitleaks" else f"{model}/{_engine(name)}/"
-            for name in scanned.ran
-        ]
+        found += _scanner_findings(run, lines_of, result)
     imported, notes = imported_findings(repo, model, lines_of)
     found += [finding for finding in imported if _imported_in_scope(snapshot, config, finding)]
     result.notes += notes
-    # Manual findings are a reviewer's own: never merged with a tool's, never switched off.
-    selected = deduplicated(enabled(config, model, found)) + manual.findings(
-        manual.read(repo), model, lines_of
+    _settle(run, _selected(run, found, lines_of), result)
+    return result
+
+
+def _scanner_findings(
+    run: _Run, lines_of: scanners.LinesOf, result: ModelFindings
+) -> list[Finding]:
+    """Findings of the installed scanners; what ran and their notes go into `result`."""
+    snapshot, config, model = run.snapshot, run.config, run.model
+    code = tuple(path for path in snapshot.files if in_scope(snapshot, config, model, path))
+    everything = tuple(path for path in snapshot.files if secret_scope(snapshot, config, path))
+    target = scanners.Target(run.repo, code, lines_of, secret_paths=everything)
+    scanned = scanners.scan(target, config, model)
+    result.notes += scanned.notes
+    result.scanners = scanned.ran
+    result.analysed += [
+        SECRET_RULE if name == "gitleaks" else f"{model}/{_engine(name)}/" for name in scanned.ran
+    ]
+    return list(scanned.findings)
+
+
+def _selected(run: _Run, found: list[Finding], lines_of: scanners.LinesOf) -> list[Finding]:
+    """The enabled, deduplicated findings and the manual ones, in location order. Manual
+    findings are a reviewer's own: never merged with a tool's, never switched off."""
+    selected = deduplicated(enabled(run.config, run.model, found)) + manual.findings(
+        manual.read(run.repo), run.model, lines_of
     )
-    result.analysed.append(f"{model}/manual")
-    ordered = sorted(
+    return sorted(
         selected,
         key=lambda finding: (finding.location.path, finding.location.start_line, finding.rule),
     )
-    result.findings = triage.apply(_classified(ordered, config, model), triage.read(repo))
+
+
+def _settle(run: _Run, ordered: list[Finding], result: ModelFindings) -> None:
+    """Categories, triage and, for security, deadlines; and which model categorised them."""
+    config, model = run.config, run.model
+    result.analysed.append(f"{model}/manual")
+    result.findings = triage.apply(_classified(ordered, config, model), triage.read(run.repo))
     if model == "security":
-        result.deadlines = deadlines(repo, result.findings, config.get("security", "sla_days"))
+        result.deadlines = deadlines(run.repo, result.findings, config.get("security", "sla_days"))
     result.model_name = str(config.get(model, "model"))
     result.model_source = source_of(result.model_name)
     result.categories = categories_of(result.model_name)
-    return result
 
 
 def _imported_in_scope(snapshot: Snapshot, config: Config, finding: Finding) -> bool:
