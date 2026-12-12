@@ -8,15 +8,14 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
 ### Added
 
 - Snapshots record the system's structure: top-level components with LOC, maintainability and
   open findings, their files with the most findings, and the dependency lines between them. The
   repository report lists them, and the HTML report draws a code map (treemap) and a component
   graph as static SVG.
-
-### Added
-
 - The security model `owasp-asvs-4`: findings categorised by OWASP ASVS 4.0 chapters (V1–V14),
   from the CWEs that ASVS 4.0.3 lists per requirement (part of #35). Its data file is derived from
   ASVS and licensed CC BY-SA 4.0 (NOTICE); the package's licence expression is now
@@ -265,7 +264,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `open-axis` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/WouterStemgee/open-axis/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/WouterStemgee/open-axis/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/WouterStemgee/open-axis/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/WouterStemgee/open-axis/compare/v0.5.0...v0.6.0
