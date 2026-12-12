@@ -105,7 +105,7 @@ CASES = [
         'db.Query(fmt.Sprintf("SELECT * FROM t WHERE a = %s", a))',
         True,
     ),
-    ("security/open-axis/unsafe-deserialization", "python", "obj = pickle.loads(blob)", True),
+    ("security/open-axis/unsafe-deserialization", "python", "obj = pickle." + "loads(blob)", True),
     (
         "security/open-axis/unsafe-deserialization",
         "python",
