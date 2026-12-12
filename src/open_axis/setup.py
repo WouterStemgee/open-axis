@@ -13,7 +13,12 @@ from open_axis.config import Config
 from open_axis.model import load_model
 from open_axis.scope import ScopeRules, classify
 
-GITIGNORE_ENTRIES = (".open-axis/reports/", ".open-axis/handovers/", ".open-axis/cache/")
+GITIGNORE_ENTRIES = (
+    ".open-axis/reports/",
+    ".open-axis/handovers/",
+    ".open-axis/cache/",
+    ".open-axis/sarif/",
+)
 GITATTRIBUTES_ENTRY = ".open-axis/triage.jsonl merge=union"
 CONFIG_TEMPLATE = """\
 # Open Axis configuration. Every key is optional; see docs/SPEC.md §14 for all of them.
