@@ -358,29 +358,19 @@ def analyse(
 ) -> ArchitectureResult:
     """Measure and rate every component (SPEC §9.2.4-§9.2.6). Without commits, the process
     properties are not measured; without data access, data coupling is not."""
-    commits, data = (evidence.commits, evidence.data) if evidence else (None, None)
+    evidence = evidence or Evidence()
     utility = [re.compile(pattern) for pattern in settings.utility]
     modules = {path: loc.get(path, 0) for path in graph.modules}
     components, module_chains = _components(modules, settings.layout, utility)
-    traffic = _traffic(module_weights(graph), module_chains, components)
-    process = settings.process_metrics and commits is not None
-    history = (
-        _process_values(components, module_chains, commits, settings.history_months)
-        if process and commits is not None
-        else {}
+    process = settings.process_metrics and evidence.commits is not None
+    values = _values(
+        (graph, modules), (components, module_chains), evidence, settings if process else None
     )
-    coupling = _data_values(module_chains, data) if data is not None else {}
     for component in components.values():
-        component.values = _graph_values(component, traffic[component.path], modules)
-        component.values["data_coupling"] = coupling.get(component.path)
-        component.values |= history.get(component.path, {})
+        component.values = values[component.path]
     for component in _bottom_up(components):
         _rate(component, model, components)
-    roots = tuple(
-        root
-        for root in settings.layout.tree_roots
-        if root in components and components[root].level == 0
-    ) or ((ROOT,) if ROOT in components else ())
+    roots = _roots(components, settings.layout.tree_roots)
     system = _weighted(
         [
             (rating, components[root].loc)
@@ -388,8 +378,38 @@ def analyse(
             if (rating := components[root].architecture) is not None
         ]
     )
-    stores = _data_stores(data, model) if data is not None else ()
+    stores = _data_stores(evidence.data, model) if evidence.data is not None else ()
     return ArchitectureResult(components, roots, module_chains, system, process, stores)
+
+
+def _values(
+    measured: tuple[DependencyGraph, dict[str, int]],
+    tree: tuple[dict[str, Component], dict[str, list[str]]],
+    evidence: Evidence,
+    history_settings: Settings | None,
+) -> dict[str, dict[str, float | None]]:
+    """Every property value of every component: the graph properties, data coupling, and the
+    process properties when `history_settings` is given."""
+    (graph, modules), (components, chains) = measured, tree
+    traffic = _traffic(module_weights(graph), chains, components)
+    coupling = _data_values(chains, evidence.data) if evidence.data is not None else {}
+    history = (
+        _process_values(components, chains, evidence.commits, history_settings.history_months)
+        if history_settings is not None and evidence.commits is not None
+        else {}
+    )
+    return {
+        path: _graph_values(component, traffic[path], modules)
+        | {"data_coupling": coupling.get(path)}
+        | history.get(path, {})
+        for path, component in components.items()
+    }
+
+
+def _roots(components: Mapping[str, Component], roots: tuple[str, ...]) -> tuple[str, ...]:
+    """The source roots that are components of the tree; the repository root otherwise."""
+    found = tuple(root for root in roots if root in components and components[root].level == 0)
+    return found or ((ROOT,) if ROOT in components else ())
 
 
 def _data_values(chains: Mapping[str, list[str]], data: DataCoupling) -> dict[str, float | None]:
