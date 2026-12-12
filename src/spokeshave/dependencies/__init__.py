@@ -101,24 +101,40 @@ def build_graph(
 ) -> DependencyGraph:
     """Build the dependency graph of the production modules (SPEC §9.2.1)."""
     graph = DependencyGraph()
-    groups: dict[str, dict[str, ModuleSyntax]] = {
-        "python": {},
-        "javascript": {},
-        "jvm": {},
-        "csharp": {},
-        "go": {},
-        "rust": {},
-        "php": {},
-        "ruby": {},
-    }
     chosen = list(modules)
-    for module in chosen:
+    groups = _read_groups(graph, chosen)
+    for syntaxes, make in _resolvers(groups, config_files, source_roots):
+        if syntaxes:
+            _resolve_all(graph, syntaxes, make())
+    # Imported here: interface detection reads modules with this package's helpers.
+    from spokeshave import interfaces  # noqa: PLC0415
+
+    interfaces.link(graph, chosen)
+    _apply_corrections(graph, add, remove)
+    return graph
+
+
+Groups = dict[str, dict[str, ModuleSyntax]]
+_GROUPS = ("python", "javascript", "jvm", "csharp", "go", "rust", "php", "ruby")
+
+
+def _read_groups(graph: DependencyGraph, modules: list[SourceModule]) -> Groups:
+    """Each resolved module's syntax, by resolver group; other modules are partial."""
+    groups: Groups = {name: {} for name in _GROUPS}
+    for module in modules:
         if module.language not in RESOLVED_LANGUAGES:
             graph.partial[module.path] = module.language
             continue
         graph.modules[module.path] = module.language
         groups[_group(module.language)][module.path] = read_syntax(module)
-    resolvers: list[tuple[dict[str, ModuleSyntax], Callable[[], _Resolver]]] = [
+    return groups
+
+
+def _resolvers(
+    groups: Groups, config_files: Mapping[str, bytes], source_roots: tuple[str, ...]
+) -> list[tuple[dict[str, ModuleSyntax], Callable[[], _Resolver]]]:
+    """Each group with the resolver for it, made only when the group has modules."""
+    return [
         (groups["python"], lambda: python.PythonResolver(groups["python"], source_roots)),
         (
             groups["javascript"],
@@ -132,20 +148,15 @@ def build_graph(
         (groups["php"], lambda: php.PhpResolver(groups["php"])),
         (groups["ruby"], lambda: ruby.RubyResolver(groups["ruby"])),
     ]
-    for syntaxes, make in resolvers:
-        if not syntaxes:
-            continue
-        resolver = make()
-        for path in sorted(syntaxes):
-            for reference in resolver.references(path):
-                graph.add(path, reference)
-            graph.external[path] = resolver.externals(path)
-    # Imported here: interface detection reads modules with this package's helpers.
-    from spokeshave import interfaces  # noqa: PLC0415
 
-    interfaces.link(graph, chosen)
-    _apply_corrections(graph, add, remove)
-    return graph
+
+def _resolve_all(
+    graph: DependencyGraph, syntaxes: dict[str, ModuleSyntax], resolver: _Resolver
+) -> None:
+    for path in sorted(syntaxes):
+        for reference in resolver.references(path):
+            graph.add(path, reference)
+        graph.external[path] = resolver.externals(path)
 
 
 def _group(language: str) -> str:
