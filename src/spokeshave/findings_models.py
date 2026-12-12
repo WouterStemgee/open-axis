@@ -253,6 +253,24 @@ def store_sarif(repo: Path, source: Path, model: str) -> Path:
     return target
 
 
+@dataclass
+class _Side:
+    """The built-in rule findings on one version of the changed files, and their lines."""
+
+    found: list[Finding]
+    lines: dict[str, Sequence[str]]
+
+
+@dataclass(frozen=True)
+class _ChangeScan:
+    """What a change scan needs besides the change: where, how configured, and for which model."""
+
+    repo: Path
+    config: Config
+    model: str
+    kept: dict[str, str]  # changed path -> its path in the base version
+
+
 def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     repo: Path,
     config: Config,
@@ -271,49 +289,78 @@ def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     A finding counts as introduced when its line changed and no finding of the same rule sits on
     an identical line in the base version; as fixed when no finding of its rule sits on an
     identical line in the working version."""
-    base, work = sides
-    disabled = frozenset(config.get(model, "disabled_rules"))
     kept = {
         item.path: item.base_path or item.path for item in change.files if item.status != "deleted"
     }
-    work_files = _changed_files(work, config, model, kept, use_base=False)
-    base_files = _changed_files(base, config, model, kept, use_base=True)
-    work_found = builtin_rules.scan(work_files, model, disabled)
-    base_found = builtin_rules.scan(base_files, model, disabled)
-    work_lines: dict[str, Sequence[str]] = {source.path: source.lines for source in work_files}
-    base_lines: dict[str, Sequence[str]] = {source.path: source.lines for source in base_files}
+    scan = _ChangeScan(repo, config, model, kept)
+    base, work = _scanned(scan, sides[0], use_base=True), _scanned(scan, sides[1], use_base=False)
     committed: list[Finding] = []
     if model == "security" and secrets:
-        lines_of = _content_lines(content_of) if content_of else lines_reader(work, repo)
-        paths = tuple(path for path in kept if secret_scope(work, config, path))
-        target = scanners.Target(repo, paths, lines_of, content_of=content_of)
-        work_found += scanners.secrets_in(target, config)
-        work_lines.update({path: lines_of(path) or () for path in paths if path not in work_lines})
-        if change.base:
-            commits = (change.base, change.head or "HEAD")
-            committed = scanners.change_secrets(repo, config, commits, lines_of)
-    before = Counter(_line_key(finding, base_lines) for finding in base_found)
-    after = Counter(_line_key(finding, work_lines) for finding in work_found)
-    introduced = [
+        committed = _secrets(scan, (change, sides[1]), work, content_of)
+    introduced = _introduced(scan, change, (base, work))
+    introduced += _committed(scan, committed, {finding.fingerprint for finding in introduced})
+    fixed = _fixed(scan, (base, work))
+    return _classified(introduced, config, model), _classified(fixed, config, model)
+
+
+def _scanned(scan: _ChangeScan, snapshot: Snapshot, *, use_base: bool) -> _Side:
+    files = _changed_files(snapshot, scan.config, scan.model, scan.kept, use_base=use_base)
+    disabled = frozenset(scan.config.get(scan.model, "disabled_rules"))
+    found = builtin_rules.scan(files, scan.model, disabled)
+    return _Side(found, {source.path: source.lines for source in files})
+
+
+def _secrets(
+    scan: _ChangeScan,
+    target: tuple[Change, Snapshot],
+    work: _Side,
+    content_of: Callable[[str], bytes | None] | None,
+) -> list[Finding]:
+    """Add secrets in the changed files to the working side; return those in the commits."""
+    change, snapshot = target
+    lines_of = _content_lines(content_of) if content_of else lines_reader(snapshot, scan.repo)
+    paths = tuple(path for path in scan.kept if secret_scope(snapshot, scan.config, path))
+    found = scanners.Target(scan.repo, paths, lines_of, content_of=content_of)
+    work.found += scanners.secrets_in(found, scan.config)
+    work.lines.update({path: lines_of(path) or () for path in paths if path not in work.lines})
+    if not change.base:
+        return []
+    commits = (change.base, change.head or "HEAD")
+    return scanners.change_secrets(scan.repo, scan.config, commits, lines_of)
+
+
+def _introduced(scan: _ChangeScan, change: Change, sides: tuple[_Side, _Side]) -> list[Finding]:
+    base, work = sides
+    before = Counter(_line_key(finding, base.lines) for finding in base.found)
+    return [
         replace(finding, change="introduced")
-        for finding in deduplicated(enabled(config, model, work_found))
-        if change.touches(
-            finding.location.path, finding.location.start_line, finding.location.end_line
-        )
-        and _line_key(finding, work_lines) not in before
+        for finding in deduplicated(enabled(scan.config, scan.model, work.found))
+        if _touched(change, finding) and _line_key(finding, work.lines) not in before
     ]
-    seen = {finding.fingerprint for finding in introduced}
-    introduced += [
+
+
+def _touched(change: Change, finding: Finding) -> bool:
+    location = finding.location
+    return change.touches(location.path, location.start_line, location.end_line)
+
+
+def _committed(scan: _ChangeScan, committed: list[Finding], seen: set[str]) -> list[Finding]:
+    """Secrets in the change's commits that the changed files do not already show."""
+    return [
         replace(finding, change="introduced")
-        for finding in deduplicated(enabled(config, model, committed))
+        for finding in deduplicated(enabled(scan.config, scan.model, committed))
         if finding.fingerprint not in seen
     ]
-    fixed = [
+
+
+def _fixed(scan: _ChangeScan, sides: tuple[_Side, _Side]) -> list[Finding]:
+    base, work = sides
+    after = Counter(_line_key(finding, work.lines) for finding in work.found)
+    return [
         replace(finding, change="fixed")
-        for finding in deduplicated(enabled(config, model, base_found))
-        if _line_key(finding, base_lines) not in after
+        for finding in deduplicated(enabled(scan.config, scan.model, base.found))
+        if _line_key(finding, base.lines) not in after
     ]
-    return _classified(introduced, config, model), _classified(fixed, config, model)
 
 
 def _classified(found: list[Finding], config: Config, model: str) -> list[Finding]:
