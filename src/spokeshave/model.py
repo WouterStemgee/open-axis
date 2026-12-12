@@ -61,12 +61,15 @@ class Model:
 
 
 def load_model(name: str = DEFAULT_MODEL, overrides: dict[str, Any] | None = None) -> Model:
-    """Load a model by name, applying threshold overrides from configuration. A 4-star limit
-    that is overridden has its other points derived from it, also in a calibrated model."""
+    """Load a model by name, applying threshold overrides from configuration. An overridden
+    model is `custom` and not calibrated: a 4-star limit that is overridden has its other points
+    derived from it, and other risk categories drop every calibrated profile point, since those
+    were measured with the model's own categories."""
     data = _read(name)
     if overrides:
         data = _merge(data, overrides)
         data["name"] = "custom"
+        data["calibrated"] = False
         _drop_overridden_scales(data, overrides)
     try:
         return _build(data)
@@ -91,6 +94,8 @@ def _merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
 
 
 def _drop_overridden_scales(data: dict[str, Any], overrides: dict[str, Any]) -> None:
+    if "risk_categories" in overrides:
+        data.get("scales", {}).pop("profiles", None)
     four_star = overrides.get("four_star", {})
     for section in ("profiles", "system"):
         for key in four_star.get(section, {}):

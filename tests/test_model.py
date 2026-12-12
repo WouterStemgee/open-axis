@@ -8,8 +8,8 @@ import pytest
 
 from spokeshave.model import ModelError, load_model
 
-# SPEC §9.1.8, columns for 5 / 4 / 3 / 2 stars, per cumulative category: the uncalibrated
-# spokeshave-2026, whose columns are derived from the 4-star limits.
+# Columns for 5 / 4 / 3 / 2 stars, per cumulative category, of the uncalibrated spokeshave-2026:
+# the derivation rule of SPEC §9.1.8 applied to the published 4-star limits.
 UNCALIBRATED = "spokeshave-2026"
 SPEC_TABLES = {
     "unit_size": [(24.0, 48.0, 72.0, 100), (12.1, 24.2, 36.3, 54.5), (4.6, 9.1, 13.7, 20.5)],
@@ -67,14 +67,14 @@ def test_model_is_labelled_uncalibrated() -> None:
 
 # SPEC §9.1.8: the default spokeshave-2026.1, calibrated from the open benchmark.
 CALIBRATED_TABLES = {
-    "unit_size": [(19.9, 48.0, 72.0, 100), (5.8, 24.2, 36.3, 42.6), (1.2, 9.1, 11.3, 31.0)],
-    "unit_complexity": [(10.6, 20.7, 28.4, 49.6), (1.1, 7.5, 16.7, 31.1), (0.0, 1.1, 6.2, 14.4)],
-    "unit_interfacing": [(6.3, 15.4, 21.1, 34.5), (0.1, 3.4, 4.4, 14.2), (0.0, 0.9, 1.0, 8.9)],
-    "module_coupling": [(1.3, 9.7, 37.3, 73.7), (0.1, 5.3, 32.2, 64.1), (0.0, 1.8, 17.5, 34.2)],
+    "unit_size": [(22.7, 48.0, 60.0, 75.0), (7.2, 24.2, 30.3, 43.3), (2.3, 9.1, 11.7, 31.0)],
+    "unit_complexity": [(11.4, 20.7, 31.7, 50.7), (1.9, 7.5, 17.7, 31.1), (0.3, 1.1, 7.1, 16.1)],
+    "unit_interfacing": [(7.7, 15.4, 22.9, 36.1), (0.9, 3.4, 4.8, 16.9), (0.2, 0.9, 1.1, 11.1)],
+    "module_coupling": [(2.4, 9.7, 40.4, 75.7), (1.3, 5.3, 31.5, 60.3), (0.5, 1.8, 20.2, 36.3)],
 }
 CALIBRATED_SYSTEM = {
-    "duplication": (1.0, 5.8, 8.7, 18.8),
-    "component_entanglement": (0.0, 5.0, 7.5, 15.3),
+    "duplication": (1.5, 5.8, 7.3, 18.0),
+    "component_entanglement": (1.3, 5.0, 6.3, 27.5),
 }
 
 
@@ -95,12 +95,18 @@ def test_calibrated_system_tables_match_the_spec() -> None:
         assert shown == pytest.approx(expected)
     scale = model.system_scales["component_exposure"]
     hidden = tuple(_shown(100 - v) for v in (scale.five, scale.four, scale.three, scale.two))
-    assert hidden == pytest.approx((99.3, 94.5, 71.0, 36.3))
+    assert hidden == pytest.approx((98.6, 94.5, 71.9, 40.9))
 
 
 def test_overrides_rename_the_model() -> None:
     model = load_model(overrides={"risk_categories": {"unit_size": [10, 20, 40]}})
     assert model.name == "custom"
+    assert model.label == "custom (uncalibrated)"
+    # Other risk categories invalidate every calibrated profile point.
+    assert (
+        model.profile_scales
+        == load_model(UNCALIBRATED, {"risk_categories": {"unit_size": [10, 20, 40]}}).profile_scales
+    )
     assert model.risk_edges["unit_size"] == (10, 20, 40)
 
 

@@ -15,15 +15,18 @@ points could be far from where real systems fall.
 ## Decision
 
 We calibrate the maintainability tables from an open benchmark of 31 open-source repositories in
-10 languages (488,011 LOC), measured with Spokeshave's default configuration (docs/benchmark.md):
+10 languages (431,335 LOC), measured with Spokeshave's default configuration and each
+repository's non-production folders excluded (docs/benchmark.md):
 
 1. The 5-, 3- and 2-star maxima of each cumulative profile column and system value are the 5th,
-   65th and 95th percentiles of the benchmark systems (a 5/30/30/30/5 distribution of stars). The
-   4-star limit stays the published one.
-2. A percentile on the wrong side of the 4-star limit keeps its derived value, so no band
-   collapses. This happens for the 3-star point of unit size (moderate-or-worse and high-or-worse),
-   duplication and component entanglement, where most of the benchmark beats the published limit.
-3. Component independence and entanglement are calibrated from the 20 systems whose top-level
+   65th and 95th percentiles of the benchmark systems, the points of a 5/30/30/30/5 distribution
+   of stars. The 4-star limit stays the published one, so the benchmark itself is not spread
+   5/30/30/30/5.
+2. Every band keeps a width of its own: the 5-star point lies between a quarter and three
+   quarters of the 4-star limit, the 3-star point is at least 1.25 times the 4-star limit, and the
+   2-star point at least 1.25 times the 3-star point. Otherwise a percentile of 0.0, or one just
+   above the 4-star limit, would make a tenth of a percent cost a whole star.
+3. Component independence and entanglement are calibrated from the 13 systems whose top-level
    components depend on each other.
 4. The result is the model `spokeshave-2026.1`, marked calibrated, and the default. The uncalibrated
    `spokeshave-2026` stays available for comparison with earlier ratings.
@@ -34,11 +37,12 @@ We calibrate the maintainability tables from an open benchmark of 31 open-source
 - Ratings change for every repository that does not pin `model.name`. Systems near the 4-star
   limit keep their rating; the other bands follow real systems. Module coupling is the largest
   change: its 3- and 2-star points move from 14.6% and 21.8% of code in moderate-or-worse modules
-  to 37.3% and 73.7%, probably because Spokeshave's fan-in, counted per referencing statement,
+  to 40.4% and 75.7%, probably because Spokeshave's fan-in, counted per referencing statement,
   puts more code at risk than the published limits assume.
 - Ratings no longer say `uncalibrated`, except under the old model.
-- With 31 systems, a single system can move a point; the benchmark should grow, and every
-  recalibration is an ADR.
+- With 31 systems, and 13 for the component values, a single system can move a point; the
+  benchmark should grow, and every recalibration is an ADR.
+- A model with `model.thresholds` overrides is not calibrated any more.
 
 ## Alternatives considered
 
@@ -47,3 +51,5 @@ We calibrate the maintainability tables from an open benchmark of 31 open-source
   them would break that anchor (ADR 0006).
 - **Clamp the points at the 4-star limit**: collapses bands and makes a tenth of a percent cost a
   whole star.
+- **Fall back to the derived point when a percentile is on the wrong side**: still lets a band be
+  as narrow as the benchmark makes it.

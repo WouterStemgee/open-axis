@@ -1,38 +1,39 @@
 {
   "commit": "47783db7f9aec2409459147eca4a47758dc94691",
+  "exclude": [],
   "language": "php",
   "loc_by_language": {
-    "php": 17999
+    "php": 15741
   },
-  "production_loc": 17999,
+  "production_loc": 15741,
   "profiles": {
     "module_coupling": [
-      32.5851,
-      20.1567,
-      8.5838
+      30.3221,
+      18.3724,
+      4.9933
     ],
     "unit_complexity": [
-      35.9131,
-      21.2567,
-      9.0783
+      41.0647,
+      24.306,
+      10.3805
     ],
     "unit_interfacing": [
-      15.9342,
-      3.5835,
-      1.0112
+      18.0738,
+      4.0976,
+      1.1562
     ],
     "unit_size": [
-      42.5246,
-      23.3457,
-      9.9783
+      47.7797,
+      26.6946,
+      11.4097
     ]
   },
   "repository": "symfony-console",
   "spokeshave": "0.8.0.dev0",
   "system": {
-    "component_entanglement": 14.7879,
-    "component_exposure": 72.9318,
-    "duplication": 2.7002
+    "component_entanglement": 19.1416,
+    "component_exposure": 80.4015,
+    "duplication": 2.0901
   },
   "url": "https://github.com/symfony/console"
 }

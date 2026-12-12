@@ -1,39 +1,44 @@
 {
   "commit": "26fd9fd43a0c8690341a4254abcd60649c27e9c2",
+  "exclude": [
+    "docs/",
+    "examples/",
+    "scripts/"
+  ],
   "language": "javascript",
   "loc_by_language": {
-    "javascript": 8061,
-    "typescript": 1914
+    "javascript": 7298,
+    "typescript": 1358
   },
-  "production_loc": 9975,
+  "production_loc": 8656,
   "profiles": {
     "module_coupling": [
-      12.0902,
-      8.0,
-      7.9398
+      13.9325,
+      9.219,
+      9.1497
     ],
     "unit_complexity": [
-      39.4185,
-      24.782,
-      12.5213
+      42.5485,
+      26.8253,
+      14.4293
     ],
     "unit_interfacing": [
-      16.6717,
-      3.0777,
-      1.4336
+      18.6691,
+      3.5467,
+      1.652
     ],
     "unit_size": [
-      40.8822,
-      23.4787,
-      13.8045
+      44.0966,
+      24.9538,
+      15.2033
     ]
   },
   "repository": "axios",
   "spokeshave": "0.8.0.dev0",
   "system": {
     "component_entanglement": 0.0,
-    "component_exposure": 0.7218,
-    "duplication": 3.8697
+    "component_exposure": 0.5661,
+    "duplication": 4.39
   },
   "url": "https://github.com/axios/axios"
 }

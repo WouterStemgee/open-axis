@@ -2,11 +2,11 @@
 
 Each benchmark system is measured once: the cumulative risk profiles of the profile properties
 (LOC in moderate-or-worse, high-or-worse and very-high risk) and the system-level values. For every
-column, systems are ranked from best to worst and the rating points are read from that ranking so
-that the best 5% get 5 stars, the next 30% 4 stars, then 30% 3 stars, 30% 2 stars and the worst 5%
-1 star: the 5-star maximum is the 5th percentile, the 3-star maximum the 65th and the 2-star
-maximum the 95th. The 4-star maximum stays the published limit (ADR 0006, decision 2), and the
-other points are kept on its side: the 5-star point at most, the 3- and 2-star points at least.
+column, the rating points are read at the 5th, 65th and 95th percentiles of the systems, the
+points a 5/30/30/30/5 distribution of stars would use, for 5, 3 and 2 stars. The 4-star maximum
+stays the published limit (ADR 0006, decision 2), and every band keeps a width of its own
+(`points`). Because the 4-star limit is not a percentile of the benchmark, the benchmark's own
+systems are not spread 5/30/30/30/5 over the stars.
 """
 
 from __future__ import annotations
@@ -23,8 +23,7 @@ if TYPE_CHECKING:
 PROFILE_PROPERTIES = ("unit_size", "unit_complexity", "unit_interfacing", "module_coupling")
 SYSTEM_PROPERTIES = ("duplication", "component_exposure", "component_entanglement")
 FIVE, THREE, TWO = 0.05, 0.65, 0.95  # the shares of systems at or better than each point
-Factors = tuple[float, float, float]
-DERIVATION: Factors = (0.5, 1.5, 2.25)  # the model's derivation factors (SPEC §9.1.8)
+BAND = 0.25  # the smallest width of a band, relative to the point it starts from
 DECIMALS = 4
 
 
@@ -74,20 +73,20 @@ def quantile(values: Sequence[float], share: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
-def points(values: Sequence[float], four: float, factors: Factors = DERIVATION) -> list[float]:
-    """The 5-, 4-, 3- and 2-star maxima of one column around the published 4-star limit. A
-    percentile on the wrong side of its neighbour (a benchmark that beats the published limit
-    for 3 stars, say) would collapse a band, so that point keeps its derived value instead."""
-    five, three, two = (four * factor for factor in factors)
-    measured = quantile(values, FIVE), quantile(values, THREE), quantile(values, TWO)
-    five = measured[0] if measured[0] < four else five
-    three = measured[1] if measured[1] > four else three
-    two = max(measured[2] if measured[2] > three else two, three)
+def points(values: Sequence[float], four: float) -> list[float]:
+    """The 5-, 4-, 3- and 2-star maxima of one column around the published 4-star limit. Each
+    percentile is kept within bounds that give every band a width of its own, so that a small
+    difference in a value never costs a whole star: the 5-star point lies between a quarter and
+    three quarters of the 4-star limit, the 3-star point is at least 1.25 times the 4-star limit
+    and the 2-star point at least 1.25 times the 3-star point. Percentages stop at 100%."""
+    five = min(max(quantile(values, FIVE), four * BAND), four * (1 - BAND))
+    three = max(quantile(values, THREE), four * (1 + BAND))
+    two = max(quantile(values, TWO), three * (1 + BAND))
     return [round(min(value, PERCENT), 2) for value in (five, four, three, two)]
 
 
 def calibrate(
-    results: Sequence[Mapping[str, Any]], limits: Mapping[str, Any], factors: Factors = DERIVATION
+    results: Sequence[Mapping[str, Any]], limits: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:  # Any: TOML values
     """The rating points of every profile column and system value from benchmark results;
     `limits` is the model's `four_star` table. Columns no system measures keep no points."""
@@ -96,14 +95,14 @@ def calibrate(
         measured = [result["profiles"][prop] for result in results if prop in result["profiles"]]
         if measured:
             profiles[prop] = [
-                points([row[column] for row in measured], float(four), factors)
+                points([row[column] for row in measured], float(four))
                 for column, four in enumerate(limits["profiles"][prop])
             ]
     system = {}
     for prop in SYSTEM_PROPERTIES:
         measured = [result["system"][prop] for result in results if _counts(result, prop)]
         if measured:
-            system[prop] = points(measured, float(limits["system"][prop]), factors)
+            system[prop] = points(measured, float(limits["system"][prop]))
     return {"profiles": profiles, "system": system}
 
 

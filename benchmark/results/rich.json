@@ -1,38 +1,42 @@
 {
   "commit": "3a109ccdffe5b2d0e30684a304fbd388e99ce57b",
+  "exclude": [
+    "examples/",
+    "benchmarks/",
+    "tools/"
+  ],
   "language": "python",
   "loc_by_language": {
-    "python": 32897
+    "python": 19673
   },
-  "production_loc": 32897,
+  "production_loc": 19673,
   "profiles": {
     "module_coupling": [
-      30.7262,
-      21.54,
-      15.3783
+      39.6635,
+      27.7538,
+      21.0085
     ],
     "unit_complexity": [
-      16.6185,
-      9.3534,
-      3.3073
+      27.4895,
+      15.6407,
+      5.5304
     ],
     "unit_interfacing": [
-      14.5728,
-      9.0312,
-      6.49
+      24.2312,
+      15.1019,
+      10.8524
     ],
     "unit_size": [
-      24.3366,
-      14.4907,
-      6.0522
+      39.7042,
+      23.8398,
+      10.1205
     ]
   },
   "repository": "rich",
   "spokeshave": "0.8.0.dev0",
   "system": {
-    "component_entanglement": 0.0,
-    "component_exposure": 34.8451,
-    "duplication": 21.9959
+    "component_exposure": 0.0,
+    "duplication": 3.5785
   },
   "url": "https://github.com/Textualize/rich"
 }

@@ -23,6 +23,7 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / "benchmark" / "repositories.toml"
@@ -30,7 +31,7 @@ RESULTS = ROOT / "benchmark" / "results"
 GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
 
 
-def repositories() -> list[dict[str, str]]:
+def repositories() -> list[dict[str, Any]]:  # Any: TOML values
     return list(tomllib.loads(LIST.read_text(encoding="utf-8"))["repository"])
 
 
@@ -68,34 +69,54 @@ def fetch(cache: Path) -> None:
         commit = repository["commit"]
         if not commit:
             sys.exit(f"{repository['name']}: no pinned commit; run `pin` first")
-        if (target / ".git").is_dir() and _git("rev-parse", "HEAD", cwd=target).strip() == commit:
+        if (target / ".git").is_dir() and _clean_at(target, commit):
             continue
         target.mkdir(parents=True, exist_ok=True)
         _git("init", "--quiet", cwd=target)
         _git("fetch", "--quiet", "--depth", "1", repository["url"], commit, cwd=target)
-        _git("-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD", cwd=target)
+        _git(
+            "-c",
+            "advice.detachedHead=false",
+            "checkout",
+            "--force",
+            "--quiet",
+            "FETCH_HEAD",
+            cwd=target,
+        )
+        _git("clean", "-ffdxq", cwd=target)
         print(f"{repository['name']}: {commit[:12]}")
+
+
+def _clean_at(clone: Path, commit: str) -> bool:
+    """Whether a clone is at the commit with nothing changed or added."""
+    head = _git("rev-parse", "HEAD", cwd=clone).strip()
+    return head == commit and not _git("status", "--porcelain", "--ignored", cwd=clone).strip()
 
 
 def measure(cache: Path) -> None:
     """Measure every fetched repository and write its result file."""
     RESULTS.mkdir(parents=True, exist_ok=True)
     for repository in repositories():
-        result = _measure(cache / repository["name"], repository)
+        clone = cache / repository["name"]
+        if not _clean_at(clone, repository["commit"]):
+            sys.exit(f"{repository['name']}: the clone is not the pinned commit; run `fetch`")
+        result = _measure(clone, repository)
         target = RESULTS / f"{repository['name']}.json"
         target.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"{repository['name']}: {result['production_loc']} LOC")
 
 
-def _measure(clone: Path, repository: dict[str, str]) -> dict[str, object]:
+def _measure(clone: Path, repository: dict[str, Any]) -> dict[str, object]:
     from spokeshave import __version__  # noqa: PLC0415 - the package, from this checkout
     from spokeshave.calibration import measurement  # noqa: PLC0415
     from spokeshave.config import load_config  # noqa: PLC0415
     from spokeshave.model import load_model  # noqa: PLC0415
     from spokeshave.system import working_snapshot  # noqa: PLC0415
 
+    exclude = json.dumps(list(repository.get("exclude", [])))
     with tempfile.TemporaryDirectory() as empty:
-        config = load_config(Path(empty), environ={})  # the defaults, for every repository
+        # The defaults for every repository, with its own non-production folders excluded.
+        config = load_config(Path(empty), environ={"SPOKESHAVE__SCOPE__EXCLUDE": exclude})
     snapshot = working_snapshot(clone, config, load_model())
     return {
         "repository": repository["name"],
@@ -103,6 +124,7 @@ def _measure(clone: Path, repository: dict[str, str]) -> dict[str, object]:
         "commit": repository["commit"],
         "language": repository["language"],
         "spokeshave": __version__,
+        "exclude": list(repository.get("exclude", [])),
         **measurement(snapshot),
     }
 

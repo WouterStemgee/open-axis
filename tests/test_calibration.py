@@ -24,13 +24,25 @@ def test_quantiles_interpolate_between_ranks() -> None:
     assert quantile([7.0], 0.95) == 7.0
 
 
-def test_points_stay_on_their_side_of_the_published_limit() -> None:
+def test_every_band_keeps_a_width_of_its_own() -> None:
     spread = [float(value) for value in range(101)]  # 0..100: q05 = 5, q65 = 65, q95 = 95
-    assert points(spread, 48.0) == [5.0, 48.0, 65.0, 95.0]
-    # A percentile on the wrong side of the limit keeps the derived point (x0.5, x1.5, x2.25).
-    assert points(spread, 2.0) == [1.0, 2.0, 65.0, 95.0]
-    assert points(spread, 80.0) == [5.0, 80.0, 100.0, 100.0]
-    assert points(spread, 50.0, (0.5, 1.5, 2.25)) == [5.0, 50.0, 65.0, 95.0]
+    assert points(spread, 20.0) == [5.0, 20.0, 65.0, 95.0]
+    assert points(spread, 48.0) == [12.0, 48.0, 65.0, 95.0]
+    # 5 stars between a quarter and three quarters of the limit; 3 stars at least 1.25 times it;
+    # 2 stars at least 1.25 times the 3-star point; never above 100%.
+    assert points([0.0] * 20, 2.0) == [0.5, 2.0, 2.5, 3.12]
+    assert points(spread, 4.0) == [3.0, 4.0, 65.0, 95.0]
+    assert points(spread, 60.0) == [15.0, 60.0, 75.0, 95.0]
+    assert points(spread, 90.0) == [22.5, 90.0, 100.0, 100.0]
+
+
+def test_no_tenth_of_a_percent_costs_a_whole_star() -> None:
+    model = load_model()
+    for scales in model.profile_scales.values():
+        for scale in scales:
+            assert scale.five >= round(scale.four / 4, 2) - 0.01  # stored to two decimals
+            assert scale.three >= min(scale.four * 1.25, 100) - 0.01
+            assert scale.two >= min(scale.three * 1.25, 100) - 0.01
 
 
 def test_calibrate_reads_every_column_and_value() -> None:
@@ -44,9 +56,9 @@ def test_calibrate_reads_every_column_and_value() -> None:
     limits = {"profiles": {"unit_size": [10.0, 5.0, 2.0]}, "system": {"duplication": 6.0}}
     scales = calibrate(results, limits)
     assert scales["profiles"] == {
-        "unit_size": [[1.0, 10.0, 13.0, 19.0], [0.5, 5.0, 6.5, 9.5], [0.25, 2.0, 3.25, 4.75]]
+        "unit_size": [[2.5, 10.0, 13.0, 19.0], [1.25, 5.0, 6.5, 9.5], [0.5, 2.0, 3.25, 4.75]]
     }
-    assert scales["system"] == {"duplication": [1.0, 6.0, 13.0, 19.0]}
+    assert scales["system"] == {"duplication": [1.5, 6.0, 13.0, 19.0]}
 
 
 def test_a_measurement_holds_cumulative_profiles_and_system_values() -> None:
@@ -106,3 +118,26 @@ def test_maxima_out_of_order_are_a_model_error() -> None:
     data["scales"]["system"]["duplication"] = [5.0, 4.0, 3.0, 2.0]
     with pytest.raises(ValueError, match="increase"):
         models._build(data)
+
+
+def test_the_committed_model_is_what_the_committed_results_give() -> None:
+    import tomllib  # noqa: PLC0415
+
+    models = Path(__file__).resolve().parent.parent / "src/spokeshave/data/models"
+    base = tomllib.loads((models / "spokeshave-2026.toml").read_text())
+    committed = tomllib.loads((models / f"{DEFAULT_MODEL}.toml").read_text())
+    results = [
+        json.loads(path.read_text()) for path in sorted((BENCHMARK / "results").glob("*.json"))
+    ]
+    assert calibrate(results, base["four_star"]) == committed["scales"]
+
+
+def test_component_values_come_from_communicating_systems_only() -> None:
+    lone = {"profiles": {}, "system": {"component_exposure": 0.0}}
+    talking = {
+        "profiles": {},
+        "system": {"component_exposure": 30.0, "component_entanglement": 2.0},
+    }
+    limits = {"profiles": {}, "system": {"component_exposure": 5.5, "component_entanglement": 5.0}}
+    scales = calibrate([lone] * 10 + [talking], limits)
+    assert scales["system"]["component_exposure"] == [4.12, 5.5, 30.0, 37.5]

@@ -33,9 +33,7 @@ def main() -> None:
     base_text = (MODELS / f"{args.base}.toml").read_text(encoding="utf-8")
     base = tomllib.loads(base_text)
     results = [json.loads(path.read_text()) for path in sorted(RESULTS.glob("*.json"))]
-    derivation = base["derivation"]
-    factors = (derivation["five"], derivation["three"], derivation["two"])
-    scales = calibrate(results, base["four_star"], factors)
+    scales = calibrate(results, base["four_star"])
     text = _model_text(base_text, args.name, results, scales)
     (MODELS / f"{args.name}.toml").write_text(text, encoding="utf-8")
     print(f"{args.name}: calibrated from {len(results)} systems")
@@ -50,10 +48,9 @@ def _model_text(base: str, name: str, results: list[dict[str, object]], scales: 
         "# maintainability guidance for producers (SPEC §21). The 5-, 3- and 2-star maxima of\n"
         f"# the maintainability tables come from {len(results)} open-source systems ({loc} LOC)\n"
         f"# in benchmark/, measured with Spokeshave {', '.join(versions)}: the {FIVE:.0%},\n"
-        f"# {THREE:.0%} and {TWO:.0%} percentiles of the systems. A percentile on the wrong side\n"
-        "# of the 4-star limit keeps the derived value, so no band collapses (SPEC §9.6.5,\n"
-        "# scripts/calibrate.py). The architecture scales are still derived with the factors\n"
-        "# below.\n"
+        f"# {THREE:.0%} and {TWO:.0%} percentiles of the systems, bounded so that every band\n"
+        "# keeps a width of its own (SPEC §9.6.5, scripts/calibrate.py). The architecture scales\n"
+        "# are still derived with the factors below.\n"
     )
     body = re.sub(r"\A(?:#[^\n]*\n)+", header, base, count=1)
     body = body.replace('name = "spokeshave-2026"', f'name = "{name}"', 1)
