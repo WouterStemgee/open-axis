@@ -1,6 +1,6 @@
 {
   "name": "open-axis",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Local, open code quality guardrails: checks what each change made worse, with skills to diagnose, fix and triage.",
   "author": { "name": "The Open Axis Authors" },
   "homepage": "https://github.com/WouterStemgee/open-axis",
