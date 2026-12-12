@@ -122,16 +122,39 @@ def repository_report(history: Sequence[dict[str, Any]]) -> Document:
     """One repository: its latest ratings and objectives, with trends over the history."""
     snapshots = ordered(history)
     latest, previous = snapshots[-1], snapshots[-2] if len(snapshots) > 1 else None
-    ratings = Table(
+    tables = [
+        _ratings_table(latest, previous),
+        _objectives_table(latest, previous),
+        _properties_table(latest),
+        _findings_table(latest),
+        *_process(snapshots),
+    ]
+    subtitle = (
+        f"{latest.get('repository', '')} at {str(latest['revision'])[:12]}"
+        f" ({latest.get('committed_at') or 'no commit date'}), {len(snapshots)} snapshot(s)"
+    )
+    return Document("Spokeshave report", subtitle, tables, _rating_charts(snapshots))
+
+
+Record = dict[str, Any]  # one snapshot as read from disk
+
+
+def _ratings_table(latest: Record, previous: Record | None) -> Table:
+    rated = latest.get("ratings") or {}
+    return Table(
         "Ratings",
         ("Model", "Rating", "Change"),
         [
             (TITLES[model], _stars(rating_of(latest, model)), _change(previous, latest, model))
             for model in MODELS
-            if model == "maintainability" or model in (latest.get("ratings") or {})
+            if model == "maintainability" or model in rated
         ],
     )
-    objectives = Table(
+
+
+def _objectives_table(latest: Record, previous: Record | None) -> Table:
+    before = (previous or {}).get("objectives") or {}
+    return Table(
         "Objectives",
         ("Objective", "Target", "Value", "Status", "Trend"),
         [
@@ -140,12 +163,16 @@ def repository_report(history: Sequence[dict[str, Any]]) -> Document:
                 str(item.get("target")),
                 _value(item.get("value")),
                 str(item.get("status")),
-                trend((previous or {}).get("objectives", {}).get(name), item) if previous else "",
+                trend(before.get(name), item) if previous else "",
             )
             for name, item in sorted((latest.get("objectives") or {}).items())
         ],
     )
-    properties = Table(
+
+
+def _properties_table(latest: Record) -> Table:
+    properties = (latest.get("ratings") or {}).get("properties") or {}
+    return Table(
         "Maintainability properties",
         ("Property", "Rating", "Risk profile (% of code: low, moderate, high, very high)"),
         [
@@ -154,38 +181,38 @@ def repository_report(history: Sequence[dict[str, Any]]) -> Document:
                 _stars(values.get("rating")),
                 _profile(values.get("risk_profile")),
             )
-            for name, values in sorted(
-                ((latest.get("ratings") or {}).get("properties") or {}).items()
-            )
+            for name, values in sorted(properties.items())
         ],
     )
-    findings = Table(
+
+
+_LEVELS = ("critical", "high", "medium", "low")
+
+
+def _findings_table(latest: Record) -> Table:
+    return Table(
         "Open findings",
         ("Model", "Critical", "High", "Medium", "Low"),
         [
-            (
-                model,
-                *(
-                    str(_open(latest, model, (level,)))
-                    for level in ("critical", "high", "medium", "low")
-                ),
-            )
+            (model, *(str(_open(latest, model, (level,))) for level in _LEVELS))
             for model in sorted(latest.get("findings") or {})
         ],
     )
-    process = _process(snapshots)
+
+
+def _rating_charts(
+    snapshots: Sequence[Record],
+) -> list[tuple[str, list[float | None], list[str]]]:
+    """A trend chart per model rated in at least one snapshot, when there are several."""
+    if len(snapshots) < 2:  # noqa: PLR2004 - a trend needs two points
+        return []
     labels = [str(item["revision"])[:8] for item in snapshots]
-    charts = [
-        (TITLES[model], [rating_of(item, model) for item in snapshots], labels)
-        for model in MODELS
-        if len(snapshots) > 1 and any(rating_of(item, model) is not None for item in snapshots)
+    series = {model: [rating_of(item, model) for item in snapshots] for model in MODELS}
+    return [
+        (TITLES[model], values, labels)
+        for model, values in series.items()
+        if any(value is not None for value in values)
     ]
-    subtitle = (
-        f"{latest.get('repository', '')} at {str(latest['revision'])[:12]}"
-        f" ({latest.get('committed_at') or 'no commit date'}), {len(snapshots)} snapshot(s)"
-    )
-    tables = [ratings, objectives, properties, findings, *process]
-    return Document("Spokeshave report", subtitle, tables, charts)
 
 
 def _process(snapshots: Sequence[dict[str, Any]]) -> list[Table]:
