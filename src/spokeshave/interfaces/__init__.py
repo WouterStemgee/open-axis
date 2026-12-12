@@ -12,35 +12,63 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-from spokeshave.datastores.source import read
+from spokeshave.datastores.source import Source, read
 from spokeshave.dependencies import SourceModule
 from spokeshave.dependencies.graph import INTERFACE_CALL, DependencyGraph, Reference
 from spokeshave.interfaces import clients, servers
 from spokeshave.interfaces.paths import matches
 from spokeshave.interfaces.servers import Endpoint
 
-_HINTS = re.compile(
-    r"Mapping\b|\.route\(|\.(?:get|post|put|delete|patch)\(|express|Router|@nestjs/|\[Http|"
-    r"\.Map(?:Get|Post|Put|Delete|Patch)\(|HandleFunc|\.Handle\(|\.(?:GET|POST|PUT|DELETE|PATCH|Any)\(|"
-    r"fetch\(|axios|HttpClient|RestTemplate|WebClient|FeignClient|ForObject|ForEntity|"
-    r"(?:Get|Post|Put|Delete|Patch)\w*Async|http\.(?:Get|Post|Head|NewRequest)"
-)
+# What a module must contain to declare a route, or to make a call, per language; other modules
+# are not read.
+_SERVER_HINTS = {
+    "python": r"@\w+\.(?:route|get|post|put|delete|patch|api_route)\("
+    r"|include_router|register_blueprint",
+    "java": r"@(?:Get|Post|Put|Delete|Patch|Request)Mapping\b",
+    "kotlin": r"@(?:Get|Post|Put|Delete|Patch|Request)Mapping\b",
+    "javascript": r"\bexpress\b|\bRouter\(|@nestjs/",
+    "typescript": r"\bexpress\b|\bRouter\(|@nestjs/",
+    "csharp": r"\[\s*Http(?:Get|Post|Put|Delete|Patch)\b|\.Map(?:Get|Post|Put|Delete|Patch)\(",
+    "go": r"\.(?:HandleFunc|Handle)\(|\.(?:GET|POST|PUT|DELETE|PATCH|Any)\(",
+}
+_CLIENT_HINTS = {
+    "python": r"\b(?:requests|httpx|aiohttp)\b",
+    "java": r"RestTemplate|\.uri\(|FeignClient",
+    "kotlin": r"RestTemplate|\.uri\(|FeignClient",
+    "javascript": r"\bfetch\(|\baxios\b|\bHttpClient\b",
+    "typescript": r"\bfetch\(|\baxios\b|\bHttpClient\b",
+    "csharp": r"\bHttpClient\b",
+    "go": r"\bhttp\.(?:Get|Post|Head|NewRequest)",
+}
 
 
 def link(graph: DependencyGraph, modules: Iterable[SourceModule]) -> None:
-    """Add an `INTERFACE_CALL` edge for every call that reaches routes of exactly one module."""
-    sources = [
-        read(module)
-        for module in modules
-        if module.path in graph.modules and _HINTS.search(module.text)
-    ]
-    routes = servers.endpoints(sources)
+    """Add an `INTERFACE_CALL` edge for every call that reaches routes of exactly one module.
+    Modules that could make calls are only read when some module declares a route."""
+    chosen = [module for module in modules if module.path in graph.modules]
+    read_ones: dict[str, Source] = {}
+    routes = servers.endpoints(_read(chosen, _SERVER_HINTS, read_ones))
     if not routes:
         return
-    for made in clients.calls(sources):
+    for made in clients.calls(_read(chosen, _CLIENT_HINTS, read_ones)):
         target = _target(made, routes)
         if target is not None:
             graph.add(made.module, Reference(made.line, target.module, target.line), INTERFACE_CALL)
+
+
+def _read(
+    modules: list[SourceModule], hints: dict[str, str], cache: dict[str, Source]
+) -> list[Source]:
+    """The modules whose language has a hint that their text contains, read once."""
+    chosen = []
+    for module in modules:
+        hint = hints.get(module.language)
+        if hint is None or not re.search(hint, module.text):
+            continue
+        if module.path not in cache:
+            cache[module.path] = read(module)
+        chosen.append(cache[module.path])
+    return chosen
 
 
 def _target(made: Endpoint, routes: list[Endpoint]) -> Endpoint | None:

@@ -233,10 +233,14 @@ coupling and the component properties, and `architecture.remove_dependencies` re
 What is left out, so that the graph never over-reports:
 
 - URLs built by concatenation (`base + "/orders"`), and URLs that are only a variable;
-- calls to hosts with a domain name, which leave the repository;
-- Express routers that no `app.use("/prefix", router)` with a literal prefix mounts, FastAPI routers
-  mounted with `include_router(prefix=...)`, and ASP.NET method-level `[Route]` templates: their full
-  path is unknown;
+- calls to hosts with a domain name, which leave the repository, including through a base-URL
+  constant of the same file or a Feign client's `url`;
+- calls on objects that are not of the client library's type (a cache's `GetStringAsync`, a map's
+  `put`);
+- routes whose full path is unknown: FastAPI routers and Flask blueprints when any is mounted with
+  a prefix, Express routers that no top-level app mounts with a literal prefix, NestJS controllers
+  without a bootstrap file above them, ASP.NET actions with their own `[Route]` and templates with
+  `[action]` or `[area]`, Go groups received as parameters, and paths in constants;
 - calls that routes in two modules could serve;
 - messaging (Kafka, RabbitMQ, and similar) and gRPC.
 

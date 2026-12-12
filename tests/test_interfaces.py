@@ -1,5 +1,7 @@
 """Interface calls between services: INTERFACE_CALL edges (SPEC §9.2.1), one fixture per stack."""
 
+# ruff: noqa: E501 - the review cases are small source files written inline, one line each
+
 from __future__ import annotations
 
 import json
@@ -114,3 +116,115 @@ def test_routes_and_calls_in_comments_and_strings_count_for_nothing() -> None:
     }
     graph = analyse_sources(sources, ScopeRules(), load_model()).graph()
     assert not [edge for edge in graph.edges.values() if edge.kind == INTERFACE_CALL]
+
+
+# -- review regressions ------------------------------------------------------------------------
+
+
+def _linked(files: dict[str, str]) -> set[tuple[str, str, int]]:
+    sources = {path: text.encode() for path, text in files.items()}
+    graph = analyse_sources(sources, ScopeRules(), load_model()).graph()
+    return {
+        (edge.source, edge.target, line)
+        for edge in graph.edges.values()
+        if edge.kind == INTERFACE_CALL
+        for line, _ in edge.lines
+    }
+
+
+CLIENT_PY = "import requests\n\n\ndef a():\n    return requests.get('{0}')\n\n\ndef b():\n    return requests.get('{1}')\n"
+CLIENT_CS = (
+    "using System.Net.Http;\n\npublic class Client\n{{\n    private readonly HttpClient _http = new();\n"
+    '    public object A() => _http.GetStringAsync("{0}");\n'
+    '    public object B() => _http.GetStringAsync("{1}");\n}}\n'
+)
+CASES = {
+    "a router mounted with a prefix elsewhere is left out": (
+        {
+            "svc/orders.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.get('/summary')\ndef s():\n    return {}\n",
+            "svc/main.py": "from fastapi import FastAPI\nfrom svc import orders\n\napp = FastAPI()\napp.include_router(orders.router, prefix='/orders')\n",
+            "web/client.py": CLIENT_PY.format("http://svc/summary", "http://svc/orders/summary"),
+        },
+        set(),
+    ),
+    "a method-level route template is left out": (
+        {
+            "Api/OrdersController.cs": '[Route("api/orders")]\npublic class OrdersController\n{\n    [HttpGet]\n    [Route("{id}")]\n    public string Get(int id) => "";\n}\n',
+            "Web/Client.cs": CLIENT_CS.format("api/orders", "api/orders/1"),
+        },
+        set(),
+    ),
+    "a minimal API under a MapGroup keeps the group's prefix": (
+        {
+            "Api/Program.cs": 'var app = WebApplication.CreateBuilder(args).Build();\nvar orders = app.MapGroup("/api/orders");\norders.MapGet("/summary", () => "x");\napp.Run();\n',
+            "Web/Client.cs": CLIENT_CS.format("/summary", "/api/orders/summary"),
+        },
+        {("Web/Client.cs", "Api/Program.cs", 7)},
+    ),
+    "a nested class does not reset the controller's prefix": (
+        {
+            "Api/OrdersController.cs": '[Route("api/orders")]\npublic class OrdersController\n{\n    public class Filter { }\n\n    [HttpGet("search")]\n    public string Search() => "";\n}\n',
+            "Web/Client.cs": CLIENT_CS.format("http://catalog/search", "api/orders/search"),
+        },
+        {("Web/Client.cs", "Api/OrdersController.cs", 7)},
+    ),
+    "a router mounted by a router, and an unmounted router, are left out": (
+        {
+            "api/app.js": "const express = require('express');\nconst api = require('./api');\nconst app = express();\napp.use('/api', api);\n",
+            "api/api.js": "const express = require('express');\nconst orders = require('./orders');\nconst router = express.Router();\nrouter.use('/orders', orders);\nmodule.exports = router;\n",
+            "api/orders.js": "const express = require('express');\nconst router = express.Router();\nrouter.get('/:id', (q, r) => r.send('x'));\nmodule.exports = router;\n",
+            "web/client.js": "fetch('/orders/1');\nfetch('/api/orders/1');\n",
+        },
+        set(),
+    ),
+    "concatenated URLs are left out": (
+        {
+            "a/app.py": "from flask import Flask\n\napp = Flask(__name__)\n\n\n@app.get('/orders')\ndef f():\n    return 'x'\n",
+            "web/client.py": "import requests\n\n\ndef a(i):\n    return requests.get('http://a/orders/' + str(i))\n",
+        },
+        set(),
+    ),
+    "a constant base URL on another domain leaves the repository": (
+        {
+            "a/app.py": "from flask import Flask\n\napp = Flask(__name__)\n\n\n@app.post('/v1/charges')\ndef f():\n    return 'x'\n",
+            "web/client.py": "import requests\n\nSTRIPE = 'https://api.stripe.com'\n\n\ndef a():\n    return requests.post(f'{STRIPE}/v1/charges')\n",
+        },
+        set(),
+    ),
+    "a cache or a map with path-like keys is no HTTP client": (
+        {
+            "Api/OrdersController.cs": '[Route("orders")]\npublic class OrdersController\n{\n    [HttpGet("{id}")]\n    public string Get(int id) => "";\n}\n',
+            "Core/OrderCache.cs": 'public class OrderCache\n{\n    private readonly IDistributedCache _cache;\n    public object A(int id) => _cache.GetStringAsync($"orders/{id}");\n}\n',
+        },
+        set(),
+    ),
+    "a Spring class without a class mapping has no prefix": (
+        {
+            "o/Api.java": 'package o;\n\n@RestController\n@RequestMapping("/api/orders")\nclass Orders {\n    @GetMapping("/{id}")\n    String one() { return ""; }\n}\n\n@RestController\nclass Health {\n    @GetMapping("/health")\n    String ok() { return ""; }\n}\n',
+            "w/C.java": 'package w;\n\nclass C {\n    RestTemplate rest;\n    Object a() { return rest.getForObject("http://o/health", String.class); }\n}\n',
+        },
+        {("w/C.java", "o/Api.java", 5)},
+    ),
+    "a Go group name reused in another function keeps its own prefix": (
+        {
+            "svc/routes.go": 'package svc\n\nfunc Public(r *gin.Engine) {\n\tg := r.Group("/public")\n\tg.GET("/items/:id", h)\n}\n\nfunc Admin(r *gin.Engine) {\n\tg := r.Group("/admin")\n\tg.GET("/stats", h)\n}\n',
+            "web/client.go": 'package web\n\nfunc A() { http.Get("http://svc/admin/items/1") }\n\nfunc B() { http.Get("http://svc/public/items/1") }\n',
+        },
+        {("web/client.go", "svc/routes.go", 5)},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_review_cases(case: str) -> None:
+    files, expected = CASES[case]
+    assert _linked(files) == expected
+
+
+def test_long_comment_blocks_stay_fast() -> None:
+    import time  # noqa: PLC0415
+
+    text = "/*" + " " * 40_000 + "*/\n" + "x" * 80_000 + "\nexport const f = () => fetch('/a/b');\n"
+    started = time.perf_counter()
+    _linked({"web/big.ts": text})
+    assert time.perf_counter() - started < 5
