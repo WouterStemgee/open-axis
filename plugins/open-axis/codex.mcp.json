@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "open-axis": {
+      "command": "open-axis",
+      "args": ["mcp"]
+    }
+  }
+}

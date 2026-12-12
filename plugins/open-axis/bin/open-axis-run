@@ -1,0 +1,59 @@
+#!/bin/sh
+# Runs the Open Axis engine for the plugin's hooks, without network access by default:
+#   1. an installed `open-axis` of the plugin's major version and at least its version;
+#   2. otherwise the plugin's version from uv's cache (`uvx --offline`);
+#   3. otherwise, only with OPEN_AXIS_PLUGIN_DOWNLOAD=1, the plugin's version fetched through uvx.
+# Hooks must never break the agent: when no engine can run, a hook prints a one-line notice and
+# exits 0.
+OPEN_AXIS_PLUGIN_VERSION="0.2.0"
+SOURCE="open-axis @ git+https://github.com/WouterStemgee/open-axis@v${OPEN_AXIS_PLUGIN_VERSION}"
+INSTALL="uv tool install git+https://github.com/WouterStemgee/open-axis@v${OPEN_AXIS_PLUGIN_VERSION}"
+
+compatible() {  # installed version $1 has the plugin's major version and is not older
+  awk -v have="$1" -v want="$OPEN_AXIS_PLUGIN_VERSION" 'BEGIN {
+    split(have, a, "."); split(want, b, ".")
+    if (a[1] + 0 != b[1] + 0) exit 1
+    for (i = 2; i <= 3; i++) { if (a[i] + 0 > b[i] + 0) exit 0; if (a[i] + 0 < b[i] + 0) exit 1 }
+    exit 0
+  }'
+}
+
+engine() {
+  if command -v open-axis >/dev/null 2>&1; then
+    installed=$(open-axis --version 2>/dev/null | awk '{ print $2 }')
+    if [ -n "$installed" ] && compatible "$installed"; then
+      open-axis "$@"
+      return $?
+    fi
+  fi
+  if command -v uvx >/dev/null 2>&1; then
+    if [ "${OPEN_AXIS_PLUGIN_DOWNLOAD:-0}" = "1" ]; then
+      uvx --quiet --from "$SOURCE" open-axis "$@"
+    else
+      uvx --quiet --offline --from "$SOURCE" open-axis "$@"
+    fi
+    return $?
+  fi
+  return 127
+}
+
+if [ "$1" = "hook" ]; then
+  output=$(engine "$@" 2>/dev/null)
+  if [ $? -eq 0 ]; then
+    if [ -n "$output" ]; then printf '%s\n' "$output"; fi
+  else
+    notice="open-axis: check skipped: install the engine with: ${INSTALL}"
+    case " $* " in
+      *" --runtime git "* | *" --runtime generic "*) printf '%s\n' "$notice" ;;
+      *) printf '{"systemMessage":"%s"}\n' "$notice" ;;
+    esac
+  fi
+  exit 0
+fi
+
+engine "$@"
+status=$?
+if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+  echo "open-axis: install the engine with: ${INSTALL}" >&2
+fi
+exit "$status"

@@ -1,0 +1,13 @@
+{
+  "name": "open-axis",
+  "description": "Open, local-first code quality guardrails for coding agents",
+  "owner": { "name": "The Open Axis Authors" },
+  "plugins": [
+    {
+      "name": "open-axis",
+      "source": "./plugins/open-axis",
+      "version": "0.2.0",
+      "description": "Checks what each change made worse, with skills to diagnose, fix and triage."
+    }
+  ]
+}

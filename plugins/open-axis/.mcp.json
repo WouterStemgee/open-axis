@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "open-axis": {
+      "command": "open-axis",
+      "args": ["-C", "${CLAUDE_PROJECT_DIR}", "mcp"]
+    }
+  }
+}

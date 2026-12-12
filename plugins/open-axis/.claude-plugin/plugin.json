@@ -1,0 +1,10 @@
+{
+  "name": "open-axis",
+  "version": "0.2.0",
+  "description": "Local, open code quality guardrails: checks what each change made worse, with skills to diagnose, fix and triage.",
+  "author": { "name": "The Open Axis Authors" },
+  "homepage": "https://github.com/WouterStemgee/open-axis",
+  "repository": "https://github.com/WouterStemgee/open-axis",
+  "license": "Apache-2.0",
+  "keywords": ["code-quality", "maintainability", "guardrails", "refactoring", "mcp"]
+}

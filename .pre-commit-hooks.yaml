@@ -1,0 +1,18 @@
+- id: open-axis
+  name: open-axis
+  description: Advisory code quality check of the staged change. Prints findings; never blocks.
+  entry: open-axis hook pre-commit --runtime git
+  language: python
+  pass_filenames: false
+  always_run: true
+  verbose: true
+  stages: [pre-commit]
+- id: open-axis-pre-push
+  name: open-axis (pre-push)
+  description: Advisory code quality check of the commits being pushed. Prints findings; never blocks.
+  entry: open-axis hook pre-push --runtime git
+  language: python
+  pass_filenames: false
+  always_run: true
+  verbose: true
+  stages: [pre-push]

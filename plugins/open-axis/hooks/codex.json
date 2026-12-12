@@ -1,0 +1,53 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/open-axis-run\" hook session-start --runtime codex",
+            "timeout": 30,
+            "commandWindows": "open-axis hook session-start --runtime codex"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/open-axis-run\" hook prompt --runtime codex",
+            "timeout": 15,
+            "commandWindows": "open-axis hook prompt --runtime codex"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/open-axis-run\" hook post-edit --runtime codex",
+            "timeout": 15,
+            "commandWindows": "open-axis hook post-edit --runtime codex"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/open-axis-run\" hook stop --runtime codex",
+            "timeout": 60,
+            "commandWindows": "open-axis hook stop --runtime codex"
+          }
+        ]
+      }
+    ]
+  }
+}
