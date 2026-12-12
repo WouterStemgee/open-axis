@@ -105,14 +105,8 @@ class DeltaResult:
 def delta(repo: Path, config: Config, model: Model, revisions: tuple[str, str]) -> DeltaResult:
     """Delta quality between two revisions (from, to)."""
     before_rev, after_rev = (git.resolve(repo, revision) for revision in revisions)
-    rules = scope_rules(config)
-    layout = layout_of(config)
-    fixes = corrections(config)
-    before = analyse_sources(
-        revision_sources(repo, before_rev), rules, model, layout, corrections=fixes
-    )
-    after = analyse_sources(
-        revision_sources(repo, after_rev), rules, model, layout, corrections=fixes
+    before, after = (
+        _snapshot(repo, config, model, revision) for revision in (before_rev, after_rev)
     )
     changes = git.changed_files(repo, before_rev, git.Diff(staged=False, head=after_rev))
     files = [
@@ -120,26 +114,39 @@ def delta(repo: Path, config: Config, model: Model, revisions: tuple[str, str]) 
         for change in changes
         if (item := _file_delta(change, before, after, model)) is not None
     ]
+    return DeltaResult(
+        before_rev, after_rev, _views(files, before, after), files, _objective(config)
+    )
+
+
+def _snapshot(repo: Path, config: Config, model: Model, revision: str) -> Snapshot:
+    sources = revision_sources(repo, revision)
+    return analyse_sources(
+        sources, scope_rules(config), model, layout_of(config), corrections=corrections(config)
+    )
+
+
+def _views(files: list[FileDelta], before: Snapshot, after: Snapshot) -> dict[str, View]:
+    """New, changed, new and changed, and removed code (SPEC §9.1.11)."""
     added = [item.path for item in files if item.status == "added"]
     modified = [item for item in files if item.status in ("modified", "renamed")]
     removed = [item.path for item in files if item.status == "deleted"]
     changed_after = [item.path for item in modified]
     changed_before = [item.base_path or item.path for item in modified]
+    return {
+        "new": _view("new", (after, added)),
+        "changed": _view("changed", (after, changed_after), (before, changed_before)),
+        "new_and_changed": _view("new_and_changed", (after, added + changed_after)),
+        "removed": _view("removed", (before, removed)),
+    }
+
+
+def _objective(config: Config) -> float | None:
+    """The new-and-changed-code objective, which defaults to the maintainability objective."""
     objective = config.get("objectives", "new_and_changed_code")
     if objective is None:
         objective = config.get("objectives", "maintainability")
-    return DeltaResult(
-        before_rev,
-        after_rev,
-        {
-            "new": _view("new", (after, added)),
-            "changed": _view("changed", (after, changed_after), (before, changed_before)),
-            "new_and_changed": _view("new_and_changed", (after, added + changed_after)),
-            "removed": _view("removed", (before, removed)),
-        },
-        files,
-        float(objective) if objective is not None else None,
-    )
+    return float(objective) if objective is not None else None
 
 
 def _view(
