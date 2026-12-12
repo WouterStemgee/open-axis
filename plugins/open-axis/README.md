@@ -23,7 +23,7 @@ This plugin connects your coding agent to [Open Axis](../../README.md), which ru
 The plugin needs the engine, installed once with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv tool install git+https://github.com/WouterStemgee/open-axis@v0.6.0
+uv tool install git+https://github.com/WouterStemgee/open-axis@v0.7.0
 ```
 
 The plugin never downloads anything by itself: Open Axis uses the network only with consent.
