@@ -5,5 +5,6 @@ def load(cursor, table):
         INSERT INTO suppliers (name) VALUES (%s)
         """
     )
-    cursor.execute(f"SELECT * FROM {table}")
+    template = f"SELECT * FROM {table}"  # an interpolated name is not a table
+    cursor.execute(template.replace("*", "id"), ())
     return "Select a file from the list"
