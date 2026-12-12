@@ -490,12 +490,28 @@ documented in [dependencies.md](dependencies.md).
 - References that cannot be resolved to exactly one module (dynamic dispatch, dependency injection,
   reflection, string-based lookups, ambiguous names) create no edge. **The graph under-reports and
   never over-reports**: a missing edge means "not measured", not "independent".
-- Edge types: `CODE_CALL` (resolved in-process reference), `INTERFACE_CALL` (an HTTP or messaging
-  call whose route matches a route declared elsewhere in the repository, for supported frameworks),
+- Edge types: `CODE_CALL` (resolved in-process reference), `INTERFACE_CALL` (an HTTP call whose
+  path matches a route declared elsewhere in the repository, for supported frameworks; see below),
   `DATA_ACCESS` (a module reading or writing a detected data entity, [§9.2.3](#923-data-stores)),
   and the hidden types `CO_EVOLUTION` and `DUPLICATION` ([§9.2.5](#925-history-based-properties)).
 - References to code outside the repository are recorded per module as **external dependencies**
   (package name) for open-source health and architecture views; they are not graph edges.
+- **Interface calls.** Routes are read from Spring (`@GetMapping` and the other mappings, under
+  the class's `@RequestMapping`), Flask and FastAPI (route decorators, under a `Blueprint` or
+  `APIRouter` prefix), Express (routes on `express()` apps, and on routers that an `app.use` with a
+  literal prefix mounts), NestJS (`@Controller` and `@Get`, under `setGlobalPrefix`), ASP.NET Core
+  (`[Route]` and `[HttpGet]`, minimal `MapGet`) and Go (`HandleFunc` patterns, gin and echo routes
+  under their groups). Calls are read from Python `requests` and `httpx`, `fetch`, `axios` and
+  Angular's `HttpClient`, `RestTemplate`, `WebClient` and Feign clients, C# `HttpClient`, and Go's
+  `net/http`, when the URL is a string literal (interpolations included) and not built by
+  concatenation. Paths are compared segment by segment, ignoring case; a parameter or
+  interpolation on either side matches any one segment, and a leading interpolation (a base URL),
+  the scheme, host, query and fragment are ignored. A URL on a host with a domain name
+  (`api.example.com`, except `.local`, `.internal`, `.svc` and `.test` names) is outside the
+  repository. Routes and calls that are only parameters, the root path and catch-all routes are
+  left out. Methods must agree where both are known. A call gets an edge when the routes it can
+  reach are all in one module, to the route that agrees with it in the most segments; a call two
+  modules could serve gives no edge. Messaging calls are not detected yet.
 - Test, generated and vendored code is not in the graph.
 - Manual corrections from configuration (`architecture.add_dependencies`,
   `architecture.remove_dependencies`) are applied last and marked as manual.

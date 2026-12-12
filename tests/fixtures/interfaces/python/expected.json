@@ -1,0 +1,33 @@
+{
+  "edges": [
+    {
+      "lines": [
+        [
+          8,
+          7
+        ],
+        [
+          12,
+          7
+        ]
+      ],
+      "source": "web/client.py",
+      "target": "catalog/app.py"
+    },
+    {
+      "lines": [
+        [
+          17,
+          7
+        ],
+        [
+          22,
+          12
+        ]
+      ],
+      "source": "web/client.py",
+      "target": "users/api.py"
+    }
+  ],
+  "note": "Flask with a Blueprint prefix, FastAPI with an APIRouter prefix; requests, sessions and httpx clients. Concatenated URLs are left out."
+}

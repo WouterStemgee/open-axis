@@ -222,6 +222,24 @@ Their production modules are listed as `partial`: they count for unit properties
 not for module coupling, component independence or component entanglement, and `spokeshave ratings`
 names them.
 
+## Interface calls
+
+Besides in-process references, the graph has `INTERFACE_CALL` edges: an HTTP call in one module
+whose URL matches a route that another module of the repository declares. The frameworks and
+client libraries, and the matching rules, are in [SPEC §9.2.1](SPEC.md#921-dependency-graph);
+`tests/fixtures/interfaces/` has a fixture per stack. Like other edges, they count for module
+coupling and the component properties, and `architecture.remove_dependencies` removes them.
+
+What is left out, so that the graph never over-reports:
+
+- URLs built by concatenation (`base + "/orders"`), and URLs that are only a variable;
+- calls to hosts with a domain name, which leave the repository;
+- Express routers that no `app.use("/prefix", router)` with a literal prefix mounts, FastAPI routers
+  mounted with `include_router(prefix=...)`, and ASP.NET method-level `[Route]` templates: their full
+  path is unknown;
+- calls that routes in two modules could serve;
+- messaging (Kafka, RabbitMQ, and similar) and gRPC.
+
 ## Manual corrections
 
 When the graph misses a dependency that matters, for example one created by dependency injection,
