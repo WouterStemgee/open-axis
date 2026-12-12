@@ -1,0 +1,38 @@
+{
+  "commit": "7a71d40988a63728d8a700c0667325ed29fd3933",
+  "language": "go",
+  "loc_by_language": {
+    "go": 3859
+  },
+  "production_loc": 3859,
+  "profiles": {
+    "module_coupling": [
+      4.6903,
+      4.6903,
+      0.9588
+    ],
+    "unit_complexity": [
+      26.8204,
+      10.8318,
+      2.8764
+    ],
+    "unit_interfacing": [
+      13.0863,
+      0.8551,
+      0.0
+    ],
+    "unit_size": [
+      35.916,
+      18.2431,
+      2.8764
+    ]
+  },
+  "repository": "chi",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 43.6901,
+    "duplication": 2.5654
+  },
+  "url": "https://github.com/go-chi/chi"
+}

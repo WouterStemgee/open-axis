@@ -1,0 +1,39 @@
+{
+  "commit": "275db34ea9ac56b0f07bba784ab77a535bb492cc",
+  "language": "rust",
+  "loc_by_language": {
+    "python": 32,
+    "rust": 29034
+  },
+  "production_loc": 29066,
+  "profiles": {
+    "module_coupling": [
+      39.9195,
+      33.7129,
+      26.1164
+    ],
+    "unit_complexity": [
+      27.496,
+      16.4969,
+      7.3178
+    ],
+    "unit_interfacing": [
+      17.4018,
+      4.4141,
+      0.0
+    ],
+    "unit_size": [
+      45.6238,
+      32.1303,
+      21.2379
+    ]
+  },
+  "repository": "clap",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 14.9384,
+    "duplication": 10.7927
+  },
+  "url": "https://github.com/clap-rs/clap"
+}

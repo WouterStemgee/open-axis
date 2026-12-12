@@ -1,0 +1,39 @@
+{
+  "commit": "86886b5856552ad9f2a1276521b39ca8d767da8a",
+  "language": "kotlin",
+  "loc_by_language": {
+    "java": 2561,
+    "kotlin": 41456
+  },
+  "production_loc": 44017,
+  "profiles": {
+    "module_coupling": [
+      30.7563,
+      21.9347,
+      8.6262
+    ],
+    "unit_complexity": [
+      17.0298,
+      7.9106,
+      0.5657
+    ],
+    "unit_interfacing": [
+      10.2165,
+      1.1246,
+      0.3158
+    ],
+    "unit_size": [
+      30.8813,
+      16.9412,
+      6.6202
+    ]
+  },
+  "repository": "okhttp",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 25.4985,
+    "component_exposure": 38.3238,
+    "duplication": 4.1984
+  },
+  "url": "https://github.com/square/okhttp"
+}

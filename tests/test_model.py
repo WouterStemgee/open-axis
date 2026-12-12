@@ -1,4 +1,4 @@
-"""The shipped model must match the tables in SPEC §9.1.8."""
+"""The shipped models must match the tables in SPEC §9.1.8."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ import pytest
 
 from spokeshave.model import ModelError, load_model
 
-# SPEC §9.1.8, columns for 5 / 4 / 3 / 2 stars, per cumulative category.
+# SPEC §9.1.8, columns for 5 / 4 / 3 / 2 stars, per cumulative category: the uncalibrated
+# spokeshave-2026, whose columns are derived from the 4-star limits.
+UNCALIBRATED = "spokeshave-2026"
 SPEC_TABLES = {
     "unit_size": [(24.0, 48.0, 72.0, 100), (12.1, 24.2, 36.3, 54.5), (4.6, 9.1, 13.7, 20.5)],
     "unit_complexity": [(10.4, 20.7, 31.1, 46.6), (3.8, 7.5, 11.3, 16.9), (0.6, 1.1, 1.7, 2.5)],
@@ -28,7 +30,7 @@ def _shown(value: float) -> float:
 
 @pytest.mark.parametrize("prop", sorted(SPEC_TABLES))
 def test_profile_tables_match_the_spec(prop: str) -> None:
-    model = load_model()
+    model = load_model(UNCALIBRATED)
     for scale, expected in zip(model.profile_scales[prop], SPEC_TABLES[prop], strict=True):
         shown = tuple(_shown(value) for value in (scale.five, scale.four, scale.three, scale.two))
         assert shown == pytest.approx(expected)
@@ -36,13 +38,13 @@ def test_profile_tables_match_the_spec(prop: str) -> None:
 
 @pytest.mark.parametrize("prop", sorted(SPEC_SYSTEM))
 def test_system_tables_match_the_spec(prop: str) -> None:
-    scale = load_model().system_scales[prop]
+    scale = load_model(UNCALIBRATED).system_scales[prop]
     shown = tuple(_shown(value) for value in (scale.five, scale.four, scale.three, scale.two))
     assert shown == pytest.approx(SPEC_SYSTEM[prop])
 
 
 def test_component_independence_uses_the_exposed_share() -> None:
-    scale = load_model().system_scales["component_exposure"]
+    scale = load_model(UNCALIBRATED).system_scales["component_exposure"]
     hidden = tuple(
         _shown(100 - value) for value in (scale.five, scale.four, scale.three, scale.two)
     )
@@ -60,7 +62,40 @@ def test_risk_categories_match_the_spec() -> None:
 
 
 def test_model_is_labelled_uncalibrated() -> None:
-    assert load_model().label == "spokeshave-2026 (uncalibrated)"
+    assert load_model(UNCALIBRATED).label == "spokeshave-2026 (uncalibrated)"
+
+
+# SPEC §9.1.8: the default spokeshave-2026.1, calibrated from the open benchmark.
+CALIBRATED_TABLES = {
+    "unit_size": [(19.9, 48.0, 72.0, 100), (5.8, 24.2, 36.3, 42.6), (1.2, 9.1, 11.3, 31.0)],
+    "unit_complexity": [(10.6, 20.7, 28.4, 49.6), (1.1, 7.5, 16.7, 31.1), (0.0, 1.1, 6.2, 14.4)],
+    "unit_interfacing": [(6.3, 15.4, 21.1, 34.5), (0.1, 3.4, 4.4, 14.2), (0.0, 0.9, 1.0, 8.9)],
+    "module_coupling": [(1.3, 9.7, 37.3, 73.7), (0.1, 5.3, 32.2, 64.1), (0.0, 1.8, 17.5, 34.2)],
+}
+CALIBRATED_SYSTEM = {
+    "duplication": (1.0, 5.8, 8.7, 18.8),
+    "component_entanglement": (0.0, 5.0, 7.5, 15.3),
+}
+
+
+@pytest.mark.parametrize("prop", sorted(CALIBRATED_TABLES))
+def test_calibrated_profile_tables_match_the_spec(prop: str) -> None:
+    for scale, expected in zip(
+        load_model().profile_scales[prop], CALIBRATED_TABLES[prop], strict=True
+    ):
+        shown = tuple(_shown(value) for value in (scale.five, scale.four, scale.three, scale.two))
+        assert shown == pytest.approx(expected)
+
+
+def test_calibrated_system_tables_match_the_spec() -> None:
+    model = load_model()
+    for prop, expected in CALIBRATED_SYSTEM.items():
+        scale = model.system_scales[prop]
+        shown = tuple(_shown(value) for value in (scale.five, scale.four, scale.three, scale.two))
+        assert shown == pytest.approx(expected)
+    scale = model.system_scales["component_exposure"]
+    hidden = tuple(_shown(100 - v) for v in (scale.five, scale.four, scale.three, scale.two))
+    assert hidden == pytest.approx((99.3, 94.5, 71.0, 36.3))
 
 
 def test_overrides_rename_the_model() -> None:

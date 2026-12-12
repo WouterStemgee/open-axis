@@ -1,0 +1,38 @@
+{
+  "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+  "language": "python",
+  "loc_by_language": {
+    "python": 3738
+  },
+  "production_loc": 3738,
+  "profiles": {
+    "module_coupling": [
+      56.7148,
+      51.8192,
+      24.3981
+    ],
+    "unit_complexity": [
+      33.7881,
+      16.6399,
+      0.0
+    ],
+    "unit_interfacing": [
+      20.947,
+      7.8652,
+      4.7619
+    ],
+    "unit_size": [
+      40.824,
+      19.8234,
+      6.153
+    ]
+  },
+  "repository": "requests",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 0.2675,
+    "duplication": 1.1236
+  },
+  "url": "https://github.com/psf/requests"
+}

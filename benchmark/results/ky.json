@@ -1,0 +1,37 @@
+{
+  "commit": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+  "language": "typescript",
+  "loc_by_language": {
+    "typescript": 2806
+  },
+  "production_loc": 2806,
+  "profiles": {
+    "module_coupling": [
+      26.4433,
+      7.3058,
+      0.0
+    ],
+    "unit_complexity": [
+      40.8767,
+      20.7769,
+      7.0563
+    ],
+    "unit_interfacing": [
+      6.2366,
+      0.0,
+      0.0
+    ],
+    "unit_size": [
+      41.3043,
+      24.1625,
+      7.0563
+    ]
+  },
+  "repository": "ky",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 0.2851
+  },
+  "url": "https://github.com/sindresorhus/ky"
+}

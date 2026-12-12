@@ -1,0 +1,38 @@
+{
+  "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+  "language": "rust",
+  "loc_by_language": {
+    "ruby": 19,
+    "rust": 36486
+  },
+  "production_loc": 36505,
+  "profiles": {
+    "module_coupling": [
+      34.6911,
+      24.0241,
+      7.4702
+    ],
+    "unit_complexity": [
+      20.0329,
+      9.6781,
+      1.2765
+    ],
+    "unit_interfacing": [
+      6.0403,
+      0.5999,
+      0.0877
+    ],
+    "unit_size": [
+      42.8818,
+      21.8189,
+      6.6018
+    ]
+  },
+  "repository": "ripgrep",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 9.5384
+  },
+  "url": "https://github.com/BurntSushi/ripgrep"
+}

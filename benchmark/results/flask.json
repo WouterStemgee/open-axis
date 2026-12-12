@@ -1,0 +1,38 @@
+{
+  "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+  "language": "python",
+  "loc_by_language": {
+    "python": 4601
+  },
+  "production_loc": 4601,
+  "profiles": {
+    "module_coupling": [
+      45.7292,
+      35.0793,
+      2.6299
+    ],
+    "unit_complexity": [
+      23.6905,
+      11.0845,
+      0.0
+    ],
+    "unit_interfacing": [
+      23.5166,
+      11.128,
+      5.4771
+    ],
+    "unit_size": [
+      38.1004,
+      17.8222,
+      2.7385
+    ]
+  },
+  "repository": "flask",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 25.7118,
+    "duplication": 2.3038
+  },
+  "url": "https://github.com/pallets/flask"
+}

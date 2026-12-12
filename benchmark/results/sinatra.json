@@ -1,0 +1,38 @@
+{
+  "commit": "2e3f79139154b8bfdaad7ad516f35dcb0e70446a",
+  "language": "ruby",
+  "loc_by_language": {
+    "ruby": 4540
+  },
+  "production_loc": 4540,
+  "profiles": {
+    "module_coupling": [
+      40.5507,
+      38.0176,
+      0.0
+    ],
+    "unit_complexity": [
+      15.1101,
+      3.8987,
+      1.2996
+    ],
+    "unit_interfacing": [
+      9.8238,
+      1.0132,
+      0.0
+    ],
+    "unit_size": [
+      27.9736,
+      18.8767,
+      14.5595
+    ]
+  },
+  "repository": "sinatra",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 2.1739,
+    "component_exposure": 44.141,
+    "duplication": 0.793
+  },
+  "url": "https://github.com/sinatra/sinatra"
+}

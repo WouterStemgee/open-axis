@@ -8,6 +8,21 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- The open benchmark (milestone M7, closes #17): 31 open-source repositories in 10 languages at
+  pinned commits, their measurements, and scripts to fetch, measure and calibrate
+  (`scripts/benchmark.py`, `scripts/calibrate.py`). See `docs/benchmark.md`.
+- The calibrated model `spokeshave-2026.1`, whose 5-, 3- and 2-star points come from the benchmark
+  (ADR 0012). Model files can hold calibrated points (`[scales]`).
+
+### Changed
+
+- The default model is `spokeshave-2026.1`, so ratings change. Set `model.name = "spokeshave-2026"`
+  to keep the uncalibrated model.
+- C# test code in folders such as `UnitTests/`, `IntegrationTests/`, `*.Specs/` and `TestApp/`, and
+  Swift test code under `Tests/`, is classified as test code.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

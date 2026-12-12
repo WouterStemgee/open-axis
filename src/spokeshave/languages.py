@@ -51,7 +51,10 @@ LANGUAGES: tuple[Language, ...] = (
         ("import ", "package "),
     ),
     Language(
-        "csharp", (".cs",), ("*Test.cs", "*Tests.cs", "**/*.Tests/**"), ("using ", "namespace ")
+        "csharp",
+        (".cs",),
+        ("*Test.cs", "*Tests.cs", "**/*Tests/**", "**/*Test/**", "**/*.Specs/**", "**/TestApp/**"),
+        ("using ", "namespace "),
     ),
     Language("go", (".go",), ("*_test.go",), ("import ", "package ")),
     Language("rust", (".rs",), ("**/tests/**",), ("use ", "mod ", "extern crate ")),
@@ -69,7 +72,7 @@ LANGUAGES: tuple[Language, ...] = (
         ("test_*.cpp", "*_test.cpp", "*_test.cc"),
         _C_FAMILY_IMPORTS,
     ),
-    Language("swift", (".swift",), ("*Tests.swift", "*Test.swift"), ("import ",)),
+    Language("swift", (".swift",), ("*Tests.swift", "*Test.swift", "**/Tests/**"), ("import ",)),
     Language(
         "scala",
         (".scala",),

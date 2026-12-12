@@ -1,0 +1,38 @@
+{
+  "commit": "6fb123e235695267d63355a5871773c206db200b",
+  "language": "csharp",
+  "loc_by_language": {
+    "csharp": 8607,
+    "python": 24
+  },
+  "production_loc": 8631,
+  "profiles": {
+    "module_coupling": [
+      25.9182,
+      15.9078,
+      8.1451
+    ],
+    "unit_complexity": [
+      25.5822,
+      12.6752,
+      4.2985
+    ],
+    "unit_interfacing": [
+      22.4771,
+      11.4587,
+      0.811
+    ],
+    "unit_size": [
+      48.3374,
+      30.6453,
+      17.3213
+    ]
+  },
+  "repository": "automapper",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 1.3208
+  },
+  "url": "https://github.com/AutoMapper/AutoMapper"
+}

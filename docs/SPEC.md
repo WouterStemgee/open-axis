@@ -406,29 +406,34 @@ test quality.
 
 A risk-profile property is rated by comparing its cumulative percentages (LOC in `moderate` or worse,
 `high` or worse, `very high`) with the model's rating table ([§9.6](#96-ratings-objectives-and-trends)
-defines the interpolation). The `spokeshave-2026` tables:
+defines the interpolation). The tables of the default model, `spokeshave-2026.1`, calibrated from
+the open benchmark ([§9.6.5](#965-calibration-and-the-open-benchmark)):
 
 | Property | Stars | moderate or worse | high or worse | very high |
 |---|---|---|---|---|
-| Unit size | 5 / **4** / 3 / 2 | 24.0 / **48.0** / 72.0 / 100 | 12.1 / **24.2** / 36.3 / 54.5 | 4.6 / **9.1** / 13.7 / 20.5 |
-| Unit complexity | 5 / **4** / 3 / 2 | 10.4 / **20.7** / 31.1 / 46.6 | 3.8 / **7.5** / 11.3 / 16.9 | 0.6 / **1.1** / 1.7 / 2.5 |
-| Unit interfacing | 5 / **4** / 3 / 2 | 7.7 / **15.4** / 23.1 / 34.7 | 1.7 / **3.4** / 5.1 / 7.7 | 0.5 / **0.9** / 1.4 / 2.0 |
-| Module coupling | 5 / **4** / 3 / 2 | 4.9 / **9.7** / 14.6 / 21.8 | 2.7 / **5.3** / 8.0 / 11.9 | 0.9 / **1.8** / 2.7 / 4.1 |
+| Unit size | 5 / **4** / 3 / 2 | 19.9 / **48.0** / 72.0 / 100 | 5.8 / **24.2** / 36.3 / 42.6 | 1.2 / **9.1** / 11.3 / 31.0 |
+| Unit complexity | 5 / **4** / 3 / 2 | 10.6 / **20.7** / 28.4 / 49.6 | 1.1 / **7.5** / 16.7 / 31.1 | 0.0 / **1.1** / 6.2 / 14.4 |
+| Unit interfacing | 5 / **4** / 3 / 2 | 6.3 / **15.4** / 21.1 / 34.5 | 0.1 / **3.4** / 4.4 / 14.2 | 0.0 / **0.9** / 1.0 / 8.9 |
+| Module coupling | 5 / **4** / 3 / 2 | 1.3 / **9.7** / 37.3 / 73.7 | 0.1 / **5.3** / 32.2 / 64.1 | 0.0 / **1.8** / 17.5 / 34.2 |
 
 | System-level property | 5 stars | **4** | 3 | 2 |
 |---|---|---|---|---|
-| Duplication, % redundant LOC (at most) | 2.9 | **5.8** | 8.7 | 13.1 |
-| Component independence, % hidden LOC (at least) | 97.3 | **94.5** | 91.8 | 87.6 |
-| Component entanglement, violation degree % (at most) | 2.5 | **5.0** | 7.5 | 11.3 |
+| Duplication, % redundant LOC (at most) | 1.0 | **5.8** | 8.7 | 18.8 |
+| Component independence, % hidden LOC (at least) | 99.3 | **94.5** | 71.0 | 36.3 |
+| Component entanglement, violation degree % (at most) | 0.0 | **5.0** | 7.5 | 15.3 |
 
 The **bold 4-star columns** are the 4-star limits published in public maintainability guidance for
 producers ([§21](#21-references)), except component entanglement, whose published limit applies to
 a combined metric whose normalisation is not publicly documented; Spokeshave's 5% is its own. The
-other columns are derived from the 4-star column (5 stars: × 0.5; 3 stars: × 1.5; 2 stars: × 2.25,
-capped at 100%; for component independence the factors apply to the exposed share) until the open
-benchmark calibrates them ([ADR 0006](adr/0006-open-quality-model.md)). Tables show values rounded
-half up to one decimal; the model data file holds the exact derived values. Every output that shows a rating names
-the model and marks it `uncalibrated` until then.
+other columns come from the open benchmark; where the benchmark's percentile falls on the wrong side
+of the 4-star limit (the 3-star point of unit size moderate-or-worse and high-or-worse, of
+duplication and of entanglement), the point keeps its derived value. The uncalibrated model
+`spokeshave-2026`, which stays available with `model.name = "spokeshave-2026"`, derives all three
+columns from the 4-star column (5 stars: × 0.5; 3 stars: × 1.5; 2 stars: × 2.25, capped at 100%;
+for component independence the factors apply to the exposed share). Tables show values rounded
+half up to one decimal; the model data files hold the exact values. Every output that shows a
+rating names the model and marks an uncalibrated model `uncalibrated`
+([ADR 0006](adr/0006-open-quality-model.md)).
 
 #### 9.1.9 Sub-characteristics and overall rating
 
@@ -1036,6 +1041,32 @@ size. Findings in models whose objectives are already met move down one tier, fi
 changed on the current branch or in the working tree move to the top of their tier, and findings in
 files without changes in the history period move down one tier. Vendored, generated and non-code
 files are excluded; test files form their own tier.
+
+#### 9.6.5 Calibration and the open benchmark
+
+The **open benchmark** ([benchmark.md](benchmark.md)) is a list of open-source repositories at
+pinned commits (`benchmark/repositories.toml`), and the measurement of each with Spokeshave's
+default configuration (`benchmark/results/`): its production LOC, the cumulative risk profiles of
+the profile properties, and the system-level values (duplication, exposed share for component
+independence, component entanglement). `scripts/benchmark.py` pins, fetches (shallow clones,
+nothing is run) and measures them; `scripts/calibrate.py` derives a model from the results.
+
+For every cumulative column and system value, the benchmark systems are ranked from best to worst,
+and the rating points are read so that the best 5% get 5 stars, the next 30% 4 stars, 30% 3 stars,
+30% 2 stars and the worst 5% 1 star: the 5-star maximum is the 5th percentile, the 3-star maximum
+the 65th and the 2-star maximum the 95th (sample quantiles, interpolating between ranks). Component
+independence and entanglement are calibrated only from systems whose top-level components
+communicate, since with one component, or none depending on another, independence is trivially
+complete. The
+4-star maximum stays the published limit. A percentile on the wrong side of its neighbour (below
+the 4-star limit for the 3-star point, for example, when most of the benchmark beats the
+published limit) would collapse a band and make one tenth of a percent cost a whole star, so that
+point keeps its derived value instead; the 2-star point is never below the 3-star point. Values are
+rounded to two decimals. A calibrated model stores these
+points (`[scales]`) and is marked `calibrated`; overriding a 4-star limit in `model.thresholds`
+derives that property's other points from it with the derivation factors again. The architecture
+scales are not calibrated yet: they keep the published 4-star limits and the derived points
+([§9.2.4](#924-architecture-properties)). Every recalibration is an ADR.
 
 ## 10. Findings
 
@@ -1939,7 +1970,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 
 ```text
 spokeshave: failed. maintainability worsened (changed code 4.1 → 3.2, objective 3.5)
-model: spokeshave-2026 (uncalibrated), base: origin/main
+model: spokeshave-2026.1, base: origin/main
 
 1. src/checkout/discounts.py:88 apply_discount
    unit complexity 14 (was 6), guideline ≤ 5 [worsened, medium]

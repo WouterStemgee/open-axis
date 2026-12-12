@@ -1,0 +1,38 @@
+{
+  "commit": "6307f4dd36e7dcc942df3e51749c198259a2c9c7",
+  "language": "go",
+  "loc_by_language": {
+    "go": 23081
+  },
+  "production_loc": 23081,
+  "profiles": {
+    "module_coupling": [
+      76.6388,
+      72.2152,
+      25.7268
+    ],
+    "unit_complexity": [
+      61.9297,
+      49.6772,
+      32.126
+    ],
+    "unit_interfacing": [
+      23.9808,
+      9.3713,
+      6.0439
+    ],
+    "unit_size": [
+      67.2978,
+      54.6943,
+      40.8388
+    ]
+  },
+  "repository": "fzf",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 19.1629,
+    "duplication": 2.2573
+  },
+  "url": "https://github.com/junegunn/fzf"
+}

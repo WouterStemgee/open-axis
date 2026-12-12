@@ -1,0 +1,39 @@
+{
+  "commit": "e76346b36c1e29e4de747996748fda3b22cda6d9",
+  "language": "typescript",
+  "loc_by_language": {
+    "javascript": 778,
+    "typescript": 1548
+  },
+  "production_loc": 2326,
+  "profiles": {
+    "module_coupling": [
+      3.4394,
+      3.4394,
+      0.0
+    ],
+    "unit_complexity": [
+      18.1857,
+      8.5125,
+      6.1479
+    ],
+    "unit_interfacing": [
+      6.4058,
+      0.0,
+      0.0
+    ],
+    "unit_size": [
+      38.65,
+      13.8005,
+      11.8229
+    ]
+  },
+  "repository": "zustand",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 2.2786,
+    "duplication": 1.3328
+  },
+  "url": "https://github.com/pmndrs/zustand"
+}

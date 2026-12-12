@@ -1,0 +1,38 @@
+{
+  "commit": "27be41434d8149d6d08273b751ec070ad9bf6479",
+  "language": "go",
+  "loc_by_language": {
+    "go": 5165
+  },
+  "production_loc": 5165,
+  "profiles": {
+    "module_coupling": [
+      31.2488,
+      30.726,
+      30.726
+    ],
+    "unit_complexity": [
+      27.3379,
+      16.6505,
+      6.1568
+    ],
+    "unit_interfacing": [
+      32.7396,
+      0.4647,
+      0.0
+    ],
+    "unit_size": [
+      63.6205,
+      49.5837,
+      39.1094
+    ]
+  },
+  "repository": "cobra",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 30.726,
+    "duplication": 1.8006
+  },
+  "url": "https://github.com/spf13/cobra"
+}

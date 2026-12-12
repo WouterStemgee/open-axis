@@ -1,0 +1,39 @@
+{
+  "commit": "97c3bdc822df9d5bea4c269b29a28de5a5e29d70",
+  "language": "ruby",
+  "loc_by_language": {
+    "javascript": 1069,
+    "ruby": 7852
+  },
+  "production_loc": 8921,
+  "profiles": {
+    "module_coupling": [
+      3.1162,
+      0.0,
+      0.0
+    ],
+    "unit_complexity": [
+      7.9251,
+      1.3451,
+      0.0
+    ],
+    "unit_interfacing": [
+      7.7458,
+      0.1121,
+      0.0
+    ],
+    "unit_size": [
+      15.4131,
+      1.928,
+      0.0
+    ]
+  },
+  "repository": "jekyll",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 6.25,
+    "component_exposure": 10.9293,
+    "duplication": 1.3003
+  },
+  "url": "https://github.com/jekyll/jekyll"
+}

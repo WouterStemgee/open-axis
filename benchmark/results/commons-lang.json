@@ -1,0 +1,37 @@
+{
+  "commit": "671042bb21d80f9520b72485caea1c44322a34dc",
+  "language": "java",
+  "loc_by_language": {
+    "java": 34008
+  },
+  "production_loc": 34008,
+  "profiles": {
+    "module_coupling": [
+      41.9989,
+      35.9651,
+      23.4474
+    ],
+    "unit_complexity": [
+      25.8939,
+      11.0827,
+      3.3992
+    ],
+    "unit_interfacing": [
+      24.3296,
+      4.3343,
+      0.9586
+    ],
+    "unit_size": [
+      28.2198,
+      12.1824,
+      5.0812
+    ]
+  },
+  "repository": "commons-lang",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 9.142
+  },
+  "url": "https://github.com/apache/commons-lang"
+}

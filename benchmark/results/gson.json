@@ -1,0 +1,38 @@
+{
+  "commit": "b222bd63834fe33649c621ecf25b8b1d1f9b0640",
+  "language": "java",
+  "loc_by_language": {
+    "java": 13704
+  },
+  "production_loc": 13704,
+  "profiles": {
+    "module_coupling": [
+      44.8409,
+      34.3841,
+      19.7825
+    ],
+    "unit_complexity": [
+      28.4005,
+      14.6381,
+      2.7145
+    ],
+    "unit_interfacing": [
+      8.7274,
+      1.8827,
+      0.2992
+    ],
+    "unit_size": [
+      39.8789,
+      21.1763,
+      6.3923
+    ]
+  },
+  "repository": "gson",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 28.0575,
+    "duplication": 4.6556
+  },
+  "url": "https://github.com/google/gson"
+}

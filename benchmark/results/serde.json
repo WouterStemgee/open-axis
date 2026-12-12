@@ -1,0 +1,37 @@
+{
+  "commit": "0233d417233589e5429d6235cacdb93d738d543a",
+  "language": "rust",
+  "loc_by_language": {
+    "rust": 19163
+  },
+  "production_loc": 19163,
+  "profiles": {
+    "module_coupling": [
+      23.2271,
+      20.31,
+      19.5898
+    ],
+    "unit_complexity": [
+      19.7464,
+      11.4439,
+      5.114
+    ],
+    "unit_interfacing": [
+      15.8535,
+      3.6581,
+      0.2505
+    ],
+    "unit_size": [
+      30.7781,
+      18.6036,
+      10.7081
+    ]
+  },
+  "repository": "serde",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 17.0902
+  },
+  "url": "https://github.com/serde-rs/serde"
+}
