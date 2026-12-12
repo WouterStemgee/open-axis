@@ -1,0 +1,38 @@
+{
+  "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
+  "exclude": [],
+  "language": "csharp",
+  "loc_by_language": {
+    "csharp": 45450
+  },
+  "production_loc": 45450,
+  "profiles": {
+    "module_coupling": [
+      0.2816,
+      0.2816,
+      0.0
+    ],
+    "unit_complexity": [
+      43.0671,
+      32.8361,
+      16.0022
+    ],
+    "unit_interfacing": [
+      24.7569,
+      6.7195,
+      1.6062
+    ],
+    "unit_size": [
+      51.2673,
+      35.626,
+      22.8955
+    ]
+  },
+  "repository": "newtonsoft-json",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 10.0484
+  },
+  "url": "https://github.com/JamesNK/Newtonsoft.Json"
+}

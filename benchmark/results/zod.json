@@ -1,0 +1,46 @@
+{
+  "commit": "d8df72cf5f736f24f7a0672d3f462b79ec274909",
+  "exclude": [
+    "packages/bench/",
+    "packages/docs/",
+    "packages/tsc/bench/",
+    "packages/integration/fixtures/",
+    "scripts/"
+  ],
+  "language": "typescript",
+  "loc_by_language": {
+    "javascript": 78,
+    "typescript": 32029
+  },
+  "production_loc": 32107,
+  "profiles": {
+    "module_coupling": [
+      58.2801,
+      44.0527,
+      43.7973
+    ],
+    "unit_complexity": [
+      28.6729,
+      23.4186,
+      16.2644
+    ],
+    "unit_interfacing": [
+      11.1315,
+      2.1864,
+      0.271
+    ],
+    "unit_size": [
+      43.9561,
+      37.0636,
+      12.7106
+    ]
+  },
+  "repository": "zod",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 40.0,
+    "component_exposure": 0.3364,
+    "duplication": 11.8417
+  },
+  "url": "https://github.com/colinhacks/zod"
+}

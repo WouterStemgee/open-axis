@@ -51,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
         "vendored": [],
         "check_tests": False,
     },
-    "model": {"name": "spokeshave-2026", "thresholds": {}},
+    "model": {"name": "spokeshave-2026.1", "thresholds": {}},
     "objectives": {
         **dict.fromkeys(RATING_OBJECTIVES),
         **dict.fromkeys(SEVERITY_OBJECTIVES),

@@ -1,0 +1,38 @@
+{
+  "commit": "d90d57521d931db7bf7ee464a4c0a1a9293db088",
+  "exclude": [],
+  "language": "java",
+  "loc_by_language": {
+    "java": 20032
+  },
+  "production_loc": 20032,
+  "profiles": {
+    "module_coupling": [
+      78.2049,
+      66.7232,
+      34.5897
+    ],
+    "unit_complexity": [
+      28.3496,
+      15.9744,
+      4.3081
+    ],
+    "unit_interfacing": [
+      9.1853,
+      1.0184,
+      0.0749
+    ],
+    "unit_size": [
+      31.7242,
+      16.219,
+      7.0238
+    ]
+  },
+  "repository": "jsoup",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 4.8922
+  },
+  "url": "https://github.com/jhy/jsoup"
+}

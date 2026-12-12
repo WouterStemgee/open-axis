@@ -1,0 +1,213 @@
+# The open benchmark (ADR 0006): open-source repositories at pinned commits.
+#
+# Chosen for: a permissive licence, wide use, active maintenance, mostly production code, sizes
+# from small libraries to large frameworks, and the languages Spokeshave rates. `commit` pins
+# exactly what was measured; `scripts/benchmark.py pin` fills in empty commits from the default
+# branch, and nothing else changes them. `exclude` lists the repository's non-production folders
+# that Spokeshave's default scope keeps (examples, documentation, benchmarks, build tooling,
+# test support), as `scope.exclude` globs.
+
+[[repository]]
+name = "requests"
+url = "https://github.com/psf/requests"
+language = "python"
+commit = "76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+exclude = ["docs/"]
+
+[[repository]]
+name = "flask"
+url = "https://github.com/pallets/flask"
+language = "python"
+commit = "49943b5a94413a530761350f04e896f76e8d620e"
+exclude = ["examples/", "docs/"]
+
+[[repository]]
+name = "click"
+url = "https://github.com/pallets/click"
+language = "python"
+commit = "656c391b60c93f2cb052967f7e9c66a8d678900d"
+exclude = ["examples/", "docs/"]
+
+[[repository]]
+name = "rich"
+url = "https://github.com/Textualize/rich"
+language = "python"
+commit = "3a109ccdffe5b2d0e30684a304fbd388e99ce57b"
+exclude = ["examples/", "benchmarks/", "tools/"]
+
+[[repository]]
+name = "httpx"
+url = "https://github.com/encode/httpx"
+language = "python"
+commit = "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+
+[[repository]]
+name = "jsoup"
+url = "https://github.com/jhy/jsoup"
+language = "java"
+commit = "d90d57521d931db7bf7ee464a4c0a1a9293db088"
+
+[[repository]]
+name = "commons-lang"
+url = "https://github.com/apache/commons-lang"
+language = "java"
+commit = "671042bb21d80f9520b72485caea1c44322a34dc"
+
+[[repository]]
+name = "spring-petclinic"
+url = "https://github.com/spring-projects/spring-petclinic"
+language = "java"
+commit = "1a87d2987d2cb7bd4247859db286b068cad1c40c"
+
+[[repository]]
+name = "gson"
+url = "https://github.com/google/gson"
+language = "java"
+commit = "b222bd63834fe33649c621ecf25b8b1d1f9b0640"
+exclude = ["test-shrinker/"]
+
+[[repository]]
+name = "okhttp"
+url = "https://github.com/square/okhttp"
+language = "kotlin"
+commit = "86886b5856552ad9f2a1276521b39ca8d767da8a"
+exclude = ["okhttp-testing-support/", "samples/"]
+
+[[repository]]
+name = "moshi"
+url = "https://github.com/square/moshi"
+language = "kotlin"
+commit = "fda59acd68a0fc884c16f659fcaa899d67d3e7ec"
+exclude = ["examples/", "moshi-kotlin-tests/"]
+
+[[repository]]
+name = "gin"
+url = "https://github.com/gin-gonic/gin"
+language = "go"
+commit = "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8"
+
+[[repository]]
+name = "cobra"
+url = "https://github.com/spf13/cobra"
+language = "go"
+commit = "27be41434d8149d6d08273b751ec070ad9bf6479"
+
+[[repository]]
+name = "chi"
+url = "https://github.com/go-chi/chi"
+language = "go"
+commit = "7a71d40988a63728d8a700c0667325ed29fd3933"
+exclude = ["_examples/"]
+
+[[repository]]
+name = "fzf"
+url = "https://github.com/junegunn/fzf"
+language = "go"
+commit = "6307f4dd36e7dcc942df3e51749c198259a2c9c7"
+
+[[repository]]
+name = "zod"
+url = "https://github.com/colinhacks/zod"
+language = "typescript"
+commit = "d8df72cf5f736f24f7a0672d3f462b79ec274909"
+exclude = ["packages/bench/", "packages/docs/", "packages/tsc/bench/", "packages/integration/fixtures/", "scripts/"]
+
+[[repository]]
+name = "ky"
+url = "https://github.com/sindresorhus/ky"
+language = "typescript"
+commit = "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a"
+exclude = ["test-d/"]
+
+[[repository]]
+name = "zustand"
+url = "https://github.com/pmndrs/zustand"
+language = "typescript"
+commit = "e76346b36c1e29e4de747996748fda3b22cda6d9"
+exclude = ["examples/"]
+
+[[repository]]
+name = "express"
+url = "https://github.com/expressjs/express"
+language = "javascript"
+commit = "43fca52d28a422c8be48fd489cbd4f2d6152bab6"
+exclude = ["examples/"]
+
+[[repository]]
+name = "axios"
+url = "https://github.com/axios/axios"
+language = "javascript"
+commit = "26fd9fd43a0c8690341a4254abcd60649c27e9c2"
+exclude = ["docs/", "examples/", "scripts/"]
+
+[[repository]]
+name = "jquery"
+url = "https://github.com/jquery/jquery"
+language = "javascript"
+commit = "1bb74a971d615351d3b9af62ef8a0f0e4b1a6286"
+
+[[repository]]
+name = "newtonsoft-json"
+url = "https://github.com/JamesNK/Newtonsoft.Json"
+language = "csharp"
+commit = "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa"
+
+[[repository]]
+name = "polly"
+url = "https://github.com/App-vNext/Polly"
+language = "csharp"
+commit = "c1ef2cfe03998ea6f62747e02d60b1337f2046aa"
+exclude = ["src/Snippets/", "bench/", "samples/"]
+
+[[repository]]
+name = "automapper"
+url = "https://github.com/AutoMapper/AutoMapper"
+language = "csharp"
+commit = "6fb123e235695267d63355a5871773c206db200b"
+exclude = ["src/Benchmark/", "src/TestApp/"]
+
+[[repository]]
+name = "ripgrep"
+url = "https://github.com/BurntSushi/ripgrep"
+language = "rust"
+commit = "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f"
+exclude = ["**/benches/", "**/examples/"]
+
+[[repository]]
+name = "serde"
+url = "https://github.com/serde-rs/serde"
+language = "rust"
+commit = "0233d417233589e5429d6235cacdb93d738d543a"
+
+[[repository]]
+name = "clap"
+url = "https://github.com/clap-rs/clap"
+language = "rust"
+commit = "275db34ea9ac56b0f07bba784ab77a535bb492cc"
+exclude = ["examples/", "clap_bench/", "**/examples/"]
+
+[[repository]]
+name = "guzzle"
+url = "https://github.com/guzzle/guzzle"
+language = "php"
+commit = "99d8c546272f220ed4feb74894f6e0fa8e1fa0d6"
+
+[[repository]]
+name = "symfony-console"
+url = "https://github.com/symfony/console"
+language = "php"
+commit = "47783db7f9aec2409459147eca4a47758dc94691"
+
+[[repository]]
+name = "sinatra"
+url = "https://github.com/sinatra/sinatra"
+language = "ruby"
+commit = "2e3f79139154b8bfdaad7ad516f35dcb0e70446a"
+exclude = ["examples/"]
+
+[[repository]]
+name = "jekyll"
+url = "https://github.com/jekyll/jekyll"
+language = "ruby"
+commit = "97c3bdc822df9d5bea4c269b29a28de5a5e29d70"
+exclude = ["features/", "benchmark/"]

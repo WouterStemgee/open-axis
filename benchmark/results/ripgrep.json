@@ -1,0 +1,42 @@
+{
+  "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+  "exclude": [
+    "**/benches/",
+    "**/examples/"
+  ],
+  "language": "rust",
+  "loc_by_language": {
+    "ruby": 19,
+    "rust": 35715
+  },
+  "production_loc": 35734,
+  "profiles": {
+    "module_coupling": [
+      35.4396,
+      24.5425,
+      7.6314
+    ],
+    "unit_complexity": [
+      20.1153,
+      9.8869,
+      1.3041
+    ],
+    "unit_interfacing": [
+      6.0447,
+      0.6129,
+      0.0896
+    ],
+    "unit_size": [
+      43.0738,
+      21.9399,
+      6.7443
+    ]
+  },
+  "repository": "ripgrep",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 9.5959
+  },
+  "url": "https://github.com/BurntSushi/ripgrep"
+}

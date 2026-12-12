@@ -1,0 +1,38 @@
+{
+  "commit": "1bb74a971d615351d3b9af62ef8a0f0e4b1a6286",
+  "exclude": [],
+  "language": "javascript",
+  "loc_by_language": {
+    "javascript": 7203
+  },
+  "production_loc": 7203,
+  "profiles": {
+    "module_coupling": [
+      4.1372,
+      3.8873,
+      3.7901
+    ],
+    "unit_complexity": [
+      44.9257,
+      29.3211,
+      11.6063
+    ],
+    "unit_interfacing": [
+      30.0292,
+      5.6365,
+      0.5692
+    ],
+    "unit_size": [
+      46.9527,
+      27.6274,
+      11.3425
+    ]
+  },
+  "repository": "jquery",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 1.1662
+  },
+  "url": "https://github.com/jquery/jquery"
+}

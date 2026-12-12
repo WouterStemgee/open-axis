@@ -1,0 +1,41 @@
+{
+  "commit": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+  "exclude": [
+    "examples/",
+    "docs/"
+  ],
+  "language": "python",
+  "loc_by_language": {
+    "python": 6767
+  },
+  "production_loc": 6767,
+  "profiles": {
+    "module_coupling": [
+      74.7008,
+      45.8697,
+      38.0375
+    ],
+    "unit_complexity": [
+      39.8404,
+      22.5063,
+      4.3298
+    ],
+    "unit_interfacing": [
+      37.1361,
+      18.7675,
+      11.2901
+    ],
+    "unit_size": [
+      45.8992,
+      25.9495,
+      10.7876
+    ]
+  },
+  "repository": "click",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 1.7585
+  },
+  "url": "https://github.com/pallets/click"
+}

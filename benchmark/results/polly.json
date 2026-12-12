@@ -1,0 +1,43 @@
+{
+  "commit": "c1ef2cfe03998ea6f62747e02d60b1337f2046aa",
+  "exclude": [
+    "src/Snippets/",
+    "bench/",
+    "samples/"
+  ],
+  "language": "csharp",
+  "loc_by_language": {
+    "csharp": 16856,
+    "javascript": 9
+  },
+  "production_loc": 16865,
+  "profiles": {
+    "module_coupling": [
+      2.2947,
+      1.1977,
+      0.2728
+    ],
+    "unit_complexity": [
+      9.6057,
+      1.2037,
+      0.0
+    ],
+    "unit_interfacing": [
+      43.1485,
+      14.5331,
+      9.9377
+    ],
+    "unit_size": [
+      34.5331,
+      13.276,
+      1.9389
+    ]
+  },
+  "repository": "polly",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 22.858
+  },
+  "url": "https://github.com/App-vNext/Polly"
+}

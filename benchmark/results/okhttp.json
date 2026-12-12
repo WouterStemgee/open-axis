@@ -1,0 +1,43 @@
+{
+  "commit": "86886b5856552ad9f2a1276521b39ca8d767da8a",
+  "exclude": [
+    "okhttp-testing-support/",
+    "samples/"
+  ],
+  "language": "kotlin",
+  "loc_by_language": {
+    "java": 129,
+    "kotlin": 32311
+  },
+  "production_loc": 32440,
+  "profiles": {
+    "module_coupling": [
+      35.4562,
+      21.082,
+      7.1887
+    ],
+    "unit_complexity": [
+      20.6319,
+      9.7873,
+      0.7676
+    ],
+    "unit_interfacing": [
+      10.1973,
+      1.045,
+      0.2528
+    ],
+    "unit_size": [
+      34.849,
+      20.5734,
+      8.135
+    ]
+  },
+  "repository": "okhttp",
+  "spokeshave": "0.8.0.dev0",
+  "system": {
+    "component_entanglement": 0.303,
+    "component_exposure": 32.9131,
+    "duplication": 3.2182
+  },
+  "url": "https://github.com/square/okhttp"
+}
