@@ -24,6 +24,7 @@ from open_axis.analysis import (
 )
 from open_axis.architecture import ArchitectureResult, Settings
 from open_axis.config import Config
+from open_axis.deadlines import summary
 from open_axis.findings import SCHEMA_VERSION, SEVERITIES, Finding
 from open_axis.findings_models import ModelFindings
 from open_axis.maintainability import MaintainabilityRatings
@@ -170,6 +171,7 @@ def findings_model_dict(result: ModelFindings) -> dict[str, Any]:
     return {
         "rating": result.rating,
         "open_findings": counts,
+        **({"remediation": summary(result.deadlines)} if result.model == "security" else {}),
         "model": result.model_name,
         "model_source": result.model_source,
         "categories": result.categories,
@@ -226,6 +228,11 @@ def _findings_model_text(result: ModelFindings) -> str:
     ]
     if result.scanners:
         lines.append(f"  scanners: {', '.join(result.scanners)}")
+    overdue = [item for item in result.deadlines if item.overdue_days > 0]
+    if overdue:
+        counts = summary(result.deadlines)["past_deadline"]
+        levels = ", ".join(f"{count} {severity}" for severity, count in counts.items() if count)
+        lines.append(f"  past the remediation deadline: {levels}")
     lines += [f"  {note}" for note in result.notes]
     return "\n".join(lines) + "\n"
 

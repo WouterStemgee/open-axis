@@ -23,6 +23,7 @@ from open_axis import builtin_rules, scanners, triage
 from open_axis.analysis import Snapshot
 from open_axis.builtin_rules import SourceFile
 from open_axis.config import Config
+from open_axis.deadlines import Deadline, deadlines
 from open_axis.findings import Finding
 from open_axis.globs import matches_any
 from open_axis.sarif import SarifError, import_findings, read, sanitized
@@ -57,6 +58,7 @@ class ModelFindings:
     model_name: str = ""  # the security or reliability model that categorises the findings
     model_source: str = ""  # where its CWE mapping comes from (SPEC §9.3.2)
     categories: dict[str, str] = field(default_factory=dict)
+    deadlines: list[Deadline] = field(default_factory=list)  # security only (SPEC §9.3.5)
 
     @property
     def rating(self) -> float:
@@ -140,6 +142,8 @@ def analyse(
         key=lambda finding: (finding.location.path, finding.location.start_line, finding.rule),
     )
     result.findings = triage.apply(_classified(ordered, config, model), triage.read(repo))
+    if model == "security":
+        result.deadlines = deadlines(repo, result.findings, config.get("security", "sla_days"))
     result.model_name = str(config.get(model, "model"))
     result.model_source = source_of(result.model_name)
     result.categories = categories_of(result.model_name)
