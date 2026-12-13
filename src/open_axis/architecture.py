@@ -295,28 +295,47 @@ def _process_of(
 
 
 def _rate(component: Component, model: Model, components: Mapping[str, Component]) -> None:
-    component.own = {
+    component.own = _own_ratings(component, model)
+    _take_in(component, [components[child] for child in sorted(component.children)])
+    component.sub_characteristics = _sub_characteristics(component.ratings, model)
+    component.architecture = geometric_mean(list(component.sub_characteristics.values()))
+    component.structure = geometric_mean(_present(component.ratings, GRAPH_PROPERTIES))
+
+
+def _own_ratings(component: Component, model: Model) -> dict[str, float]:
+    """The component rated as a whole, on the properties the model has limits for."""
+    return {
         prop: model.rate_architecture(prop, value)
         for prop, value in component.values.items()
         if value is not None and prop in model.architecture_limits
     }
-    children = [components[child] for child in sorted(component.children)]
+
+
+def _take_in(component: Component, children: list[Component]) -> None:
+    """Per property, the mean of the component's own rating and its children's, by LOC."""
     for prop in PROPERTIES:
-        weighted = [(child.ratings[prop], child.loc) for child in children if prop in child.ratings]
-        internal = _weighted(weighted)
-        parts = [value for value in (component.own.get(prop), internal) if value is not None]
-        if parts:
-            component.ratings[prop] = sum(parts) / len(parts)
-    component.sub_characteristics = {
+        parts = (component.own.get(prop), _internal(children, prop))
+        rating = mean([value for value in parts if value is not None])
+        if rating is not None:
+            component.ratings[prop] = rating
+
+
+def _internal(children: list[Component], prop: str) -> float | None:
+    return _weighted(
+        [(child.ratings[prop], child.loc) for child in children if prop in child.ratings]
+    )
+
+
+def _sub_characteristics(ratings: Mapping[str, float], model: Model) -> dict[str, float]:
+    return {
         name: rating
         for name, members in model.architecture_sub_characteristics.items()
-        if (rating := mean([component.ratings[p] for p in members if p in component.ratings]))
-        is not None
+        if (rating := mean(_present(ratings, members))) is not None
     }
-    component.architecture = geometric_mean(list(component.sub_characteristics.values()))
-    component.structure = geometric_mean(
-        [component.ratings[prop] for prop in GRAPH_PROPERTIES if prop in component.ratings]
-    )
+
+
+def _present(ratings: Mapping[str, float], props: Iterable[str]) -> list[float]:
+    return [ratings[prop] for prop in props if prop in ratings]
 
 
 def _weighted(pairs: list[tuple[float, int]]) -> float | None:
