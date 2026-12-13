@@ -3,8 +3,10 @@
 Every directory that holds production modules with dependency support is a component, and
 components nest; configuration can flatten directories, define components and group them
 (`layout`). A component's own properties are measured on the component as a whole. Its rating per
-property is the mean of its own rating and the LOC-weighted mean of its subcomponents' ratings,
-applied bottom-up; sub-characteristic, architecture and structure ratings follow from those.
+property is the mean of its own rating and its internal rating, applied bottom-up: the internal
+rating weighs each subcomponent's rating by its LOC, and the component's own rating by the LOC of
+the files directly in it, which no subcomponent describes. Sub-characteristic, architecture and
+structure ratings follow from those.
 """
 
 from __future__ import annotations
@@ -233,7 +235,7 @@ def _graph_values(
     total = record.internal + record.external
     quiet = component.loc - sum(loc.get(module, 0) for module in record.communicating)
     return {
-        "code_breakdown": float(len(component.files)) if component.children else 0.0,
+        "code_breakdown": None if component.kind == DEFINED else float(len(component.files)),
         "component_coupling": None if component.utility else float(record.coupled),
         "component_adjacency": None if component.utility else float(len(record.neighbours)),
         "component_cohesion": PERCENT * record.internal / total if total else None,
@@ -312,18 +314,24 @@ def _own_ratings(component: Component, model: Model) -> dict[str, float]:
 
 
 def _take_in(component: Component, children: list[Component]) -> None:
-    """Per property, the mean of the component's own rating and its children's, by LOC."""
+    """Per property, the mean of the component's own rating and its internal rating."""
+    loose = component.loc - sum(child.loc for child in children)
     for prop in PROPERTIES:
-        parts = (component.own.get(prop), _internal(children, prop))
+        own = component.own.get(prop)
+        parts = (own, _internal(children, prop, (own, loose)))
         rating = mean([value for value in parts if value is not None])
         if rating is not None:
             component.ratings[prop] = rating
 
 
-def _internal(children: list[Component], prop: str) -> float | None:
-    return _weighted(
-        [(child.ratings[prop], child.loc) for child in children if prop in child.ratings]
-    )
+def _internal(
+    children: list[Component], prop: str, loose: tuple[float | None, int]
+) -> float | None:
+    """The children's ratings weighted by their LOC, and the component's own rating weighted by
+    the LOC of its loose files: the files directly in it, which no child describes."""
+    pairs = [(child.ratings[prop], child.loc) for child in children if prop in child.ratings]
+    own, weight = loose
+    return _weighted(pairs if own is None else [*pairs, (own, weight)])
 
 
 def _sub_characteristics(ratings: Mapping[str, float], model: Model) -> dict[str, float]:

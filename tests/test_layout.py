@@ -182,7 +182,7 @@ def test_defined_components_replace_the_directories() -> None:
     assert backend["component_adjacency"] == 1
     assert backend["component_cohesion"] == pytest.approx(100 * 1 / 4)
     assert backend["communication_centralization"] == 0
-    assert backend["code_breakdown"] == 0  # a defined component has no subcomponents
+    assert backend["code_breakdown"] is None  # its files have no directory structure to judge
     assert result.system == pytest.approx(result.components["."].architecture)
 
 
