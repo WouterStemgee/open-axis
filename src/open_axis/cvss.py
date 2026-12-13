@@ -12,6 +12,7 @@ import math
 from collections.abc import Callable
 from functools import cache
 from importlib import resources
+from itertools import product
 from typing import Any
 
 BANDS = ((9.0, "critical"), (7.0, "high"), (4.0, "medium"), (0.1, "low"))
@@ -119,37 +120,50 @@ def _value(metrics: dict[str, str], metric: str) -> str:
     return _DEFAULTS.get(metric, selected) if selected == "X" else selected
 
 
-def _macrovector(metrics: dict[str, str]) -> str:
-    def v(metric: str) -> str:
-        return _value(metrics, metric)
+def _values(metrics: dict[str, str], *names: str) -> list[str]:
+    return [_value(metrics, name) for name in names]
 
-    if v("AV") == "N" and v("PR") == "N" and v("UI") == "N":
-        eq1 = 0
-    elif (v("AV") == "N" or v("PR") == "N" or v("UI") == "N") and v("AV") != "P":
-        eq1 = 1
-    else:
-        eq1 = 2
-    eq2 = 0 if v("AC") == "L" and v("AT") == "N" else 1
-    if v("VC") == "H" and v("VI") == "H":
-        eq3 = 0
-    elif "H" in (v("VC"), v("VI"), v("VA")):
-        eq3 = 1
-    else:
-        eq3 = 2
-    if metrics.get("MSI") == "S" or metrics.get("MSA") == "S":
-        eq4 = 0
-    elif "H" in (v("SC"), v("SI"), v("SA")):
-        eq4 = 1
-    else:
-        eq4 = 2
-    eq5 = {"A": 0, "P": 1, "U": 2}[v("E")]
-    high_requirement = (
-        (v("CR") == "H" and v("VC") == "H")
-        or (v("IR") == "H" and v("VI") == "H")
-        or (v("AR") == "H" and v("VA") == "H")
-    )
-    eq6 = 0 if high_requirement else 1
-    return f"{eq1}{eq2}{eq3}{eq4}{eq5}{eq6}"
+
+def _macrovector(metrics: dict[str, str]) -> str:
+    """The vector's level in each of the six equivalence classes (EQ1 to EQ6)."""
+    return "".join(str(level(metrics)) for level in (_eq1, _eq2, _eq3, _eq4, _eq5, _eq6))
+
+
+def _eq1(metrics: dict[str, str]) -> int:
+    """0: network access without privileges or interaction; 1: one of these, without physical
+    access; 2: otherwise."""
+    av, pr, ui = _values(metrics, "AV", "PR", "UI")
+    if av == pr == ui == "N":
+        return 0
+    return 1 if "N" in (av, pr, ui) and av != "P" else 2
+
+
+def _eq2(metrics: dict[str, str]) -> int:
+    return 0 if _values(metrics, "AC", "AT") == ["L", "N"] else 1
+
+
+def _eq3(metrics: dict[str, str]) -> int:
+    vc, vi, va = _values(metrics, "VC", "VI", "VA")
+    if vc == vi == "H":
+        return 0
+    return 1 if "H" in (vc, vi, va) else 2
+
+
+def _eq4(metrics: dict[str, str]) -> int:
+    """0: a safety impact (MSI:S or MSA:S); 1: a high subsequent impact; 2: otherwise."""
+    if "S" in (metrics.get("MSI"), metrics.get("MSA")):
+        return 0
+    return 1 if "H" in _values(metrics, "SC", "SI", "SA") else 2
+
+
+def _eq5(metrics: dict[str, str]) -> int:
+    return {"A": 0, "P": 1, "U": 2}[_value(metrics, "E")]
+
+
+def _eq6(metrics: dict[str, str]) -> int:
+    """0 when a high security requirement meets a high impact on the same property."""
+    pairs = (("CR", "VC"), ("IR", "VI"), ("AR", "VA"))
+    return 0 if any(_values(metrics, *pair) == ["H", "H"] for pair in pairs) else 1
 
 
 _STEP = 0.1  # a score's resolution, which the severity distances are expressed in
@@ -160,8 +174,14 @@ def _score4(metrics: dict[str, str]) -> float:
     missing = [metric for metric in _BASE4 if metric not in metrics]
     if missing:
         raise ValueError(f"missing base metrics {missing}")
-    if all(_value(metrics, metric) == "N" for metric in ("VC", "VI", "VA", "SC", "SI", "SA")):
+    if _values(metrics, "VC", "VI", "VA", "SC", "SI", "SA") == ["N"] * 6:
         return 0.0
+    # Halves round up; the epsilon keeps a value such as 5.65 from landing just below its half.
+    return math.floor(_unrounded(metrics) * 10 + 0.5 + 1e-9) / 10
+
+
+def _unrounded(metrics: dict[str, str]) -> float:
+    """The macrovector's score, lowered by how far the vector is from its most severe vectors."""
     tables = _tables()
     macro = _macrovector(metrics)
     eq = [int(digit) for digit in macro]
@@ -175,9 +195,7 @@ def _score4(metrics: dict[str, str]) -> float:
         if lower is not None
     ]
     mean = sum(normalized) / len(normalized) if normalized else 0.0
-    result = min(max(value - mean, 0.0), 10.0)
-    # Halves round up; the epsilon keeps a value such as 5.65 from landing just below its half.
-    return math.floor(result * 10 + 0.5 + 1e-9) / 10
+    return min(max(value - mean, 0.0), 10.0)
 
 
 def _next_lower(eq: list[int], lookup: dict[str, float]) -> dict[str, float | None]:
@@ -222,17 +240,18 @@ def _proportions(current: dict[str, float], maxima: dict[str, float]) -> dict[st
     return {name: 0.0 if name == "eq5" else current[name] / maxima[name] for name in _EQUIVALENCES}
 
 
+# The step to the next lower macrovector along EQ3 and EQ6 together, by their levels; (0, 0) has
+# two, and the levels not listed step down both.
+_EQ3EQ6_STEPS = {(1, 0): (0, 0, 0, 0, 0, 1), (0, 1): (0, 0, 1, 0, 0, 0), (1, 1): (0, 0, 1, 0, 0, 0)}
+
+
 def _eq3eq6_lower(eq: list[int], lower: Callable[..., float | None]) -> float | None:
     eq3, eq6 = eq[2], eq[5]
-    if eq3 == 0 and eq6 == 0:
+    if (eq3, eq6) == (0, 0):
         left, right = lower(0, 0, 0, 0, 0, 1), lower(0, 0, 1, 0, 0, 0)
         # The reference keeps the right one unless the left is strictly greater.
         return left if left is not None and right is not None and left > right else right
-    if eq3 == 1 and eq6 == 0:
-        return lower(0, 0, 0, 0, 0, 1)
-    if eq6 == 1 and eq3 in (0, 1):
-        return lower(0, 0, 1, 0, 0, 0)
-    return lower(0, 0, 1, 0, 0, 1)
+    return lower(*_EQ3EQ6_STEPS.get((eq3, eq6), (0, 0, 1, 0, 0, 1)))
 
 
 def _severity_distances(
@@ -240,6 +259,16 @@ def _severity_distances(
 ) -> dict[str, float]:
     """Distances of the vector's metrics from the first highest-severity vector of its
     macrovector that it does not exceed (or the last one, as the reference does)."""
+    distances: dict[str, float] = {}
+    for candidate in _candidates(macro, max_composed):
+        distances = _distances(metrics, candidate)
+        if all(distance >= 0 for distance in distances.values()):
+            break
+    return distances
+
+
+def _candidates(macro: str, max_composed: dict[str, Any]) -> list[str]:  # Any: table JSON
+    """The highest-severity vectors of a macrovector, composed from those of each class."""
     composed = [
         max_composed["eq1"][macro[0]],
         max_composed["eq2"][macro[1]],
@@ -247,21 +276,13 @@ def _severity_distances(
         max_composed["eq4"][macro[3]],
         max_composed["eq5"][macro[4]],
     ]
-    candidates = [
-        a + b + c + d + e
-        for a in composed[0]
-        for b in composed[1]
-        for c in composed[2]
-        for d in composed[3]
-        for e in composed[4]
-    ]
-    distances: dict[str, float] = {}
-    for candidate in candidates:
-        maximum = dict(part.split(":") for part in candidate.strip("/").split("/"))
-        distances = {
-            metric: levels[_value(metrics, metric)] - levels[maximum[metric]]
-            for metric, levels in _LEVELS.items()
-        }
-        if all(distance >= 0 for distance in distances.values()):
-            break
-    return distances
+    return ["".join(parts) for parts in product(*composed)]
+
+
+def _distances(metrics: dict[str, str], candidate: str) -> dict[str, float]:
+    """How far below a highest-severity vector each metric of the vector is."""
+    maximum = dict(part.split(":") for part in candidate.strip("/").split("/"))
+    return {
+        metric: levels[_value(metrics, metric)] - levels[maximum[metric]]
+        for metric, levels in _LEVELS.items()
+    }
