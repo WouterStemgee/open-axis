@@ -126,35 +126,59 @@ def _one_line_if(code: str) -> str:
 # Statements that open a block closed by `end` (a modifier `gem "x" if y` does not).
 _STATEMENT = re.compile(r"^\s*(?:if|unless|case|while|until|begin)\b")
 _DEVELOPMENT = frozenset({"development", "test"})
+_END = re.compile(r"^\s*end\b")
+# The open blocks: a set of groups for `group ... do`, None for any other block.
+_Blocks = list[set[str] | None]
 
 
 def gemfile(path: str, text: str) -> Iterator[Dependency]:
     """Gems of a `Gemfile` outside `development` and `test` groups (`group` blocks, `group:` or
     `:group =>` options). Gems from a local `path:` are left out."""
-    blocks: list[set[str] | None] = []  # a set of groups for `group ... do`, None for other blocks
+    blocks: _Blocks = []
     for line in text.splitlines():
         code = _one_line_if(line.split("#", 1)[0].rstrip())
-        group = _GROUP_BLOCK.match(code)
-        if group:
-            blocks.append(set(re.findall(r":(\w+)", group.group(1))))
+        if _opened_or_closed(code, blocks):
             continue
-        if _BLOCK.search(code) or _STATEMENT.match(code):
-            blocks.append(None)  # platforms, source, git, install_if, if, unless, ...
-            continue
-        if re.match(r"^\s*end\b", code):
-            if blocks:
-                blocks.pop()
-            continue
-        gem = _GEM.match(code)
-        if gem is None or re.search(r"\bpath\s*(?::|=>)", gem.group(2)):
-            continue
-        options = re.search(r"\bgroups?\s*(?::|=>)\s*(\[[^\]]*\]|:\w+)", gem.group(2))
-        named = set(re.findall(r":(\w+)", options.group(1))) if options else set()
-        active = [found for found in blocks if found] + ([named] if named else [])
-        if active and all(groups <= _DEVELOPMENT for groups in active):
-            continue
-        version = re.search(r"""['"]([~><=! \d.]+[\w.]*)['"]""", gem.group(2))
-        yield Dependency("gem", gem.group(1), version.group(1) if version else None, path)
+        gem = _production_gem(code, blocks)
+        if gem is not None:
+            yield Dependency("gem", *gem, path)
+
+
+def _opened_or_closed(code: str, blocks: _Blocks) -> bool:
+    """Open or close a block on this line; whether it did."""
+    group = _GROUP_BLOCK.match(code)
+    if group:
+        blocks.append(set(re.findall(r":(\w+)", group.group(1))))
+    elif _BLOCK.search(code) or _STATEMENT.match(code):
+        blocks.append(None)  # platforms, source, git, install_if, if, unless, ...
+    elif _END.match(code):
+        del blocks[-1:]  # the innermost block, if any is open
+    else:
+        return False
+    return True
+
+
+def _production_gem(code: str, blocks: _Blocks) -> tuple[str, str | None] | None:
+    """The name and version of a gem declared on this line, unless it is for development only or
+    comes from a local path."""
+    gem = _GEM.match(code)
+    if gem is None or re.search(r"\bpath\s*(?::|=>)", gem.group(2)):
+        return None
+    if _development_only(blocks, gem.group(2)):
+        return None
+    version = re.search(r"""['"]([~><=! \d.]+[\w.]*)['"]""", gem.group(2))
+    return gem.group(1), version.group(1) if version else None
+
+
+def _development_only(blocks: _Blocks, options: str) -> bool:
+    active = [groups for groups in [*blocks, _named_groups(options)] if groups]
+    return bool(active) and all(groups <= _DEVELOPMENT for groups in active)
+
+
+def _named_groups(options: str) -> set[str]:
+    """The groups a `group:`, `groups:` or `:group =>` option names."""
+    named = re.search(r"\bgroups?\s*(?::|=>)\s*(\[[^\]]*\]|:\w+)", options)
+    return set(re.findall(r":(\w+)", named.group(1))) if named else set()
 
 
 def gemfile_lock(path: str, text: str) -> Iterator[Dependency]:
