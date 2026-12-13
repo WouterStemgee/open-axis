@@ -87,22 +87,8 @@ class Advisory:
 def advisory(record: Mapping[str, Any], ecosystem: str, name: str) -> Advisory:
     """An OSV record as seen from one package."""
     severity, score, vector = _severity(record)
-    fixed = [
-        str(event["fixed"])
-        for affected in _affecting(record, ecosystem, name)
-        for range_ in affected.get("ranges") or []
-        if range_.get("type") in ("SEMVER", "ECOSYSTEM")
-        for event in range_.get("events") or []
-        if "fixed" in event
-    ]
-    specific = record.get("database_specific") or {}
-    cwe = sorted(
-        {
-            int(item.split("-", 1)[1])
-            for item in specific.get("cwe_ids") or []
-            if isinstance(item, str) and item.upper().startswith("CWE-") and item[4:].isdigit()
-        }
-    )
+    fixed = _fixed(record, ecosystem, name)
+    cwe = _cwes(record)
     return Advisory(
         id=str(record.get("id", "")),
         aliases=tuple(str(alias) for alias in record.get("aliases") or []),
@@ -110,25 +96,72 @@ def advisory(record: Mapping[str, Any], ecosystem: str, name: str) -> Advisory:
         severity=severity,
         score=score,
         vector=vector,
-        fixed=tuple(dict.fromkeys(fixed)),
-        cwe=tuple(cwe),
+        fixed=fixed,
+        cwe=cwe,
         scheme=scheme_of(ecosystem),
     )
 
 
+def _fixed(record: Mapping[str, Any], ecosystem: str, name: str) -> tuple[str, ...]:
+    """The versions that fix the record's vulnerability in this package, without repeats."""
+    fixed = [
+        version
+        for affected in _affecting(record, ecosystem, name)
+        for range_ in _version_ranges(affected)
+        for version in _fixed_events(range_)
+    ]
+    return tuple(dict.fromkeys(fixed))
+
+
+def _version_ranges(affected: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """An `affected` entry's ranges over versions (SEMVER or ECOSYSTEM), not over commits."""
+    return [
+        range_
+        for range_ in affected.get("ranges") or []
+        if range_.get("type") in ("SEMVER", "ECOSYSTEM")
+    ]
+
+
+def _fixed_events(range_: Mapping[str, Any]) -> list[str]:
+    return [str(event["fixed"]) for event in range_.get("events") or [] if "fixed" in event]
+
+
+def _cwes(record: Mapping[str, Any]) -> tuple[int, ...]:
+    """The CWE numbers in the record's `database_specific.cwe_ids`."""
+    items = (record.get("database_specific") or {}).get("cwe_ids") or []
+    return tuple(sorted({int(item.split("-", 1)[1]) for item in items if _is_cwe_id(item)}))
+
+
+def _is_cwe_id(item: object) -> bool:
+    return isinstance(item, str) and item.upper().startswith("CWE-") and item[4:].isdigit()
+
+
 def _severity(record: Mapping[str, Any]) -> tuple[str, float | None, str | None]:
     """CVSS v4 preferred, v3 otherwise; else the database's own rating; else medium."""
+    scored = _cvss(_severity_entries(record))
+    if scored is not None:
+        return scored
+    rating = str((record.get("database_specific") or {}).get("severity", "")).upper()
+    return _GITHUB_BANDS.get(rating, "medium"), None, None
+
+
+def _severity_entries(record: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The record's severity entries, then those of each affected package."""
     entries = list(record.get("severity") or [])
     for affected in record.get("affected") or []:
         entries += affected.get("severity") or []
+    return entries
+
+
+def _cvss(entries: list[Mapping[str, Any]]) -> tuple[str, float, str] | None:
+    """The band, score and vector of the first readable CVSS v4 vector, else of the first
+    readable v3 one."""
     for kind in ("CVSS_V4", "CVSS_V3"):
         for entry in entries:
-            if entry.get("type") == kind:
-                score = cvss.score(str(entry.get("score", "")))
-                if score is not None:
-                    return cvss.band(score), score, str(entry["score"])
-    rating = str((record.get("database_specific") or {}).get("severity", "")).upper()
-    return _GITHUB_BANDS.get(rating, "medium"), None, None
+            score = cvss.score(str(entry.get("score", ""))) if entry.get("type") == kind else None
+            if score is not None:
+                return cvss.band(score), score, str(entry["score"])
+    return None
 
 
 def _affecting(record: Mapping[str, Any], ecosystem: str, name: str) -> list[Mapping[str, Any]]:
@@ -158,33 +191,61 @@ def osv_name(dependency: Dependency) -> str:
 
 def query(client: Client, dependencies: Iterable[Dependency]) -> dict[str, list[Advisory]]:
     """Advisories per package URL, for dependencies with an exact version."""
-    wanted = [d for d in dependencies if d.version and d.ecosystem in ECOSYSTEMS and "@" in d.purl]
-    found: dict[str, list[Advisory]] = {}
+    wanted = [dependency for dependency in dependencies if _queryable(dependency)]
     ids: dict[str, list[str]] = {}
     for start in range(0, len(wanted), BATCH):
-        chunk = wanted[start : start + BATCH]
-        response = client.post(
-            f"{API}/querybatch",
-            {"queries": [{"package": {"purl": dependency.purl}} for dependency in chunk]},
-        )
-        results = response.get("results") if isinstance(response, dict) else None
-        if not isinstance(results, list) or len(results) != len(chunk):
-            raise NetworkError("OSV gave an incomplete answer")  # nothing counts as measured
-        for dependency, result in zip(chunk, results, strict=True):
-            ids[dependency.purl] = [str(item["id"]) for item in (result or {}).get("vulns") or []]
-    for dependency in wanted:
-        records = []
-        for identifier in ids.get(dependency.purl, []):
-            record = client.get(f"{API}/vulns/{quote(identifier, safe='')}")
-            # A record OSV no longer has (removed, or withdrawn since the batch answer) does not
-            # count; an unreachable OSV raises NetworkError in the client.
-            if isinstance(record, dict) and not record.get("withdrawn"):
-                records.append(record)
-        ecosystem = ECOSYSTEMS[dependency.ecosystem]
-        found[dependency.purl] = [
-            advisory(record, ecosystem, osv_name(dependency)) for record in records
-        ]
-    return found
+        ids.update(_batch(client, wanted[start : start + BATCH]))
+    return {
+        dependency.purl: _advisories(client, dependency, ids.get(dependency.purl, []))
+        for dependency in wanted
+    }
+
+
+def _queryable(dependency: Dependency) -> bool:
+    """A dependency with an exact version, in an ecosystem OSV covers, that has a version in its
+    package URL."""
+    return (
+        bool(dependency.version) and dependency.ecosystem in ECOSYSTEMS and "@" in dependency.purl
+    )
+
+
+def _batch(client: Client, chunk: list[Dependency]) -> dict[str, list[str]]:
+    """The IDs of the vulnerabilities OSV knows for each dependency, by package URL."""
+    response = client.post(
+        f"{API}/querybatch",
+        {"queries": [{"package": {"purl": dependency.purl}} for dependency in chunk]},
+    )
+    results = _results(response, len(chunk))
+    return {
+        dependency.purl: _ids(result) for dependency, result in zip(chunk, results, strict=True)
+    }
+
+
+def _results(response: object, size: int) -> list[Any]:  # Any: OSV's JSON
+    """A batch answer's results, one per query; an incomplete answer means nothing counts as
+    measured."""
+    results = response.get("results") if isinstance(response, dict) else None
+    if not isinstance(results, list) or len(results) != size:
+        raise NetworkError("OSV gave an incomplete answer")
+    return results
+
+
+def _ids(result: Any) -> list[str]:  # Any: one result of OSV's JSON
+    return [str(item["id"]) for item in (result or {}).get("vulns") or []]
+
+
+def _advisories(client: Client, dependency: Dependency, ids: list[str]) -> list[Advisory]:
+    fetched = [_record(client, identifier) for identifier in ids]
+    records = [record for record in fetched if record is not None]
+    ecosystem = ECOSYSTEMS[dependency.ecosystem]
+    return [advisory(record, ecosystem, osv_name(dependency)) for record in records]
+
+
+def _record(client: Client, identifier: str) -> dict[str, Any] | None:
+    """A vulnerability's record. A record OSV no longer has (removed, or withdrawn since the
+    batch answer) does not count; an unreachable OSV raises NetworkError in the client."""
+    record = client.get(f"{API}/vulns/{quote(identifier, safe='')}")
+    return record if isinstance(record, dict) and not record.get("withdrawn") else None
 
 
 # -- offline -----------------------------------------------------------------------------------
@@ -220,24 +281,47 @@ class OfflineDatabase:
     def query(self, dependencies: Iterable[Dependency]) -> dict[str, list[Advisory]]:
         found: dict[str, list[Advisory]] = {}
         for dependency in dependencies:
-            version = dependency.exact_version
-            if not version or dependency.ecosystem not in ECOSYSTEMS:
-                continue
-            ecosystem = ECOSYSTEMS[dependency.ecosystem]
-            name = osv_name(dependency)
-            known = self._records(ecosystem)
-            if known is None:
-                continue
-            records = {
-                str(record.get("id")): record
-                for record in known.get(_key(ecosystem, name), [])
-                if not record.get("withdrawn")
-                and any(affects(entry, version) for entry in _affecting(record, ecosystem, name))
-            }
-            found[dependency.purl] = [
-                advisory(record, ecosystem, name) for record in records.values()
-            ]
+            lookup = _Lookup.of(dependency)
+            advisories = self._advisories(lookup) if lookup else None
+            if advisories is not None:
+                found[dependency.purl] = advisories
         return found
+
+    def _advisories(self, lookup: _Lookup) -> list[Advisory] | None:
+        """The advisories affecting a dependency; ``None`` without a readable archive."""
+        known = self._records(lookup.ecosystem)
+        if known is None:
+            return None
+        records = {
+            str(record.get("id")): record
+            for record in known.get(_key(lookup.ecosystem, lookup.name), [])
+            if lookup.affected_by(record)
+        }
+        return [advisory(record, lookup.ecosystem, lookup.name) for record in records.values()]
+
+
+@dataclass(frozen=True)
+class _Lookup:
+    """A dependency as OSV knows it: ecosystem, package name and exact version."""
+
+    ecosystem: str
+    name: str
+    version: str
+
+    @classmethod
+    def of(cls, dependency: Dependency) -> _Lookup | None:
+        """``None`` without an exact version or outside the ecosystems OSV covers."""
+        version = dependency.exact_version
+        if not version or dependency.ecosystem not in ECOSYSTEMS:
+            return None
+        return cls(ECOSYSTEMS[dependency.ecosystem], osv_name(dependency), version)
+
+    def affected_by(self, record: Mapping[str, Any]) -> bool:
+        """Whether a record, unless withdrawn, affects this version of the package."""
+        if record.get("withdrawn"):
+            return False
+        affecting = _affecting(record, self.ecosystem, self.name)
+        return any(affects(entry, self.version) for entry in affecting)
 
 
 def _read_archive(archive: Path, ecosystem: str) -> dict[str, list[dict[str, Any]]]:
@@ -273,8 +357,7 @@ def affects(affected: Mapping[str, Any], version: str) -> bool:
             range_.get("events") or [],
             Version(version, "semver" if range_["type"] == "SEMVER" else scheme_of(ecosystem)),
         )
-        for range_ in affected.get("ranges") or []
-        if range_.get("type") in ("SEMVER", "ECOSYSTEM")
+        for range_ in _version_ranges(affected)
     )
 
 
