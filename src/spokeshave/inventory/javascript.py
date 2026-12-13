@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 from spokeshave.inventory.core import Dependency, indented, license_of, unquoted
 
 _INTERNAL = ("workspace:", "file:", "link:", "portal:")
+_PRODUCTION = ("dependencies", "optionalDependencies")
 
 
 def package_lock(path: str, text: str) -> Iterator[Dependency]:
@@ -23,42 +26,72 @@ def package_lock(path: str, text: str) -> Iterator[Dependency]:
 
 
 def _packages(path: str, packages: Mapping[str, Any]) -> Iterator[Dependency]:
-    roots: set[str] = set()
+    lockfile = _Lockfile.of(path, packages)
     for key, entry in packages.items():
-        if isinstance(entry, dict) and "node_modules/" not in key:  # the root and workspaces
-            roots |= set(entry.get("dependencies") or {}) | set(
-                entry.get("optionalDependencies") or {}
-            )
-    root_package = packages.get("")
-    root_package = root_package if isinstance(root_package, dict) else {}
-    # Only the root package's own: a workspace's count through its manifest, when it is in scope.
-    own_roots = set(root_package.get("dependencies") or {}) | set(
-        root_package.get("optionalDependencies") or {}
+        if _kept(key, entry):
+            yield lockfile.dependency(key, entry)
+
+
+def _kept(key: str, entry: object) -> bool:
+    """An installed package that production needs. `devOptional` marks an optional dependency of
+    a production package, so it is kept."""
+    return (
+        "node_modules/" in key
+        and isinstance(entry, dict)
+        and not (entry.get("dev") or entry.get("extraneous"))
     )
-    for key, entry in packages.items():
-        if "node_modules/" not in key or not isinstance(entry, dict):
-            continue
-        if entry.get("dev") or entry.get("extraneous"):
-            continue  # `devOptional` is an optional dependency of a production package: kept
+
+
+@dataclass(frozen=True)
+class _Lockfile:
+    """A lockfile's path and the production dependencies its root and workspaces declare."""
+
+    path: str
+    direct: frozenset[str]  # the root's and every workspace's
+    own: frozenset[str]  # the root package's alone
+
+    @classmethod
+    def of(cls, path: str, packages: Mapping[str, Any]) -> _Lockfile:
+        """Every entry outside `node_modules/` is the root or a workspace. Only the root
+        package's own are roots: a workspace's count through its manifest, when it is in scope."""
+        tops = [entry for key, entry in packages.items() if "node_modules/" not in key]
+        return cls(path, _production(tops), _production([packages.get("")]))
+
+    def dependency(self, key: str, entry: Mapping[str, Any]) -> Dependency:
+        """The package installed at `key`. A link is a workspace package of this repository:
+        not missing, and not sent."""
         installed = key.rsplit("node_modules/", 1)[1]
-        if entry.get("link"):  # a workspace package of this repository: not missing, not sent
-            yield Dependency("npm", installed, None, path, provided=True)
-            continue
+        if entry.get("link"):
+            return Dependency("npm", installed, None, self.path, provided=True)
         name = str(entry.get("name") or installed)  # an alias records the real package name
-        # The root's and workspaces' production dependencies, as the lockfile records them.
-        top = key.count("node_modules/") == 1
-        yield Dependency(
+        return Dependency(
             "npm",
             name,
-            str(entry.get("version") or "") or None,
-            path,
-            direct=top and installed in roots,
-            root=key == f"node_modules/{installed}" and installed in own_roots,
+            _version(entry),
+            self.path,
+            direct=key.count("node_modules/") == 1 and installed in self.direct,
+            root=key == f"node_modules/{installed}" and installed in self.own,
             locked=True,
             license=license_of(entry.get("license")),
-            requires=_names(entry, "dependencies", "optionalDependencies"),
-            installed_as=installed if name != installed else None,
+            requires=_names(entry, *_PRODUCTION),
+            installed_as=_alias(name, installed),
         )
+
+
+def _version(entry: Mapping[str, Any]) -> str | None:
+    return str(entry.get("version") or "") or None
+
+
+def _alias(name: str, installed: str) -> str | None:
+    """The name a package is installed under, when an alias differs from its own."""
+    return installed if name != installed else None
+
+
+def _production(entries: Iterable[object]) -> frozenset[str]:
+    """The names in the production sections of the entries that are packages."""
+    return frozenset(
+        name for entry in entries if isinstance(entry, dict) for name in _names(entry, *_PRODUCTION)
+    )
 
 
 def _tree(path: str, dependencies: Mapping[str, Any]) -> Iterator[Dependency]:
@@ -88,7 +121,7 @@ def _names(entry: Mapping[str, Any], *sections: str) -> tuple[str, ...]:
 def package_json(path: str, text: str) -> Iterator[Dependency]:
     """Production dependencies (`dependencies`, `optionalDependencies`) of a `package.json`."""
     data = json.loads(text)
-    for section in ("dependencies", "optionalDependencies"):
+    for section in _PRODUCTION:
         for name, spec in (data.get(section) or {}).items():
             if isinstance(spec, str) and not spec.startswith(_INTERNAL):
                 alias = re.fullmatch(r"npm:(@?[^@]+)(?:@(.+))?", spec)
@@ -177,14 +210,14 @@ def _yarn_entry(path: str, entry: dict[str, Any] | None) -> Iterator[Dependency]
 
 
 _GROUP, _PACKAGE, _FIELD = 4, 6, 8  # indentation of importers in pnpm-lock.yaml
-_PNPM_PRODUCTION = ("dependencies", "optionalDependencies")
+_Lines = list[tuple[int, str]]  # indentation and text of each line
 
 
 def pnpm_lock(path: str, text: str) -> Iterator[Dependency]:
     """`pnpm-lock.yaml`, lockfile versions 5 to 9: each importer's production dependencies as
     direct ones, and the packages and snapshots with what they depend on."""
     section = ""
-    lines: dict[str, list[tuple[int, str]]] = {"importers": [], "packages": [], "snapshots": []}
+    lines: dict[str, _Lines] = {"importers": [], "packages": [], "snapshots": []}
     for indent, stripped in indented(text):
         if indent == 0:
             section = stripped.rstrip(":")
@@ -206,28 +239,53 @@ def pnpm_lock(path: str, text: str) -> Iterator[Dependency]:
         )
 
 
-def _pnpm_importers(path: str, lines: list[tuple[int, str]]) -> Iterator[Dependency]:
-    name: str | None = None
-    production = False
-    for indent, stripped in lines:
-        if indent == _GROUP:
-            production = stripped.rstrip(":") in _PNPM_PRODUCTION
-            name = None
-        elif production and indent == _PACKAGE and stripped.endswith(":"):
-            name = unquoted(stripped.rstrip(":"))
-        elif production and indent == _FIELD and name and stripped.startswith("version:"):
-            version = unquoted(stripped.split(":", 1)[1]).split("(", 1)[0]
-            if version.startswith(_INTERNAL):  # a workspace package of this repository
-                yield Dependency("npm", name, None, path, provided=True)
-                continue
-            alias = _PNPM_ALIAS.match(version)  # `my-lodash: lodash@4.17.21`
-            real = alias.group(1) if alias else name
-            version = alias.group(2) if alias else version
-            installed = name if real != name else None
-            yield Dependency("npm", real, version, path, locked=True, installed_as=installed)
+def _pnpm_importers(path: str, lines: _Lines) -> Iterator[Dependency]:
+    for package in _pnpm_versions(lines):
+        yield _pnpm_importer(path, package)
+
+
+def _pnpm_versions(lines: _Lines) -> Iterator[tuple[str, str]]:
+    """Each production dependency of the importers, with the version its `version:` field
+    records."""
+    for group, group_lines in _blocks(lines, _at(_GROUP)):
+        if group.rstrip(":") in _PRODUCTION:
+            for package, fields in _blocks(group_lines, _at(_PACKAGE)):
+                yield from _pnpm_version(package, fields)
+
+
+def _pnpm_version(package: str, fields: _Lines) -> Iterator[tuple[str, str]]:
+    if package.endswith(":"):
+        for indent, line in fields:
+            if indent == _FIELD and line.startswith("version:"):
+                version = unquoted(line.split(":", 1)[1]).split("(", 1)[0]
+                yield unquoted(package.rstrip(":")), version
+
+
+def _pnpm_importer(path: str, package: tuple[str, str]) -> Dependency:
+    """An importer's dependency, given its name and version."""
+    name, version = package
+    if version.startswith(_INTERNAL):  # a workspace package of this repository
+        return Dependency("npm", name, None, path, provided=True)
+    alias = _PNPM_ALIAS.match(version)  # `my-lodash: lodash@4.17.21`
+    real, locked = (alias.group(1), alias.group(2)) if alias else package
+    return Dependency("npm", real, locked, path, locked=True, installed_as=_alias(real, name))
+
+
+def _blocks(lines: _Lines, is_header: Callable[[int, str], bool]) -> Iterator[tuple[str, _Lines]]:
+    """The text of each header line, with the lines after it up to the next header. Lines before
+    the first header belong to no block."""
+    starts = [i for i, (indent, text) in enumerate(lines) if is_header(indent, text)]
+    for start, end in pairwise([*starts, len(lines)]):
+        yield lines[start][1], lines[start + 1 : end]
+
+
+def _at(level: int) -> Callable[[int, str], bool]:
+    """A test of whether a line is at indentation `level`."""
+    return lambda indent, _text: indent == level
 
 
 _PnpmPackage = tuple[tuple[str, str], list[str], list[str]]
+_PNPM_PACKAGE = re.compile(r":(?:\s*\{\})?$")  # `name@1.0.0:`, or `name@1.0.0: {}` with no fields
 
 
 def _pnpm_needed(line: str) -> str:
@@ -238,26 +296,35 @@ def _pnpm_needed(line: str) -> str:
     return alias.group(1) if alias else unquoted(name)
 
 
-def _pnpm_packages(lines: list[tuple[int, str]]) -> Iterator[_PnpmPackage]:
+def _pnpm_packages(lines: _Lines) -> Iterator[_PnpmPackage]:
     """Each package's key, dependencies and peer dependencies."""
-    key: tuple[str, str] | None = None
-    needed: list[str] = []
-    peers: list[str] = []
-    field = ""
-    for indent, stripped in lines:
-        if indent == 2 and re.search(r":(?:\s*\{\})?$", stripped):  # noqa: PLR2004 - a package
-            if key is not None:
-                yield key, needed, peers
-            raw = re.sub(r":(?:\s*\{\})?$", "", stripped)
-            key, needed, peers, field = _pnpm_key(raw), [], [], ""
-        elif indent == 4:  # noqa: PLR2004 - a field of the package
-            field = stripped.rstrip(":")
-        elif indent == 6 and field in ("dependencies", "optionalDependencies"):  # noqa: PLR2004
-            needed.append(_pnpm_needed(stripped))
-        elif indent == 6 and field == "peerDependencies":  # noqa: PLR2004
-            peers.append(unquoted(stripped.split(":", 1)[0]))
-    if key is not None:
-        yield key, needed, peers
+    for header, body in _blocks(lines, _is_pnpm_package):
+        key = _pnpm_key(_PNPM_PACKAGE.sub("", header))
+        if key is not None:
+            needed, peers = _pnpm_dependencies(body)
+            yield key, needed, peers
+
+
+def _is_pnpm_package(indent: int, text: str) -> bool:
+    return indent == 2 and _PNPM_PACKAGE.search(text) is not None  # noqa: PLR2004
+
+
+def _pnpm_dependencies(fields: _Lines) -> tuple[list[str], list[str]]:
+    """What a package's fields say it needs, and its peer dependencies."""
+    entries = list(_pnpm_entries(fields))
+    needed = [_pnpm_needed(text) for field, text in entries if field in _PRODUCTION]
+    peers = [
+        unquoted(text.split(":", 1)[0]) for field, text in entries if field == "peerDependencies"
+    ]
+    return needed, peers
+
+
+def _pnpm_entries(fields: _Lines) -> Iterator[tuple[str, str]]:
+    """Each entry of a package's fields (at indentation 6), with the field it is in."""
+    for field, entries in _blocks(fields, _at(4)):
+        for indent, text in entries:
+            if indent == 6:  # noqa: PLR2004
+                yield field.rstrip(":"), text
 
 
 _PNPM_V5 = re.compile(r"^(@?[^@/]+(?:/[^@/]+)?)/(\d[^/_]*)(?:_.*)?$")
