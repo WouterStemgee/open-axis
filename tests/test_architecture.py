@@ -105,7 +105,8 @@ def test_loose_files_weigh_in_with_their_lines_of_code() -> None:
     files["src/pkg/sub/big.py"] = "".join(f"x{index} = {index}\n" for index in range(12))
     result = analyse(_graph(files), _loc(files), load_model(), SETTINGS)
     pkg = result.components["src/pkg"]
-    assert (pkg.values["code_breakdown"], pkg.own["code_breakdown"]) == (12, pytest.approx(3.1))
+    assert pkg.values["code_breakdown"] == 12
+    assert pkg.own["code_breakdown"] == pytest.approx(3.1)
     assert result.components["src/pkg/sub"].ratings["code_breakdown"] == pytest.approx(5.3)
     assert pkg.ratings["code_breakdown"] == pytest.approx(3.65)
 
