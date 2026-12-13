@@ -489,31 +489,60 @@ _GO_ENGINE = re.compile(
 
 
 def go(source: Source) -> Iterator[Endpoint]:
-    groups = _groups(source, _GO_GROUP)
-    engines = {"http"} | {
-        name for found in code_matches(source, _GO_ENGINE) for name in found.groups() if name
-    }
+    routes = _GoRoutes(source, _groups(source, _GO_GROUP), _go_engines(source))
     for found in code_matches(source, _GO_HANDLE):
+        yield from routes.handled(found)
+    for found in code_matches(source, _GO_ROUTE):
+        yield from routes.routed(found)
+
+
+def _go_engines(source: Source) -> set[str]:
+    """The variables that hold a router without a prefix: `http` and the engines created."""
+    found = code_matches(source, _GO_ENGINE)
+    return {"http"} | {name for each in found for name in each.groups() if name}
+
+
+@dataclass(frozen=True)
+class _GoRoutes:
+    """The routes of one Go file, read against its groups and engines."""
+
+    source: Source
+    groups: list[Group]
+    engines: set[str]
+
+    def handled(self, found: re.Match[str]) -> Iterator[Endpoint]:
+        """The routes of a `HandleFunc`/`Handle` call: its pattern's method, or gorilla's."""
         method, _, path = found.group("pattern").rpartition(" ")
-        prefix = group_prefix(groups, engines, (found.group("obj"), found.start()))
-        if prefix is None or not path.startswith("/") or (method and method not in METHODS):
-            continue
-        where = (source.path, line_at(source.code, found.start()))
-        for each in [method] if method else _gorilla_methods(source, found.end()):
-            route = endpoint(each, joined(prefix, path), where, "go")
+        prefix = self._prefix(found)
+        if prefix is None or not _go_pattern(method, path):
+            return
+        methods = [method] if method else _gorilla_methods(self.source, found.end())
+        yield from self._endpoints(methods, joined(prefix, path), found)
+
+    def routed(self, found: re.Match[str]) -> Iterator[Endpoint]:
+        """The route of a gin/echo verb call; `Any` matches every method."""
+        prefix = self._prefix(found)
+        if prefix is None:
+            return
+        method = None if found.group("verb") == "Any" else found.group("verb")
+        yield from self._endpoints([method], joined(prefix, found.group("path")), found)
+
+    def _prefix(self, found: re.Match[str]) -> str | None:
+        return group_prefix(self.groups, self.engines, (found.group("obj"), found.start()))
+
+    def _endpoints(
+        self, methods: list[str | None], path: str, found: re.Match[str]
+    ) -> Iterator[Endpoint]:
+        where = (self.source.path, line_at(self.source.code, found.start()))
+        for method in methods:
+            route = endpoint(method, path, where, "go")
             if route is not None:
                 yield route
-    for found in code_matches(source, _GO_ROUTE):
-        prefix = group_prefix(groups, engines, (found.group("obj"), found.start()))
-        method = None if found.group("verb") == "Any" else found.group("verb")
-        where = (source.path, line_at(source.code, found.start()))
-        route = (
-            endpoint(method, joined(prefix, found.group("path")), where, "go")
-            if prefix is not None
-            else None
-        )
-        if route is not None:
-            yield route
+
+
+def _go_pattern(method: str, path: str) -> bool:
+    """Whether a `HandleFunc` pattern is a path, with no method or a known one."""
+    return path.startswith("/") and (not method or method in METHODS)
 
 
 def _gorilla_methods(source: Source, after: int) -> list[str | None]:
