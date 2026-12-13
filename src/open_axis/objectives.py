@@ -3,7 +3,7 @@ revisions `improved`, `unchanged` or `worsened`."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypeGuard
 
 from open_axis.config import Config
 from open_axis.findings import SEVERITIES
@@ -100,21 +100,34 @@ def _rating(target: float, value: float | None) -> dict[str, Any]:
 
 def trend(before: dict[str, Any] | None, after: dict[str, Any] | None) -> str:
     """How an objective moved between two snapshots: improved, unchanged or worsened."""
-    if before is None or after is None or "unknown" in (before["status"], after["status"]):
+    if before is None or after is None:
+        return "unchanged" if before == after else "unknown"
+    return _status_trend(before, after)
+
+
+def _status_trend(before: dict[str, Any], after: dict[str, Any]) -> str:
+    if "unknown" in (before["status"], after["status"]):
         return "unchanged" if before == after else "unknown"
     if before["status"] != after["status"]:
         return "improved" if after["status"] == "met" else "worsened"
-    left, right = before["value"], after["value"]
+    return _value_trend(before["value"], after["value"])
+
+
+def _value_trend(left: object, right: object) -> str:
+    """A rating moves up as shown (one decimal); a worst severity moves up when it gets milder."""
     if isinstance(left, (int, float)) and isinstance(right, (int, float)):
-        left, right = float(display(left)), float(display(right))  # compared as shown
-        return "improved" if right > left else "worsened" if right < left else "unchanged"
-    if isinstance(left, str) and isinstance(right, str) and left in _ORDER and right in _ORDER:
-        return (
-            "improved"
-            if _ORDER.index(right) < _ORDER.index(left)
-            else ("worsened" if _ORDER.index(right) > _ORDER.index(left) else "unchanged")
-        )
+        return _moved(float(display(left)), float(display(right)))
+    if _is_level(left) and _is_level(right):
+        return _moved(-_ORDER.index(left), -_ORDER.index(right))
     return "unchanged"
+
+
+def _is_level(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and value in _ORDER
+
+
+def _moved(before: float, after: float) -> str:
+    return "improved" if after > before else "worsened" if after < before else "unchanged"
 
 
 _ORDER = ("none", *SEVERITIES)
