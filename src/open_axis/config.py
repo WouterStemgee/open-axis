@@ -428,24 +428,39 @@ def _checked(path: tuple[str, ...], default: Any, value: Any) -> Any:
 
 
 def _checked_list(path: tuple[str, ...], value: list[Any]) -> list[Any]:
+    _check_item_type(path, value)
     name = ".".join(path)
+    if path == ("scope", "languages"):
+        _check_languages(name, value)
+    if path in _GLOB_LISTS:
+        _check_patterns(name, value)
+    if path == ("project", "source_roots"):
+        _check_roots(name, value)
+    return value
+
+
+def _check_item_type(path: tuple[str, ...], value: list[Any]) -> None:
+    """Lists of tables hold only tables; every other list only strings."""
     expected = dict if path in _TABLE_LISTS else str
     if any(not isinstance(item, expected) for item in value):
-        raise ConfigError(
-            f"{name}: every item must be a {'table' if expected is dict else 'string'}"
-        )
-    if path == ("scope", "languages"):
-        unknown = [item for item in value if language_named(item) is None]
-        if unknown:
-            raise ConfigError(f"{name}: unknown language {', '.join(unknown)}")
-    if path in _GLOB_LISTS:
-        for index, pattern in enumerate(value):
-            _glob(f"{name}[{index}]", pattern)
-    if path == ("project", "source_roots"):
-        bad = [item for item in value if item.startswith("/") or ".." in item.split("/")]
-        if bad:
-            raise ConfigError(f"{name}: roots must be relative paths inside the repository")
-    return value
+        kind = "table" if expected is dict else "string"
+        raise ConfigError(f"{'.'.join(path)}: every item must be a {kind}")
+
+
+def _check_languages(name: str, value: list[str]) -> None:
+    unknown = [item for item in value if language_named(item) is None]
+    if unknown:
+        raise ConfigError(f"{name}: unknown language {', '.join(unknown)}")
+
+
+def _check_patterns(name: str, value: list[str]) -> None:
+    for index, pattern in enumerate(value):
+        _glob(f"{name}[{index}]", pattern)
+
+
+def _check_roots(name: str, value: list[str]) -> None:
+    if any(item.startswith("/") or ".." in item.split("/") for item in value):
+        raise ConfigError(f"{name}: roots must be relative paths inside the repository")
 
 
 def _is_number_pair(default: Any, value: Any) -> bool:
