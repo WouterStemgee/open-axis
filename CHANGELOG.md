@@ -8,6 +8,16 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- Code breakdown counts a component's loose files (the files directly in it) whether or not it has
+  subcomponents, as the published architecture guidance defines it. A flat directory of 50 files
+  rated 5.5 because it had no subdirectory; now it rates 0.5. Defined components are not measured.
+  Architecture ratings of repositories with flat directories go down (ADR 0013).
+- A component's internal rating weighs its own rating by the LOC of its loose files, next to its
+  subcomponents by theirs. Small subpackages no longer lift a package whose code mostly sits in
+  loose files next to them (ADR 0013).
+
 ### Fixed
 
 - The GitHub Action no longer fetches the base branch again when a full clone (`fetch-depth: 0`)

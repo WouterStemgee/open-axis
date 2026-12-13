@@ -627,7 +627,7 @@ Graph properties use `CODE_CALL` and `INTERFACE_CALL` edges; data coupling uses 
 
 | Property | Level | Definition | Better | 4-star limit |
 |---|---|---|---|---|
-| **Code breakdown** | component | source files directly in the component while it also has subcomponents (0 for a leaf directory) | lower | ≤ 10 files |
+| **Code breakdown** | component | source files directly in the component: its **loose files**, which no subcomponent holds (all of a leaf directory's files; not measured for a defined component) | lower | ≤ 10 files |
 | **Component coupling** | component | sum of the weights of external edges (edges with exactly one endpoint inside the component; edges to and from ancestors count, edges to utility components do not) | lower | ≤ 42 |
 | **Component adjacency** | component | distinct components at the far end of external edges, excluding ancestors and utility components | lower | ≤ 6 |
 | **Component cohesion** | component | internal edge weight ÷ (internal + external edge weight) | higher | ≥ 70% |
@@ -683,9 +683,12 @@ components as `DUPLICATION` edges, so agents can see coupling the call graph can
 For each component:
 
 A component's own ratings are measured on the component as a whole (its external edges, its
-files). When it has subcomponents, its **internal** rating is the mean of its children's ratings
-weighted by their LOC, and its rating is the mean of its own and its internal rating. This is
-applied per property, bottom-up, and gives for each component:
+files). Its **internal** rating is the mean of its children's ratings weighted by their LOC, with
+its own rating weighted by the LOC of its loose files: no child describes those files, so a few
+small, tidy subcomponents cannot outweigh a large mass of files next to them. Its rating is the
+mean of its own and its internal rating; for a component without subcomponents both are its own
+rating. This is applied per property, bottom-up ([ADR 0013](adr/0013-loose-files.md)), and gives
+for each component:
 
 - each **sub-characteristic rating**: the arithmetic mean of its available properties, aggregated
   over children as above;

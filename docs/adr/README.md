@@ -31,3 +31,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0010](0010-apache-2-no-cla.md) | Apache-2.0, no CLA | Accepted |
 | [0011](0011-mcp-server-without-sdk.md) | Implement the MCP server without the SDK | Accepted |
 | [0012](0012-first-calibrated-model.md) | The first calibrated model: open-axis-2026.1 | Accepted |
+| [0013](0013-loose-files.md) | Judge loose files like SIG, and by their volume | Accepted |

@@ -56,7 +56,8 @@ whose `exclude` patterns don't. Files that no component includes form the compon
 Defined components replace the directories in both models:
 
 - The architecture tree has one root, the repository (`.`), whose children are the defined
-  components. A defined component has no subcomponents, so its code breakdown is 0.
+  components. A defined component has no subcomponents or directory structure of its own, so its
+  code breakdown is not measured.
 - They are the maintainability model's top-level components: component independence and
   entanglement, `open-axis ratings --component <name>`, cyclic dependencies and drift all use
   them.
