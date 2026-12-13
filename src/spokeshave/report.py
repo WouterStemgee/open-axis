@@ -225,31 +225,55 @@ _SECURITY_SEVERITY = {"critical": "9.5", "high": "8.0", "medium": "5.5", "low": 
 
 
 def _sarif_rule(rule_id: str, findings: list[Finding]) -> dict[str, Any]:
-    rule = RULES.get(rule_id)
     own = [finding for finding in findings if finding.rule == rule_id]
-    entry: dict[str, Any] = {"id": rule_id}
+    entry: dict[str, Any] = {"id": rule_id, **_rule_descriptions(rule_id, own)}
+    properties = _rule_properties(rule_id, own)
+    if properties:
+        entry["properties"] = properties
+    return entry
+
+
+def _rule_descriptions(rule_id: str, own: list[Finding]) -> dict[str, Any]:
+    """Spokeshave's own rules describe themselves; an imported rule borrows its findings' text."""
+    rule = RULES.get(rule_id)
     if rule is not None:
-        entry |= {
+        return {
             "name": rule.title.replace(" ", ""),
             "shortDescription": {"text": rule.title},
             "fullDescription": {"text": rule.definition},
             "help": {"text": rule.guidance},
         }
-    elif own:
-        entry["shortDescription"] = {"text": own[0].message}
-        guidance = next((finding.tool_guidance for finding in own if finding.tool_guidance), None)
-        if guidance:
-            entry["help"] = {"text": guidance}
-    cwes = sorted({cwe for finding in own for cwe in finding.cwe})
-    tags = [*(["security"] if rule_id.startswith("security/") else []), *map(_cwe_tag, cwes)]
-    properties: dict[str, Any] = {"tags": tags} if tags else {}
-    if rule_id.startswith("security/") and own:
-        worst = max((finding.severity for finding in own), key=severity_rank)
-        if worst in _SECURITY_SEVERITY:
-            properties["security-severity"] = _SECURITY_SEVERITY[worst]
-    if properties:
-        entry["properties"] = properties
+    return _tool_descriptions(own) if own else {}
+
+
+def _tool_descriptions(own: list[Finding]) -> dict[str, Any]:
+    entry: dict[str, Any] = {"shortDescription": {"text": own[0].message}}
+    guidance = next((finding.tool_guidance for finding in own if finding.tool_guidance), None)
+    if guidance:
+        entry["help"] = {"text": guidance}
     return entry
+
+
+def _rule_properties(rule_id: str, own: list[Finding]) -> dict[str, Any]:
+    tags = _rule_tags(rule_id, own)
+    properties: dict[str, Any] = {"tags": tags} if tags else {}
+    severity = _security_severity(own) if rule_id.startswith("security/") else None
+    if severity is not None:
+        properties["security-severity"] = severity
+    return properties
+
+
+def _rule_tags(rule_id: str, own: list[Finding]) -> list[str]:
+    cwes = sorted({cwe for finding in own for cwe in finding.cwe})
+    return [*(["security"] if rule_id.startswith("security/") else []), *map(_cwe_tag, cwes)]
+
+
+def _security_severity(own: list[Finding]) -> str | None:
+    """The CVSS-like score code scanning sorts security alerts by, from the worst finding."""
+    if not own:
+        return None
+    worst = max((finding.severity for finding in own), key=severity_rank)
+    return _SECURITY_SEVERITY.get(worst)
 
 
 def _cwe_tag(cwe: int) -> str:
