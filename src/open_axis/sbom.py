@@ -13,7 +13,7 @@ import re
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,6 +25,7 @@ from open_axis.inventory import Dependency
 
 if TYPE_CHECKING:
     from open_axis.open_source import Assessment, OpenSourceResult
+    from open_axis.osv import Advisory
 
 SBOM_DIRECTORY = Path(".open-axis") / "sbom"
 FORMATS = ("cyclonedx-json", "spdx-json")
@@ -77,32 +78,65 @@ def read(path: str, text: str) -> list[Dependency]:
 
 
 def _cyclonedx(path: str, data: Mapping[str, Any]) -> Iterator[Dependency]:
-    root = ((data.get("metadata") or {}).get("component") or {}).get("bom-ref")
-    direct = next(
+    sbom = _CycloneDx(path, _direct_references(data))
+    for component in _components(data.get("components") or []):
+        dependency = sbom.dependency(component)
+        if dependency is not None:
+            yield dependency
+
+
+def _direct_references(data: Mapping[str, Any]) -> set[Any] | None:  # Any: the SBOM's JSON
+    """What the root component depends on; ``None`` when the SBOM does not say."""
+    root = _root_reference(data)
+    return next(
         (
             set(entry.get("dependsOn") or [])
-            for entry in data.get("dependencies") or []
-            if isinstance(entry, dict) and root and entry.get("ref") == root
+            for entry in _dependency_entries(data)
+            if root and entry.get("ref") == root
         ),
         None,
     )
-    for component in _components(data.get("components") or []):
-        if component.get("scope") == "excluded" or not isinstance(component.get("purl"), str):
-            continue
-        parsed = parse_purl(component["purl"])
+
+
+def _root_reference(data: Mapping[str, Any]) -> Any:  # Any: the SBOM's JSON
+    return ((data.get("metadata") or {}).get("component") or {}).get("bom-ref")
+
+
+def _dependency_entries(data: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [entry for entry in data.get("dependencies") or [] if isinstance(entry, dict)]
+
+
+@dataclass(frozen=True)
+class _CycloneDx:
+    """An imported CycloneDX SBOM: its path and what its root component depends on. Without
+    that, every component counts as direct."""
+
+    path: str
+    direct: set[Any] | None  # Any: the SBOM's JSON
+
+    def dependency(self, component: Mapping[str, Any]) -> Dependency | None:
+        """A component as a locked dependency; ``None`` when it is excluded or has no readable
+        package URL."""
+        parsed = _component_purl(component)
         if parsed is None:
-            continue
+            return None
         kind, name, version = parsed
         reference = component.get("bom-ref", component["purl"])
-        yield Dependency(
+        return Dependency(
             kind,
             name,
             version or component.get("version"),
-            path,
-            direct=direct is None or reference in direct,
+            self.path,
+            direct=self.direct is None or reference in self.direct,
             locked=True,
             license=_cyclonedx_license(component.get("licenses") or []),
         )
+
+
+def _component_purl(component: Mapping[str, Any]) -> tuple[str, str, str | None] | None:
+    if component.get("scope") == "excluded" or not isinstance(component.get("purl"), str):
+        return None
+    return parse_purl(component["purl"])
 
 
 def _components(components: Sequence[Any]) -> Iterator[Mapping[str, Any]]:
@@ -150,7 +184,24 @@ def _related(data: Mapping[str, Any], kind: str, sources: set[str] | None = None
 
 def _spdx_dependency(path: str, package: Mapping[str, Any]) -> Dependency | None:
     """A package with a purl as a locked dependency, with its concluded or declared license."""
-    purl = next(
+    purl = _spdx_purl(package)
+    parsed = parse_purl(purl) if isinstance(purl, str) else None
+    if parsed is None:
+        return None
+    kind, name, version = parsed
+    return Dependency(
+        kind,
+        name,
+        version or package.get("versionInfo"),
+        path,
+        locked=True,
+        license=_spdx_license(package),
+    )
+
+
+def _spdx_purl(package: Mapping[str, Any]) -> Any:  # Any: the SBOM's JSON
+    """The locator of a package's first package URL reference."""
+    return next(
         (
             ref.get("referenceLocator")
             for ref in package.get("externalRefs") or []
@@ -158,19 +209,12 @@ def _spdx_dependency(path: str, package: Mapping[str, Any]) -> Dependency | None
         ),
         None,
     )
-    parsed = parse_purl(purl) if isinstance(purl, str) else None
-    if parsed is None:
-        return None
-    kind, name, version = parsed
+
+
+def _spdx_license(package: Mapping[str, Any]) -> str | None:
+    """The concluded license, else the declared one; neither when SPDX asserts none."""
     declared = package.get("licenseConcluded") or package.get("licenseDeclared")
-    return Dependency(
-        kind,
-        name,
-        version or package.get("versionInfo"),
-        path,
-        locked=True,
-        license=None if declared in (None, "NOASSERTION", "NONE") else str(declared),
-    )
+    return None if declared in (None, "NOASSERTION", "NONE") else str(declared)
 
 
 def imported(repo: Path, paths: Sequence[str]) -> tuple[list[Dependency], list[str]]:
@@ -305,42 +349,46 @@ def _graph(items: Sequence[Any], references: Sequence[str]) -> list[dict[str, An
 
 def _vulnerabilities(items: Sequence[Any], references: Sequence[str]) -> list[dict[str, Any]]:
     """CycloneDX vulnerabilities: one per advisory and affected component, with its rating."""
-    found = []
-    for item, reference in zip(items, references, strict=True):
-        dependency: Dependency = item.dependency
-        for advisory in item.advisories:
-            rating: dict[str, Any] = {"source": {"name": "OSV"}, "severity": advisory.severity}
-            if advisory.score is not None and advisory.vector:
-                method = _METHODS.get(advisory.vector.split("/", 1)[0], "other")
-                rating |= {"score": advisory.score, "method": method, "vector": advisory.vector}
-            fix = advisory.fix_after(dependency.exact_version or "")
-            entry: dict[str, Any] = {
-                "bom-ref": f"{advisory.id}/{reference}",
-                "id": advisory.id,
-                "source": {"name": "OSV", "url": advisory.url},
-                "ratings": [rating],
-                "affects": [{"ref": reference}],
-            }
-            if advisory.cwe:
-                entry["cwes"] = list(advisory.cwe)
-            if advisory.aliases:
-                entry["references"] = [
-                    {"id": alias, "source": {"name": "OSV"}} for alias in advisory.aliases
-                ]
-            entry["recommendation"] = f"Upgrade to {fix}." if fix else "No fixed version yet."
-            found.append(entry)
+    found = [
+        _vulnerability(advisory, item.dependency, reference)
+        for item, reference in zip(items, references, strict=True)
+        for advisory in item.advisories
+    ]
     return sorted(found, key=lambda entry: entry["bom-ref"])
+
+
+def _vulnerability(advisory: Advisory, dependency: Dependency, reference: str) -> dict[str, Any]:
+    """One advisory affecting one component, with the version that fixes it."""
+    fix = advisory.fix_after(dependency.exact_version or "")
+    entry: dict[str, Any] = {
+        "bom-ref": f"{advisory.id}/{reference}",
+        "id": advisory.id,
+        "source": {"name": "OSV", "url": advisory.url},
+        "ratings": [_rating(advisory)],
+        "affects": [{"ref": reference}],
+    }
+    if advisory.cwe:
+        entry["cwes"] = list(advisory.cwe)
+    if advisory.aliases:
+        entry["references"] = [
+            {"id": alias, "source": {"name": "OSV"}} for alias in advisory.aliases
+        ]
+    entry["recommendation"] = f"Upgrade to {fix}." if fix else "No fixed version yet."
+    return entry
+
+
+def _rating(advisory: Advisory) -> dict[str, Any]:
+    """OSV's severity, with the CVSS score and vector when the advisory has them."""
+    rating: dict[str, Any] = {"source": {"name": "OSV"}, "severity": advisory.severity}
+    if advisory.score is not None and advisory.vector:
+        method = _METHODS.get(advisory.vector.split("/", 1)[0], "other")
+        rating |= {"score": advisory.score, "method": method, "vector": advisory.vector}
+    return rating
 
 
 def _cyclonedx_component(item: Any, reference: str) -> dict[str, Any]:
     dependency: Dependency = item.dependency
-    group, _, simple = (
-        dependency.name.partition(":")
-        if dependency.ecosystem == "maven"
-        else dependency.name.rpartition("/")
-    )
-    if dependency.ecosystem != "maven" and not simple:
-        group, simple = "", dependency.name
+    group, simple = _group_and_name(dependency)
     component: dict[str, Any] = {
         "type": "library",
         "bom-ref": reference,
@@ -352,11 +400,7 @@ def _cyclonedx_component(item: Any, reference: str) -> dict[str, Any]:
             {"name": "open-axis:transitive", "value": str(not dependency.direct).lower()},
             {"name": "open-axis:managed", "value": str(dependency.managed).lower()},
             *_release_properties(item.releases),
-            *(
-                {"name": f"open-axis:risk:{dimension}", "value": risk}
-                for dimension, risk in item.risks.items()
-                if risk is not None and dimension not in item.excluded
-            ),
+            *_risk_properties(item),
         ],
     }
     if group:
@@ -366,6 +410,24 @@ def _cyclonedx_component(item: Any, reference: str) -> dict[str, Any]:
     if item.license:  # from the lockfile, else the registry
         component["licenses"] = [_license_entry(item.license)]
     return component
+
+
+def _group_and_name(dependency: Dependency) -> tuple[str, str]:
+    """A Maven `group:artifact`, or a namespaced name split at its last `/`."""
+    if dependency.ecosystem == "maven":
+        group, _, simple = dependency.name.partition(":")
+        return group, simple
+    group, _, simple = dependency.name.rpartition("/")
+    return (group, simple) if simple else ("", dependency.name)
+
+
+def _risk_properties(item: Any) -> list[dict[str, str]]:  # Any: as in _cyclonedx_component
+    """The risk of each dimension that was measured and is not excluded."""
+    return [
+        {"name": f"open-axis:risk:{dimension}", "value": risk}
+        for dimension, risk in item.risks.items()
+        if risk is not None and dimension not in item.excluded
+    ]
 
 
 def _release_properties(history: Any) -> list[dict[str, str]]:
