@@ -65,22 +65,42 @@ def _count(value: Any) -> int:
 def by_repository(snapshots: Sequence[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Snapshots per repository, keyed by its name. Repositories are told apart by their root
     commit (`repository_id`), so two that share a folder name are labelled with it."""
+    identities = _identities(snapshots)
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for item in snapshots:
+        groups.setdefault(_identity(item, identities), []).append(item)
+    names = Counter(name for name, _ in groups)
+    return {_label(key, names): items for key, items in sorted(groups.items())}
+
+
+def _repository(snapshot: dict[str, Any]) -> str:
+    return str(snapshot.get("repository") or "repository")
+
+
+def _identities(snapshots: Sequence[dict[str, Any]]) -> dict[str, set[str]]:
+    """The root commits recorded under each repository name."""
     identities: dict[str, set[str]] = defaultdict(set)
     for item in snapshots:
         if item.get("repository_id"):
-            identities[str(item.get("repository") or "repository")].add(str(item["repository_id"]))
-    for item in snapshots:
-        name = str(item.get("repository") or "repository")
-        identity = str(item.get("repository_id") or "")
-        if not identity and len(identities[name]) == 1:  # a shallow clone of the same repository
-            identity = next(iter(identities[name]))
-        groups.setdefault((name, identity), []).append(item)
-    names = Counter(name for name, _ in groups)
-    return {
-        (f"{name} ({identity[:8]})" if names[name] > 1 and identity else name): items
-        for (name, identity), items in sorted(groups.items())
-    }
+            identities[_repository(item)].add(str(item["repository_id"]))
+    return identities
+
+
+def _identity(snapshot: dict[str, Any], identities: dict[str, set[str]]) -> tuple[str, str]:
+    """A snapshot's repository name and root commit. A snapshot without a root commit (from a
+    shallow clone) belongs to the one repository of its name that has one."""
+    name = _repository(snapshot)
+    identity = str(snapshot.get("repository_id") or "")
+    known = identities.get(name, set())
+    if not identity and len(known) == 1:
+        identity = next(iter(known))
+    return name, identity
+
+
+def _label(key: tuple[str, str], names: Counter[str]) -> str:
+    """A repository's name, with its root commit when another repository shares the name."""
+    name, identity = key
+    return f"{name} ({identity[:8]})" if names[name] > 1 and identity else name
 
 
 def ordered(snapshots: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -264,40 +284,52 @@ def _rating_charts(
 def _process(snapshots: Sequence[dict[str, Any]]) -> list[Table]:
     """Process signals (SPEC §9.3.5): open findings per snapshot, findings that are new,
     recurring or resolved since the previous snapshot, and the time to resolve."""
-    resolve = snapshots[-1].get("time_to_resolve_days") or {}
-    resolution = Table(
+    resolution = _resolution(snapshots[-1])
+    models = _finding_models(snapshots)
+    if not models:
+        return [resolution] if resolution.rows else []
+    return [_over_time(snapshots, models), _activity_table(snapshots, models), resolution]
+
+
+def _resolution(latest: dict[str, Any]) -> Table:
+    resolve = latest.get("time_to_resolve_days") or {}
+    return Table(
         "Time to resolve (median days, from the triage ledger)",
         ("Model", "Days"),
         [(model, f"{days}") for model, days in sorted(resolve.items())],
     )
-    models = sorted({model for item in snapshots for model in item.get("open_findings") or {}})
-    if not models:
-        return [resolution] if resolve else []
-    over_time = Table(
+
+
+def _finding_models(snapshots: Sequence[dict[str, Any]]) -> list[str]:
+    """The models that any snapshot records open findings of."""
+    return sorted({model for item in snapshots for model in item.get("open_findings") or {}})
+
+
+def _over_time(snapshots: Sequence[dict[str, Any]], models: list[str]) -> Table:
+    return Table(
         "Open findings over time",
         ("Snapshot", *models),
-        [
-            (
-                str(item["revision"])[:8],
-                *(str(len((item.get("open_findings") or {}).get(model, []))) for model in models),
-            )
-            for item in snapshots
-        ],
+        [(str(item["revision"])[:8], *_open_counts(item, models)) for item in snapshots],
     )
-    activity = []
-    for model in models:
-        activity += _activity(snapshots, model)
-    activity.sort(key=lambda row: [item["revision"] for item in snapshots].index(row[0]))
-    activity = [(revision[:8], *rest) for revision, *rest in activity]
-    return [
-        over_time,
-        Table(
-            "Finding activity",
-            ("Snapshot", "Model", "New", "Recurring", "Still open", "Resolved"),
-            activity,
-        ),
-        resolution,
-    ]
+
+
+def _open_counts(snapshot: dict[str, Any], models: list[str]) -> list[str]:
+    found = snapshot.get("open_findings") or {}
+    return [str(len(found.get(model, []))) for model in models]
+
+
+def _activity_table(snapshots: Sequence[dict[str, Any]], models: list[str]) -> Table:
+    """The finding activity of every model, in snapshot order."""
+    revisions = [item["revision"] for item in snapshots]
+    rows = sorted(
+        (row for model in models for row in _activity(snapshots, model)),
+        key=lambda row: revisions.index(row[0]),
+    )
+    return Table(
+        "Finding activity",
+        ("Snapshot", "Model", "New", "Recurring", "Still open", "Resolved"),
+        [(revision[:8], *rest) for revision, *rest in rows],
+    )
 
 
 def _activity(snapshots: Sequence[dict[str, Any]], model: str) -> list[tuple[str, ...]]:
@@ -374,38 +406,49 @@ def overview(latest_by_repository: dict[str, list[dict[str, Any]]]) -> Document:
     summaries = [
         _summary(name, ordered(history)) for name, history in sorted(latest_by_repository.items())
     ]
-    rows = sorted((item.row for item in summaries), key=lambda row: (row[1], row[0]))
-    attention = [(item.name, str(item.severe)) for item in summaries if item.severe]
-    movement = [
-        (item.name, "improving" if item.change > 0 else "declining", f"{item.change:+.1f}")
-        for item in summaries
-        if item.change  # any change in the truncated ratings
-    ]
-    hotspots = sorted(
-        (
-            (item.name, str(item.activity), "" if item.change is None else f"{item.change:+.1f}")
-            for item in summaries
-        ),
-        key=lambda row: -int(row[1]),
-    )
     return Document(
         "Open Axis overview",
         f"{len(latest_by_repository)} repositories",
-        [
-            Table("Repositories", _OVERVIEW_COLUMNS, rows),
-            Table("Systems with critical or high findings", ("Repository", "Open"), attention),
-            Table(
-                "Improving and declining", ("Repository", "Direction", "Maintainability"), movement
-            ),
-            Table(
-                "Hotspots: change activity and quality change",
-                ("Repository", "Commits (90 days)", "Change"),
-                hotspots,
-            ),
-            library_inventory(latest_by_repository),
-        ],
+        [*_summary_tables(summaries), library_inventory(latest_by_repository)],
         [],
     )
+
+
+def _summary_tables(summaries: list[_Summary]) -> list[Table]:
+    rows = sorted((item.row for item in summaries), key=lambda row: (row[1], row[0]))
+    attention = [(item.name, str(item.severe)) for item in summaries if item.severe]
+    return [
+        Table("Repositories", _OVERVIEW_COLUMNS, rows),
+        Table("Systems with critical or high findings", ("Repository", "Open"), attention),
+        Table(
+            "Improving and declining",
+            ("Repository", "Direction", "Maintainability"),
+            _movement(summaries),
+        ),
+        Table(
+            "Hotspots: change activity and quality change",
+            ("Repository", "Commits (90 days)", "Change"),
+            _hotspots(summaries),
+        ),
+    ]
+
+
+def _movement(summaries: list[_Summary]) -> list[tuple[str, ...]]:
+    """The repositories whose maintainability changed in its truncated rating."""
+    return [
+        (item.name, "improving" if item.change > 0 else "declining", f"{item.change:+.1f}")
+        for item in summaries
+        if item.change
+    ]
+
+
+def _hotspots(summaries: list[_Summary]) -> list[tuple[str, ...]]:
+    """The repositories by change activity, most active first."""
+    rows = [
+        (item.name, str(item.activity), "" if item.change is None else f"{item.change:+.1f}")
+        for item in summaries
+    ]
+    return sorted(rows, key=lambda row: -int(row[1]))
 
 
 _OVERVIEW_COLUMNS = (
