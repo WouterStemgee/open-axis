@@ -22,6 +22,7 @@ from spokeshave.analysis import (
     unit_finding,
 )
 from spokeshave.config import Config
+from spokeshave.duplication import CloneClass
 from spokeshave.findings import Finding
 from spokeshave.layout import layout_of
 from spokeshave.maintainability import MaintainabilityRatings, metric_value
@@ -163,63 +164,76 @@ def run_check(
 ) -> CheckResult:
     """Run the change check for the requested models; this version measures maintainability.
     Requested models that are not available yet are listed in the notes as not run."""
-    notes = [
-        f"not run: {name} arrives in a later release"
-        for name in models
-        if name not in AVAILABLE_MODELS
-    ]
+    notes = [f"not run: {name} arrives in a later release" for name in _unavailable(models)]
     result = CheckResult(change, model.label, [], [], [], [], {}, notes)
-    if not any(name in models for name in AVAILABLE_MODELS):
+    if len(_unavailable(models)) == len(models):
         return result
-    base, work = snapshots(repo, change, config, model)
-    if "maintainability" in models:
-        include_tests = bool(config.get("scope", "check_tests"))
-        comparison = compare(change, base, work, include_tests=include_tests)
-        ratings = _ratings(change, base, work)
-        result.findings += comparison.worse
-        result.unchanged += comparison.unchanged
-        result.resolved += comparison.better
-        result.verdicts.append(_maintainability_verdict(ratings, config))
-        result.ratings = _ratings_table(ratings)
-    if "architecture" in models:
-        _check_architecture(change, (base, work), config, result)
-    for name in FINDINGS_MODELS:
+    check = _Check(repo, config, change, snapshots(repo, change, config, model))
+    for name, run in _CHECKS:
         if name in models:
-            _check_findings_model((repo, config, change), (base, work), name, result)
-    if "open-source" in models:
-        _check_open_source(repo, config, (base, work), result)
+            run(check, name, result)
     return result
 
 
-def _check_findings_model(
-    context: tuple[Path, Config, Change],
-    sides: tuple[Snapshot, Snapshot],
-    model: str,
-    result: CheckResult,
-) -> None:
+def _unavailable(models: tuple[str, ...]) -> list[str]:
+    return [name for name in models if name not in AVAILABLE_MODELS]
+
+
+@dataclass(frozen=True)
+class _Check:
+    """What every model's check reads: the repository, its configuration, the change, and the
+    snapshots of both sides."""
+
+    repo: Path
+    config: Config
+    change: Change
+    sides: tuple[Snapshot, Snapshot]
+
+
+def _check_maintainability(check: _Check, _model: str, result: CheckResult) -> None:
+    base, work = check.sides
+    include_tests = bool(check.config.get("scope", "check_tests"))
+    comparison = compare(check.change, base, work, include_tests=include_tests)
+    ratings = _ratings(check.change, base, work)
+    result.findings += comparison.worse
+    result.unchanged += comparison.unchanged
+    result.resolved += comparison.better
+    result.verdicts.append(_maintainability_verdict(ratings, check.config))
+    result.ratings = _ratings_table(ratings)
+
+
+def _check_findings_model(check: _Check, model: str, result: CheckResult) -> None:
     """Security or reliability findings the change introduced (SPEC §11.3, §11.4): the verdict
     fails on an introduced finding above the model's maximum severity, and always on a secret."""
-    repo, config, change = context
+    repo, config, change = check.repo, check.config, check.change
     note = scanners.secret_scanner_note(config, repo) if model == "security" else None
     if note is not None:
         result.notes.append(note)
     introduced, fixed = findings_models.change_findings(
-        repo, config, change, sides, model=model, content_of=_work_content(repo, change)
+        repo, config, change, check.sides, model=model, content_of=_work_content(repo, change)
     )
     result.findings += introduced
     result.resolved += fixed
     objective = str(config.get("objectives", f"{model}_max_severity"))
-    too_severe = [finding for finding in introduced if above(finding.severity, objective)]
-    secrets = [finding for finding in introduced if finding.rule == SECRET_RULE]
-    failed = bool(too_severe or secrets)
-    if secrets:
-        detail = f"{len(secrets)} secret(s) introduced"
-    elif too_severe:
-        detail = f"{len(too_severe)} introduced finding(s) above {objective}"
-    else:
-        detail = f"{len(introduced)} introduced finding(s), none above {objective}"
     status = "worsened" if introduced else "achieved"
-    result.verdicts.append(Verdict(model, status, failed, detail))
+    failed = bool(_too_severe(introduced, objective) or _secrets(introduced))
+    result.verdicts.append(Verdict(model, status, failed, _findings_detail(introduced, objective)))
+
+
+def _too_severe(findings: list[Finding], objective: str) -> list[Finding]:
+    return [finding for finding in findings if above(finding.severity, objective)]
+
+
+def _secrets(findings: list[Finding]) -> list[Finding]:
+    return [finding for finding in findings if finding.rule == SECRET_RULE]
+
+
+def _findings_detail(introduced: list[Finding], objective: str) -> str:
+    if secrets := _secrets(introduced):
+        return f"{len(secrets)} secret(s) introduced"
+    if too_severe := _too_severe(introduced, objective):
+        return f"{len(too_severe)} introduced finding(s) above {objective}"
+    return f"{len(introduced)} introduced finding(s), none above {objective}"
 
 
 def _work_content(repo: Path, change: Change) -> Callable[[str], bytes | None] | None:
@@ -231,12 +245,10 @@ def _work_content(repo: Path, change: Change) -> Callable[[str], bytes | None] |
     return _index_reader(repo) if change.staged else None
 
 
-def _check_open_source(
-    repo: Path, config: Config, sides: tuple[Snapshot, Snapshot], result: CheckResult
-) -> None:
+def _check_open_source(check: _Check, _model: str, result: CheckResult) -> None:
     """Added or upgraded dependencies against the objectives (SPEC §11.3, §11.4): the verdict
     fails only on a violation that a newer version fixes."""
-    judged = open_source_change.check(repo, config, sides)
+    judged = open_source_change.check(check.repo, check.config, check.sides)
     result.findings += judged.findings
     result.notes += judged.notes
     unmeasured = sorted(set(judged.unmeasured))
@@ -257,10 +269,9 @@ def _check_open_source(
     result.verdicts.append(Verdict("open-source", status, bool(judged.violations), detail))
 
 
-def _check_architecture(
-    change: Change, sides: tuple[Snapshot, Snapshot], config: Config, result: CheckResult
-) -> None:
+def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None:
     """Architecture drift (SPEC §9.2.7); it never fails the check by itself (SPEC §11.4)."""
+    change, config = check.change, check.config
     renames = {item.path: item.base_path for item in change.files if item.base_path}
     changed = {item.path for item in change.files} | {
         item.base_path for item in change.files if item.base_path
@@ -268,7 +279,7 @@ def _check_architecture(
     rules = architecture_rules.rules_from(
         config.get("architecture", "rules"), config.get("architecture", "layers")
     )
-    found = drift.drift(renames, changed, drift.Sides(*sides, rules))
+    found = drift.drift(renames, changed, drift.Sides(*check.sides, rules))
     worse, better = drift.findings(found)
     result.findings += worse
     result.resolved += better
@@ -280,6 +291,15 @@ def _check_architecture(
         else "no architecture drift"
     )
     result.verdicts.append(Verdict("architecture", status, False, detail))
+
+
+# Each model's check, in the order of their verdicts.
+_CHECKS: tuple[tuple[str, Callable[[_Check, str, CheckResult], None]], ...] = (
+    ("maintainability", _check_maintainability),
+    ("architecture", _check_architecture),
+    *((name, _check_findings_model) for name in FINDINGS_MODELS),
+    ("open-source", _check_open_source),
+)
 
 
 @dataclass
@@ -345,19 +365,45 @@ def _compare_coupling(change: Change, base: Snapshot, work: Snapshot, result: _C
     _deleted_modules(change, base, base_fan_in, result)
     for path, value in sorted(work_fan_in.items()):
         base_path = renamed.get(path, path)
-        before = base_fan_in.get(base_path)
-        risk_before = risk_category(before or 0, edges)
-        risk_after = risk_category(value, edges)
-        if risk_after > risk_before:
-            finding = module_finding(work, path, value)
-            if finding is not None:
-                kind = "introduced" if risk_before is Risk.LOW else "worsened"
-                result.worse.append(_with_change(finding, kind, before))
-        elif risk_after < risk_before and before is not None:
-            finding = module_finding(base, base_path, before)
-            if finding is not None:
-                kind = "fixed" if risk_after is Risk.LOW else "improved"
-                result.better.append(_with_change(finding, kind, before))
+        module = _Module(path, base_path, base_fan_in.get(base_path), value, edges)
+        result.worse += _coupling_worse(module, work)
+        result.better += _coupling_better(module, base)
+
+
+@dataclass(frozen=True)
+class _Module:
+    """A module's fan-in before and after the change, under its path on each side."""
+
+    path: str
+    base_path: str
+    before: int | None
+    after: int
+    edges: tuple[int, int, int]
+
+    @property
+    def risks(self) -> tuple[Risk, Risk]:
+        """The risk categories before (a new module's is low) and after the change."""
+        return risk_category(self.before or 0, self.edges), risk_category(self.after, self.edges)
+
+
+def _coupling_worse(module: _Module, work: Snapshot) -> list[Finding]:
+    before, after = module.risks
+    finding = module_finding(work, module.path, module.after) if after > before else None
+    kind = "introduced" if before is Risk.LOW else "worsened"
+    return _changed(finding, kind, module.before)
+
+
+def _coupling_better(module: _Module, base: Snapshot) -> list[Finding]:
+    before, after = module.risks
+    if after >= before or module.before is None:
+        return []
+    finding = module_finding(base, module.base_path, module.before)
+    return _changed(finding, "fixed" if after is Risk.LOW else "improved", module.before)
+
+
+def _changed(finding: Finding | None, change: str, base_value: float | None) -> list[Finding]:
+    """The finding, if any, with how the change affected it."""
+    return [] if finding is None else [_with_change(finding, change, base_value)]
 
 
 def _compare_file(change: Change, before: _Side, after: _Side, result: _Comparison) -> None:
@@ -455,25 +501,63 @@ def _body(lines: tuple[str, ...], unit: Unit) -> list[str]:
 
 
 def _classify(pair: _UnitPair, prop: str, result: _Comparison) -> None:
-    after, partner = pair.after, pair.partner
-    finding = unit_finding(after.snapshot, after.path, pair.unit, prop)
-    if partner is None:
-        if finding is not None:
-            result.worse.append(_with_change(finding, "introduced", None))
+    """How the change affected one property of a working-tree unit: introduced, worsened or
+    unchanged as its finding, or improved or fixed as its partner's."""
+    finding = unit_finding(pair.after.snapshot, pair.after.path, pair.unit, prop)
+    if pair.partner is None:
+        result.worse += _changed(finding, "introduced", None)
         return
-    edges = after.snapshot.model.risk_edges[prop]
-    value, base_value = metric_value(pair.unit, prop), metric_value(partner, prop)
-    risk, base_risk = risk_category(value, edges), risk_category(base_value, edges)
-    if risk < base_risk:
-        before = pair.before
-        found = unit_finding(before.snapshot, before.path, partner, prop)
-        if found is not None:
-            status = "improved" if finding else "fixed"
-            result.better.append(_with_change(found, status, base_value))
+    measured = _Measured.of(pair, pair.partner, prop)
+    if measured.risk < measured.base_risk:
+        result.better += _improved(measured, fixed=finding is None)
     elif finding is not None and pair.changed:
-        worsened = risk > base_risk or value > base_value * GROWTH
-        target = result.worse if worsened else result.unchanged
-        target.append(_with_change(finding, "worsened" if worsened else "unchanged", base_value))
+        _record_changed(measured, finding, result)
+
+
+def _record_changed(measured: _Measured, finding: Finding, result: _Comparison) -> None:
+    """A changed unit's finding: worsened, or unchanged when it did not grow enough."""
+    if measured.worsened:
+        result.worse.append(_with_change(finding, "worsened", measured.base_value))
+    else:
+        result.unchanged.append(_with_change(finding, "unchanged", measured.base_value))
+
+
+@dataclass(frozen=True)
+class _Measured:
+    """One property of a working-tree unit and its base partner: values and risk categories."""
+
+    pair: _UnitPair
+    partner: Unit
+    prop: str
+    value: int
+    base_value: int
+    edges: tuple[int, int, int]
+
+    @classmethod
+    def of(cls, pair: _UnitPair, partner: Unit, prop: str) -> _Measured:
+        value, base_value = metric_value(pair.unit, prop), metric_value(partner, prop)
+        edges = pair.after.snapshot.model.risk_edges[prop]
+        return cls(pair, partner, prop, value, base_value, edges)
+
+    @property
+    def risk(self) -> Risk:
+        return risk_category(self.value, self.edges)
+
+    @property
+    def base_risk(self) -> Risk:
+        return risk_category(self.base_value, self.edges)
+
+    @property
+    def worsened(self) -> bool:
+        """A higher risk category, or a value grown by more than a quarter."""
+        return self.risk > self.base_risk or self.value > self.base_value * GROWTH
+
+
+def _improved(measured: _Measured, *, fixed: bool) -> list[Finding]:
+    """The partner's finding, improved or (when the unit has none) fixed."""
+    before = measured.pair.before
+    found = unit_finding(before.snapshot, before.path, measured.partner, measured.prop)
+    return _changed(found, "fixed" if fixed else "improved", measured.base_value)
 
 
 def _record_removed(before: _Side, unit: Unit, result: _Comparison) -> None:
@@ -491,28 +575,68 @@ def _with_change(finding: Finding, change: str, base_value: float | None) -> Fin
 def _compare_duplication(
     change: Change, base: Snapshot, work: Snapshot, result: _Comparison
 ) -> None:
-    owner = {
-        digest: index
-        for index, clone in enumerate(base.duplication.classes)
-        for digest in clone.window_hashes
-    }
-    for finding, clone in zip(duplication_findings(work), work.duplication.classes, strict=True):
-        touched = any(change.touches(i.path, i.start_line, i.end_line) for i in clone.instances)
-        if not touched:
-            continue
-        if any(digest not in owner for digest in clone.window_hashes):
-            result.worse.append(_with_change(finding, "introduced", None))
-            continue
-        shared = {owner[digest] for digest in clone.window_hashes}
-        before = sum(base.duplication.classes[index].redundant_loc for index in shared)
-        if clone.redundant_loc > before:
-            result.worse.append(_with_change(finding, "worsened", before))
-    work_windows = {digest for clone in work.duplication.classes for digest in clone.window_hashes}
-    changed_paths = {item.base_path or item.path for item in change.files}
-    for finding, clone in zip(duplication_findings(base), base.duplication.classes, strict=True):
-        gone = all(digest not in work_windows for digest in clone.window_hashes)
-        if gone and any(instance.path in changed_paths for instance in clone.instances):
-            result.better.append(_with_change(finding, "fixed", None))
+    """Clone classes the change introduced or grew, and those it removed."""
+    result.worse += _duplication_worse(change, base, work)
+    result.better += _duplication_fixed(change, base, work)
+
+
+def _duplication_worse(change: Change, base: Snapshot, work: Snapshot) -> list[Finding]:
+    """Touched clone classes with a window the base did not have (introduced), or with more
+    redundant lines than the base classes they share windows with (worsened)."""
+    clones = _BaseClones.of(base)
+    pairs = zip(duplication_findings(work), work.duplication.classes, strict=True)
+    judged = [clones.judged(finding, clone) for finding, clone in pairs if _touched(change, clone)]
+    return [finding for finding in judged if finding is not None]
+
+
+def _touched(change: Change, clone: CloneClass) -> bool:
+    return any(change.touches(i.path, i.start_line, i.end_line) for i in clone.instances)
+
+
+@dataclass(frozen=True)
+class _BaseClones:
+    """The base's clone classes, and the class each duplicated window belongs to."""
+
+    classes: list[CloneClass]
+    owner: dict[str, int]
+
+    @classmethod
+    def of(cls, base: Snapshot) -> _BaseClones:
+        classes = base.duplication.classes
+        owner = {digest: i for i, clone in enumerate(classes) for digest in clone.window_hashes}
+        return cls(classes, owner)
+
+    def judged(self, finding: Finding, clone: CloneClass) -> Finding | None:
+        if any(digest not in self.owner for digest in clone.window_hashes):
+            return _with_change(finding, "introduced", None)
+        before = self.redundant_before(clone)
+        return _with_change(finding, "worsened", before) if clone.redundant_loc > before else None
+
+    def redundant_before(self, clone: CloneClass) -> int:
+        """The redundant lines of the base classes that share a window with `clone`."""
+        shared = {self.owner[digest] for digest in clone.window_hashes}
+        return sum(self.classes[index].redundant_loc for index in shared)
+
+
+def _duplication_fixed(change: Change, base: Snapshot, work: Snapshot) -> list[Finding]:
+    """Base clone classes in a changed file with no window left in the working tree."""
+    windows = _windows(work)
+    paths = {item.base_path or item.path for item in change.files}
+    pairs = zip(duplication_findings(base), base.duplication.classes, strict=True)
+    return [
+        _with_change(finding, "fixed", None)
+        for finding, clone in pairs
+        if windows.isdisjoint(clone.window_hashes) and _in_any(clone, paths)
+    ]
+
+
+def _windows(snapshot: Snapshot) -> set[str]:
+    """Every duplicated window of a snapshot."""
+    return {digest for clone in snapshot.duplication.classes for digest in clone.window_hashes}
+
+
+def _in_any(clone: CloneClass, paths: set[str]) -> bool:
+    return any(instance.path in paths for instance in clone.instances)
 
 
 @dataclass(frozen=True)
@@ -526,17 +650,30 @@ class _Ratings:
 
 def _ratings(change: Change, base: Snapshot, work: Snapshot) -> _Ratings:
     modified = [item for item in change.files if item.status in ("modified", "renamed")]
-    kept = [item.path for item in change.files if item.status != "deleted"]
-    before = [item.base_path or item.path for item in change.files if item.status != "added"]
-    production_changed = any(_has_code(work, path) for path in kept) or any(
-        _has_code(base, path) for path in before
-    )
+    production_changed = _production_changed(change, base, work)
     return _Ratings(
         system_at_base=base.code_ratings(),
         changed_before=_rate_paths(base, [item.base_path or item.path for item in modified]),
         changed_after=_rate_paths(work, [item.path for item in modified]),
-        new_and_changed=_rate_paths(work, kept),
+        new_and_changed=_rate_paths(work, _kept_paths(change)),
         production_changed=production_changed,
+    )
+
+
+def _kept_paths(change: Change) -> list[str]:
+    """The changed files that are still there, under their working-tree paths."""
+    return [item.path for item in change.files if item.status != "deleted"]
+
+
+def _base_paths(change: Change) -> list[str]:
+    """The changed files that were there before, under their base paths."""
+    return [item.base_path or item.path for item in change.files if item.status != "added"]
+
+
+def _production_changed(change: Change, base: Snapshot, work: Snapshot) -> bool:
+    """Whether the change touched rated code on either side."""
+    return any(_has_code(work, path) for path in _kept_paths(change)) or any(
+        _has_code(base, path) for path in _base_paths(change)
     )
 
 

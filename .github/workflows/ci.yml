@@ -8,6 +8,10 @@ on:
 
 permissions: {}
 
+# While the repository is private, the Linux jobs run on the maintainer's self-hosted runners (label `azure`) and
+# the macOS and Windows tests do not run; once it is public, every job runs on GitHub-hosted runners again. Remove
+# those runners before the repository is made public: pull requests from forks would run on them.
+
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   lint:
     name: Lint and type check
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -32,7 +36,7 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.event.repository.private && fromJSON('["self-hosted", "azure"]') || matrix.os }}
     permissions:
       contents: read
     strategy:
@@ -40,11 +44,8 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
-        include:
-          - os: macos-latest
-            python: "3.14"
-          - os: windows-latest
-            python: "3.14"
+        # macOS and Windows on Python 3.14, only while the repository is public (see above)
+        include: ${{ fromJSON(github.event.repository.private && '[]' || '[{"os":"macos-latest","python":"3.14"},{"os":"windows-latest","python":"3.14"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +59,7 @@ jobs:
 
   docs:
     name: Docs
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -75,7 +76,7 @@ jobs:
 
   workflows:
     name: Workflow security
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -89,7 +90,7 @@ jobs:
 
   dogfood:
     name: Dogfood
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -110,7 +111,7 @@ jobs:
     name: CI OK
     if: always()
     needs: [lint, test, docs, workflows, dogfood]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
     permissions: {}
     steps:
       - name: Require every job to succeed

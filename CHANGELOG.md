@@ -8,6 +8,14 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- The GitHub Action no longer fetches the base branch again when a full clone (`fetch-depth: 0`)
+  already has it. In private repositories checked out with `persist-credentials: false`, as
+  `docs/ci.md` recommends, that fetch failed for lack of credentials.
+- The GitHub Action installs Spokeshave in the job's temporary folder and runs it from there, so
+  it works on self-hosted runners that share a home folder or lack `~/.local/bin` on the `PATH`.
+
 ## [0.9.0] - 2026-12-12
 
 ### Added
