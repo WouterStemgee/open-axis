@@ -367,34 +367,81 @@ def assess(
 
 def _assessed(dependency: Dependency, settings: Settings, enrichment: Enrichment) -> Assessment:
     package = enrichment.packages.get((dependency.ecosystem, dependency.name))
-    expression = _license_of(dependency, package)
-    history = (
-        releases(dependency, package, settings.reference)
-        if dependency.direct and settings.reference is not None
-        else None
-    )
-    advisories = tuple(
-        advisory
-        for advisory in enrichment.advisories.get(dependency.purl, ())
-        if not any(
-            entry.covers_advisory(dependency, advisory, expression) for entry in settings.exclusions
-        )
-    )
+    subject = _Subject(dependency, package, _license_of(dependency, package), settings)
+    history = subject.history()
+    advisories = subject.advisories(enrichment)
     measured = dependency.purl in enrichment.advisories
-    risks: dict[str, str | None] = {
-        "vulnerability": _worst(advisory.severity for advisory in advisories) if measured else None,
-        "license": _license(dependency, package, expression, settings.policy),
+    risks = subject.risks(history, advisories if measured else None)
+    return Assessment(
+        dependency, risks, subject.excluded(), advisories, history, subject.expression
+    )
+
+
+@dataclass(frozen=True)
+class _Subject:
+    """One dependency being assessed: its registry entry, its license expression and the
+    configuration it is assessed under."""
+
+    dependency: Dependency
+    package: Package | None
+    expression: str | None
+    settings: Settings
+
+    def history(self) -> Releases | None:
+        """Release history, of direct dependencies only and only with a reference date."""
+        reference = self.settings.reference
+        if not self.dependency.direct or reference is None:
+            return None
+        return releases(self.dependency, self.package, reference)
+
+    def advisories(self, enrichment: Enrichment) -> tuple[Advisory, ...]:
+        """The advisories that count: those no `open_source.exclude` entry covers."""
+        found = enrichment.advisories.get(self.dependency.purl, ())
+        return tuple(advisory for advisory in found if not self._covers_advisory(advisory))
+
+    def _covers_advisory(self, advisory: Advisory) -> bool:
+        return any(
+            entry.covers_advisory(self.dependency, advisory, self.expression)
+            for entry in self.settings.exclusions
+        )
+
+    def risks(
+        self, history: Releases | None, advisories: tuple[Advisory, ...] | None
+    ) -> dict[str, str | None]:
+        """The risk per dimension; `advisories` is None when vulnerabilities were not measured."""
+        return {
+            "vulnerability": None if advisories is None else _worst(a.severity for a in advisories),
+            "license": _license(
+                self.dependency, self.package, self.expression, self.settings.policy
+            ),
+            **_history_risks(history),
+            **self._direct_risks(),
+        }
+
+    def _direct_risks(self) -> dict[str, str | None]:
+        if not self.dependency.direct:
+            return {"stability": None, "management": None}
+        return {
+            "stability": _stability(self.dependency, self.package),
+            "management": management_risk(self.dependency),
+        }
+
+    def excluded(self) -> frozenset[str]:
+        """The dimensions whose risk an `open_source.exclude` entry covers."""
+        return frozenset(dimension for dimension in DIMENSIONS if self._covers(dimension))
+
+    def _covers(self, dimension: str) -> bool:
+        return any(
+            entry.covers(self.dependency, dimension, self.expression)
+            for entry in self.settings.exclusions
+        )
+
+
+def _history_risks(history: Releases | None) -> dict[str, str | None]:
+    return {
         "freshness": history.freshness if history else None,
         "activity": history.activity if history else None,
-        "stability": _stability(dependency, package) if dependency.direct else None,
-        "management": management_risk(dependency) if dependency.direct else None,
     }
-    excluded = frozenset(
-        dimension
-        for dimension in DIMENSIONS
-        if any(entry.covers(dependency, dimension, expression) for entry in settings.exclusions)
-    )
-    return Assessment(dependency, risks, excluded, advisories, history, expression)
 
 
 def _stability(dependency: Dependency, package: Package | None) -> str | None:
