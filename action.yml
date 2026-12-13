@@ -40,11 +40,14 @@ runs:
     - name: Set up uv
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-    # The engine comes from this action's own source, so its version is pinned with the action.
+    # The engine comes from this action's own source, so its version is pinned with the action. It goes into the
+    # job's own temporary folder: self-hosted runners may share a home folder whose bin is not on the PATH.
     - name: Install Spokeshave
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
+        UV_TOOL_DIR: ${{ runner.temp }}/spokeshave-tool
+        UV_TOOL_BIN_DIR: ${{ runner.temp }}/spokeshave-tool/bin
       run: uv tool install --quiet "$ACTION_PATH"
 
     - name: Fetch the base branch
@@ -55,6 +58,10 @@ runs:
         if [ -z "$BASE_REF" ]; then
           echo "::notice::Spokeshave compares against the base branch of a pull request; elsewhere it uses project.base."
           exit 0
+        fi
+        if [ "$(git rev-parse --is-shallow-repository)" = "false" ] \
+          && git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF" > /dev/null; then
+          exit 0 # a full clone already has it (fetch-depth: 0); fetching again needs credentials in private repositories
         fi
         if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
           git fetch --no-tags --prune --unshallow origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
@@ -71,7 +78,9 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         SARIF_MODELS: ${{ inputs.code-scanning-models }}
         OUT: ${{ runner.temp }}/spokeshave
+        TOOL_BIN: ${{ runner.temp }}/spokeshave-tool/bin
       run: |
+        export PATH="$TOOL_BIN:$PATH"
         base=()
         if [ -n "$BASE_REF" ]; then base=(--base "origin/$BASE_REF"); fi
         set +e
