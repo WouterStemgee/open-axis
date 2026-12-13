@@ -73,7 +73,7 @@ def test_graph_properties_follow_the_definitions() -> None:
     assert api["component_coupling"] == 2
     assert api["component_adjacency"] == 1
     assert api["component_cohesion"] == pytest.approx(100 * 1 / 4)
-    assert api["code_breakdown"] == 0  # a leaf directory
+    assert api["code_breakdown"] == 2  # a leaf directory: both files are loose
     # views.py has no edge across the boundary of api; routes.py has
     loc = _loc()
     quiet = loc["src/api/views.py"]
@@ -82,6 +82,33 @@ def test_graph_properties_follow_the_definitions() -> None:
     )
     assert result.components["src/shared"].values["component_coupling"] is None
     assert result.components["src"].values["code_breakdown"] == 0  # no files of its own
+
+
+def test_loose_files_count_in_leaf_directories_too() -> None:
+    # SIG's code breakdown counts the files directly in a component, whether or not it has
+    # subcomponents: a flat package of twelve files is as hard to navigate as one with a
+    # subpackage next to them.
+    files = {f"src/flat/m{index:02}.py": "x = 1\n" for index in range(12)}
+    result = analyse(_graph(files), _loc(files), load_model(), SETTINGS)
+    flat = result.components["src/flat"]
+    assert flat.values["code_breakdown"] == 12
+    assert flat.ratings["code_breakdown"] == pytest.approx(3.1)  # 10 -> 3.5, 15 -> 2.5
+
+
+def test_loose_files_weigh_in_with_their_lines_of_code() -> None:
+    # pkg has 12 loose files of 1 LOC each and one subpackage of 12 LOC in 1 file. The internal
+    # rating weighs the subpackage (5.3 for 1 file) and the loose files, which only pkg's own
+    # rating (3.1 for 12 files) describes, by their LOC: (5.3 * 12 + 3.1 * 12) / 24 = 4.2.
+    # pkg's rating is the mean of its own and its internal rating: (3.1 + 4.2) / 2 = 3.65.
+    # Before, the subpackage alone was the internal rating: (3.1 + 5.3) / 2 = 4.2.
+    files = {f"src/pkg/m{index:02}.py": "x = 1\n" for index in range(12)}
+    files["src/pkg/sub/big.py"] = "".join(f"x{index} = {index}\n" for index in range(12))
+    result = analyse(_graph(files), _loc(files), load_model(), SETTINGS)
+    pkg = result.components["src/pkg"]
+    assert pkg.values["code_breakdown"] == 12
+    assert pkg.own["code_breakdown"] == pytest.approx(3.1)
+    assert result.components["src/pkg/sub"].ratings["code_breakdown"] == pytest.approx(5.3)
+    assert pkg.ratings["code_breakdown"] == pytest.approx(3.65)
 
 
 def test_ratings_take_in_subcomponents_and_the_system_rating_exists() -> None:
