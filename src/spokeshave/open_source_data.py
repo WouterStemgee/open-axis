@@ -49,19 +49,31 @@ def enrich(
     wanted = [dependency for dependency in every if eligible(dependency, blocklist)]
     notes: list[str] = []
     advisories = _advisories(wanted, client, osv_database, notes)
-    # Measured only when OSV answered for every managed package of its ecosystems, ranges and
-    # blocklisted names included: otherwise a triaged vulnerability of a package that was not
-    # looked up could count as fixed.
-    could = [item for item in every if item.managed and item.ecosystem in osv.ECOSYSTEMS]
-    measured = advisories is not None and all(item.purl in advisories for item in could)
+    measured = _measured(advisories, every)
     packages = _packages(wanted, client, notes) if client.enabled else {}
-    if not client.enabled:
-        notes.append("not run: freshness and activity need network (" + _ALLOW + ")")
-        if osv_database is None:
-            notes.append(
-                "not run: vulnerabilities need network or an OSV database (" + _ALLOW + ")"
-            )
+    notes += _not_run(client, osv_database)
     return Enrichment(advisories or {}, packages, tuple(notes), measured)
+
+
+def _measured(advisories: Mapping[str, list[Advisory]] | None, every: list[Dependency]) -> bool:
+    """Whether OSV answered for every managed package of its ecosystems, ranges and blocklisted
+    names included: otherwise a triaged vulnerability of a package that was not looked up could
+    count as fixed."""
+    return advisories is not None and all(item.purl in advisories for item in _osv_covered(every))
+
+
+def _osv_covered(dependencies: list[Dependency]) -> list[Dependency]:
+    return [item for item in dependencies if item.managed and item.ecosystem in osv.ECOSYSTEMS]
+
+
+def _not_run(client: Client, osv_database: Path | None) -> list[str]:
+    """What could not run offline: release data, and vulnerabilities without an OSV database."""
+    if client.enabled:
+        return []
+    notes = ["not run: freshness and activity need network (" + _ALLOW + ")"]
+    if osv_database is None:
+        notes.append("not run: vulnerabilities need network or an OSV database (" + _ALLOW + ")")
+    return notes
 
 
 _ALLOW = "allow it with --network or network.enabled = true"
@@ -141,27 +153,63 @@ def releases(dependency: Dependency, package: Package | None, reference: datetim
     """Freshness and activity of one dependency, counting only releases up to `reference`."""
     if package is None:
         return Releases(None, None, None, None, None, None)
-    released = {version: when for version, when in package.released.items() if when <= reference}
-    scheme = scheme_of(dependency.ecosystem)
-    stable = sorted(
-        version for version in (Version(text, scheme) for text in released) if version.stable
-    )
-    latest = (stable[-1].text, released[stable[-1].text].date().isoformat()) if stable else None
-    activity, activity_years = _activity(package, released, reference)
+    history = _History.of(dependency, package, reference)
+    latest = history.latest()
+    activity, activity_years = _activity(package, history.released, reference)
     exact = dependency.exact_version
-    in_use = released.get(exact or "")
-    date = in_use.date().isoformat() if in_use else None
-    if not exact or not stable:
+    date = history.date_of(exact)
+    if not exact or not history.stable:
         return Releases(None, None, activity, activity_years, None, latest, date)
-    current = Version(exact, scheme)
-    later = [version for version in stable if version > current]
+    later = history.later_than(exact)
     if not later:
         return Releases("none", 0.0, activity, activity_years, None, latest, date)
-    first = min(released[version.text] for version in later)
-    years = (reference - first).days / YEAR_DAYS
-    level = next(name for floor, name in FRESHNESS_LEVELS if years > floor or floor == 0.0)
-    following = (later[0].text, released[later[0].text].date().isoformat())
-    return Releases(level, years, activity, activity_years, following, latest, date)
+    level, years = history.freshness(later)
+    return Releases(level, years, activity, activity_years, history.dated(later[0]), latest, date)
+
+
+@dataclass(frozen=True)
+class _History:
+    """A package's releases up to the reference date, and the stable ones in version order."""
+
+    released: dict[str, datetime]
+    stable: list[Version]
+    scheme: str
+    reference: datetime
+
+    @classmethod
+    def of(cls, dependency: Dependency, package: Package, reference: datetime) -> _History:
+        released = {
+            version: when for version, when in package.released.items() if when <= reference
+        }
+        scheme = scheme_of(dependency.ecosystem)
+        stable = sorted(
+            version for version in (Version(text, scheme) for text in released) if version.stable
+        )
+        return cls(released, stable, scheme, reference)
+
+    def dated(self, version: Version) -> tuple[str, str]:
+        """A release and its date."""
+        return version.text, self.released[version.text].date().isoformat()
+
+    def latest(self) -> tuple[str, str] | None:
+        return self.dated(self.stable[-1]) if self.stable else None
+
+    def date_of(self, version: str | None) -> str | None:
+        """The release date of a version, when the history has it."""
+        when = self.released.get(version or "")
+        return when.date().isoformat() if when else None
+
+    def later_than(self, version: str) -> list[Version]:
+        current = Version(version, self.scheme)
+        return [later for later in self.stable if later > current]
+
+    def freshness(self, later: list[Version]) -> tuple[str, float]:
+        """The freshness risk, and how long ago the first newer release came out."""
+        first = min(self.released[version.text] for version in later)
+        years = (self.reference - first).days / YEAR_DAYS
+        return next(
+            name for floor, name in FRESHNESS_LEVELS if years > floor or floor == 0.0
+        ), years
 
 
 def _activity(
