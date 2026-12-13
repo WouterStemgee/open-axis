@@ -16,12 +16,14 @@ from spokeshave.analysis import (
     Snapshot,
 )
 from spokeshave.architecture import (
+    ArchitectureResult,
     PathNotFoundError,
     external_view,
     internal_view,
     worst_view,
 )
 from spokeshave.architecture_rules import findings_view
+from spokeshave.architecture_split import Sources, split_view
 from spokeshave.cli_agent import CommandError
 from spokeshave.components import communication_lines
 from spokeshave.config import Config, load_config
@@ -71,6 +73,13 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         action="store_true",
         help="list who changed each component, with git author identities (SPEC §16.7)",
     )
+    split = views.add_parser(
+        "split", help="a proposal to group a directory's loose files into subdirectories"
+    )
+    split.add_argument(
+        "path", nargs="?", help="directory (default: the one with the most loose files)"
+    )
+    split.add_argument("--format", choices=("text", "json"), default="text")
     findings = views.add_parser("findings", help="undesirable and cyclic dependencies")
     findings.add_argument("--path", help="only dependencies with an end in this path")
     findings.add_argument("--limit", type=int, default=25)
@@ -101,15 +110,48 @@ def _run(args: argparse.Namespace) -> int:
     result = analyse_architecture(
         repo, config, snapshot, process=args.view == "worst", identities=identities
     )
-    if args.view == "internal":
-        return _print_json(internal_view(result, snapshot.graph(), args.path))
-    if args.view == "deps":
-        return _print_json(external_view(result, snapshot.graph(), args.path, args.direction))
+    if args.view in _VIEWS:
+        return _VIEWS[args.view](result, snapshot, args)
     view = worst_view(result, args.path, args.min_volume, args.count, identities=identities)
     if args.format == "json":
         return _print_json(view)
     sys.stdout.write(_worst_text(view))
     return EXIT_OK
+
+
+def _internal(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
+    return _print_json(internal_view(result, snapshot.graph(), args.path))
+
+
+def _deps(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
+    return _print_json(external_view(result, snapshot.graph(), args.path, args.direction))
+
+
+def _split(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
+    texts = {module.path: module.text for module in snapshot.source_modules()}
+    view = split_view(result, Sources(snapshot.graph(), texts, snapshot.model), args.path)
+    if args.format == "json":
+        return _print_json(view)
+    sys.stdout.write(_split_text(view))
+    return EXIT_OK
+
+
+def _split_text(view: dict[str, Any]) -> str:
+    lines = [
+        f"{view['component']}: {view['loose_files']} loose files, code breakdown "
+        f"{star_text(view['code_breakdown'])}; after this split {view['loose_files_after']}, "
+        f"{star_text(view['code_breakdown_after'])}",
+    ]
+    for group in view["groups"]:
+        lines += [
+            "",
+            f"{group['name']}/  {len(group['files'])} files, {group['internal_references']} "
+            f"references inside, {group['external_references']} with the rest",
+            "  " + ", ".join(Path(file).name for file in group["files"]),
+        ]
+    lines += ["", f"stay ({len(view['staying'])})"]
+    lines.append("  " + ", ".join(Path(file).name for file in view["staying"]))
+    return "\n".join(lines) + "\n"
 
 
 def _print_json(data: object) -> int:
@@ -191,5 +233,10 @@ def _quote(name: str) -> str:
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+_VIEWS: dict[str, Callable[[ArchitectureResult, Snapshot, argparse.Namespace], int]] = {
+    "internal": _internal,
+    "deps": _deps,
+    "split": _split,
+}
 _RENDERERS: dict[str, Callable[[Snapshot, str], str]] = {"json": _json, "csv": _csv, "dot": _dot}
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"architecture": run}
