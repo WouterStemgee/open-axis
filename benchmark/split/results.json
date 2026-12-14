@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "f1": 0.486,
+      "files": 67,
+      "name": "spokeshave",
+      "people_agree": 0.765,
+      "precision": 0.433,
+      "recall": 0.556
+    },
+    {
+      "f1": 0.387,
+      "files": 42,
+      "name": "gson",
+      "precision": 0.474,
+      "recall": 0.327
+    },
+    {
+      "f1": 0.484,
+      "files": 77,
+      "name": "guzzle",
+      "precision": 0.805,
+      "recall": 0.346
+    },
+    {
+      "f1": 0.222,
+      "files": 23,
+      "name": "httpx",
+      "precision": 0.25,
+      "recall": 0.2
+    },
+    {
+      "f1": 0.463,
+      "files": 31,
+      "name": "ky",
+      "precision": 0.631,
+      "recall": 0.366
+    },
+    {
+      "f1": 0.436,
+      "files": 30,
+      "name": "spring-petclinic",
+      "precision": 0.476,
+      "recall": 0.402
+    },
+    {
+      "f1": 0.712,
+      "files": 16,
+      "name": "zustand",
+      "precision": 0.553,
+      "recall": 1.0
+    },
+    {
+      "f1": 0.174,
+      "files": 24,
+      "name": "flask",
+      "precision": 0.118,
+      "recall": 0.333
+    },
+    {
+      "f1": 0.204,
+      "files": 36,
+      "name": "chi",
+      "precision": 0.733,
+      "recall": 0.118
+    },
+    {
+      "f1": 0.8,
+      "files": 7,
+      "name": "sinatra",
+      "precision": 1.0,
+      "recall": 0.667
+    }
+  ],
+  "mean_f1": 0.437
+}

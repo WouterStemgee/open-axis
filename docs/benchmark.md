@@ -104,6 +104,30 @@ on nothing but those results and the base model.
   the results; a model names the Spokeshave version its results were measured with, and a
   recalibration is an ADR.
 
+## The split benchmark
+
+Split proposals ([SPEC §9.2.8](SPEC.md#928-split-proposals)) group a directory's loose files into
+new subdirectories. [`benchmark/split.toml`](../benchmark/split.toml) checks them against what
+people made ([ADR 0015](adr/0015-split-benchmark.md)):
+
+- nine packages of the open benchmark whose authors split them into subdirectories. Every module
+  below the package is treated as loose, and the proposal is compared with the real subdirectories;
+- Spokeshave's own flat package at commit `f16fc80`, compared with three groupings made by hand
+  before anyone saw a proposal ([`benchmark/split/`](../benchmark/split/)).
+
+The score is pairwise F1: of the pairs of files the proposal puts together, how many people put
+together too, and the other way round. `uv run python scripts/split_benchmark.py --cache DIR`
+writes [`benchmark/split/results.json`](../benchmark/split/results.json) after `fetch`.
+
+| | Spokeshave vs hand | People vs each other | Mean over all cases |
+|---|---|---|---|
+| ADR 0014 (first version) | 0.49 | 0.77 | 0.21 |
+| ADR 0015 | 0.49 | 0.77 | 0.44 |
+
+Proposals are well below people on Spokeshave's own package: people group by what each module is
+for, which references and words only partly show. Treat a proposal as a first draft, and check the
+grouping you make with `--check`.
+
 ## Proposing a change
 
 Add or replace repositories in `benchmark/repositories.toml` (leave `commit` empty and run
