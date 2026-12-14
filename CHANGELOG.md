@@ -8,6 +8,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-14
+
 ### Added
 
 - The agents' stop hook warns about a file the session added to a directory with more than 10
@@ -317,7 +319,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `open-axis` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/WouterStemgee/open-axis/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/WouterStemgee/open-axis/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/WouterStemgee/open-axis/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/WouterStemgee/open-axis/compare/v0.6.0...v0.7.0
