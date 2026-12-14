@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 
-from spokeshave.change import Change, CheckResult, Verdict
-from spokeshave.findings import Finding, Location, Measure
-from spokeshave.report import (
+from spokeshave.assessment.change import CheckResult, Verdict
+from spokeshave.core.findings import Finding, Location, Measure
+from spokeshave.core.git import Change
+from spokeshave.reports.report import (
     ordered,
     render_github,
     render_junit,

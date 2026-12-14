@@ -14,16 +14,16 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from spokeshave import scanners
-from spokeshave.change import detect_change, run_check
-from spokeshave.cli import EXIT_OK, main
-from spokeshave.config import ConfigError, load_config
-from spokeshave.findings import Finding, Location
-from spokeshave.findings_models import analyse, imported_findings, store_sarif
-from spokeshave.model import load_model
-from spokeshave.sarif import SarifError, import_findings, load
-from spokeshave.security import SECRET_RULE, Located, above, deduplicated, fingerprints
-from spokeshave.system import working_snapshot
+from spokeshave.assessment.change import detect_change, run_check
+from spokeshave.assessment.system import working_snapshot
+from spokeshave.cli.cli import EXIT_OK, main
+from spokeshave.core.config import ConfigError, load_config
+from spokeshave.core.findings import SECRET_RULE, Finding, Location
+from spokeshave.core.model import load_model
+from spokeshave.security import scanners
+from spokeshave.security.findings_models import analyse, imported_findings, store_sarif
+from spokeshave.security.sarif import SarifError, import_findings, load
+from spokeshave.security.security import Located, above, deduplicated, fingerprints
 
 _FAKE = "ak_" + "9f8e7d6c" + "5b4a"
 GITLEAKS = pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks is not installed")
@@ -407,7 +407,7 @@ def test_ruff_results_get_spokeshave_severities_and_cwes() -> None:
         )
         return scanners._ruff_finding(found)
 
-    from spokeshave.builtin_rules import RULES_BY_ID  # noqa: PLC0415
+    from spokeshave.security.builtin_rules import RULES_BY_ID  # noqa: PLC0415
 
     mutable = RULES_BY_ID["reliability/spokeshave/mutable-default-argument"].cwe
     assert (ruff("b006").severity, ruff("b006").cwe) == ("low", mutable)
@@ -555,7 +555,7 @@ def test_a_merged_finding_stays_open_and_keeps_every_cwe() -> None:
 def test_rules_catch_variants_the_pull_request_review_named(
     rule: str, language: str, line: str
 ) -> None:
-    from spokeshave.builtin_rules import RULES_BY_ID  # noqa: PLC0415
+    from spokeshave.security.builtin_rules import RULES_BY_ID  # noqa: PLC0415
 
     assert RULES_BY_ID[rule].matches(language, line)
 

@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from spokeshave.analysis import Corrections, Snapshot, analyse_sources
-from spokeshave.architecture import Evidence, Settings, analyse
-from spokeshave.cli import main
-from spokeshave.config import ConfigError, load_config
+from spokeshave.architecture.architecture import Evidence, Settings, analyse
+from spokeshave.cli.cli import main
+from spokeshave.core.config import ConfigError, load_config
+from spokeshave.core.layout import Layout
+from spokeshave.core.model import load_model
 from spokeshave.datastores import DataModel, statement_tables
-from spokeshave.layout import Layout
-from spokeshave.model import load_model
-from spokeshave.scope import ScopeRules
+from spokeshave.maintainability.analysis import Corrections, Snapshot, analyse_sources
+from spokeshave.sources.scope import ScopeRules
 
 FIXTURES = Path(__file__).parent / "fixtures" / "datastores"
 

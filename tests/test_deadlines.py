@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, git, write
-from spokeshave.cli import EXIT_OK, main
-from spokeshave.config import ConfigError, load_config
+from spokeshave.cli.cli import EXIT_OK, main
+from spokeshave.core.config import ConfigError, load_config
 
 
 def _commit_at(repo: Any, when: str, message: str = "change") -> None:
@@ -82,7 +82,7 @@ def test_sla_days_are_validated(git_repo: GitRepo, value: str) -> None:
 
 
 def test_mcp_security_findings_carry_their_due_date(git_repo: GitRepo) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = git_repo({"README.md": "x\n"})
     write(

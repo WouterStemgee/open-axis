@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, commit, write
-from spokeshave.architecture import (
+from spokeshave.architecture.architecture import (
     Evidence,
     PathNotFoundError,
     Settings,
@@ -18,13 +18,19 @@ from spokeshave.architecture import (
     internal_view,
     worst_view,
 )
-from spokeshave.architecture_rules import CYCLIC, UNDESIRABLE, findings, findings_view, rules_from
-from spokeshave.cli import main
-from spokeshave.config import ConfigError
+from spokeshave.architecture.architecture_rules import (
+    CYCLIC,
+    UNDESIRABLE,
+    findings,
+    findings_view,
+    rules_from,
+)
+from spokeshave.architecture.history import Commit, parse
+from spokeshave.cli.cli import main
+from spokeshave.core.config import ConfigError
+from spokeshave.core.layout import Layout
+from spokeshave.core.model import load_model
 from spokeshave.dependencies import SourceModule, build_graph
-from spokeshave.history import Commit, parse
-from spokeshave.layout import Layout
-from spokeshave.model import load_model
 
 
 def _call(module: str, function: str = "run") -> str:
@@ -172,7 +178,7 @@ def test_history_follows_files_back_through_moves() -> None:
 
 def test_moving_a_component_keeps_its_process_metrics(git_repo: GitRepo) -> None:
     from conftest import git  # noqa: PLC0415
-    from spokeshave.history import commits  # noqa: PLC0415
+    from spokeshave.architecture.history import commits  # noqa: PLC0415
 
     edited = {
         **FILES,
@@ -291,7 +297,7 @@ def test_cli_views_and_ratings(git_repo: GitRepo, capsys: pytest.CaptureFixture[
 
 
 def test_architecture_mcp_tools(git_repo: GitRepo) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = _repo(git_repo)
     server = repository_server(repo)
@@ -370,7 +376,7 @@ def test_components_untouched_in_the_period_have_zero_freshness() -> None:
 
 def test_shallow_clones_leave_process_metrics_unmeasured(git_repo: GitRepo, tmp_path: Path) -> None:
     from conftest import git  # noqa: PLC0415
-    from spokeshave.history import commits  # noqa: PLC0415
+    from spokeshave.architecture.history import commits  # noqa: PLC0415
 
     repo = _repo(git_repo)
     clone = tmp_path / "shallow"
@@ -409,7 +415,7 @@ def test_views_accept_the_root_and_directories_above_roots_and_reject_unknown_pa
 def test_invalid_architecture_configuration_is_reported_at_load(
     git_repo: GitRepo, setting: str
 ) -> None:
-    from spokeshave.config import load_config  # noqa: PLC0415
+    from spokeshave.core.config import load_config  # noqa: PLC0415
 
     repo = git_repo({"spokeshave.toml": f"[architecture]\n{setting}\n"})
     with pytest.raises(ConfigError, match="architecture"):
@@ -417,7 +423,7 @@ def test_invalid_architecture_configuration_is_reported_at_load(
 
 
 def test_mcp_results_say_which_revision_they_describe(git_repo: GitRepo) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = _repo(git_repo)
     write(repo, {"src/api/new.py": "x = 1\n"})

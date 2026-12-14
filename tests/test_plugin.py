@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from spokeshave.hooks import EVENTS, RUNTIMES
+from spokeshave.agents.hooks import EVENTS, RUNTIMES
 
 ROOT = Path(__file__).parent.parent
 PLUGIN = ROOT / "plugins" / "spokeshave"
@@ -153,7 +153,7 @@ def test_launcher_fails_open_for_hooks_with_a_wrong_engine(tmp_path: Path) -> No
 
 
 def test_the_architecture_explorer_agent_ships_with_the_nudge() -> None:
-    from spokeshave.config import DEFAULTS  # noqa: PLC0415
+    from spokeshave.core.config import DEFAULTS  # noqa: PLC0415
 
     agent = DEFAULTS["agent"]
     assert isinstance(agent, dict)

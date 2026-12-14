@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from spokeshave.cli import EXIT_OK, main
+from spokeshave.cli.cli import EXIT_OK, main
 
 
 def _branchy(name: str, branches: int) -> str:
@@ -99,7 +99,7 @@ def test_an_unknown_revision_is_a_usage_error(git_repo: GitRepo) -> None:
 def test_a_snapshot_records_ratings_objectives_and_finding_counts(
     git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from spokeshave.snapshots import read  # noqa: PLC0415
+    from spokeshave.reports.snapshots import read  # noqa: PLC0415
 
     repo = git_repo(
         {
@@ -131,7 +131,7 @@ def test_a_snapshot_records_ratings_objectives_and_finding_counts(
 
 
 def test_objective_trends() -> None:
-    from spokeshave.objectives import trend  # noqa: PLC0415
+    from spokeshave.reports.objectives import trend  # noqa: PLC0415
 
     met = {"target": 3.5, "value": 3.8, "status": "met"}
     better = {"target": 3.5, "value": 4.1, "status": "met"}
@@ -336,8 +336,8 @@ def test_process_signals_in_the_report(
 
 
 def test_time_to_resolve_from_the_ledger() -> None:
-    from spokeshave.snapshots import time_to_resolve  # noqa: PLC0415
-    from spokeshave.triage import Decision  # noqa: PLC0415
+    from spokeshave.reports.snapshots import time_to_resolve  # noqa: PLC0415
+    from spokeshave.triage.triage import Decision  # noqa: PLC0415
 
     events = [
         Decision("a", "security/x/y", "WILL_FIX", "me", "2026-01-01T00:00:00+00:00"),
@@ -360,7 +360,7 @@ def _stored(revision: str, committed_at: str, maintainability: float | None) -> 
 
 
 def test_snapshots_are_ordered_by_instant_across_time_zones() -> None:
-    from spokeshave.reports import ordered  # noqa: PLC0415
+    from spokeshave.reports.reports import ordered  # noqa: PLC0415
 
     later = _stored("b", "2026-06-01T09:30:00+02:00", 3.0)  # 07:30 UTC
     earlier = _stored("a", "2026-06-01T08:00:00+00:00", 3.0)  # 08:00 UTC is later still
@@ -369,7 +369,7 @@ def test_snapshots_are_ordered_by_instant_across_time_zones() -> None:
 
 
 def test_a_missing_latest_rating_is_not_a_decline() -> None:
-    from spokeshave.reports import markdown, overview  # noqa: PLC0415
+    from spokeshave.reports.reports import markdown, overview  # noqa: PLC0415
 
     history = [
         _stored("a", "2026-06-01T08:00:00+00:00", 3.5),
@@ -383,7 +383,7 @@ def test_a_missing_latest_rating_is_not_a_decline() -> None:
 
 
 def test_time_to_resolve_shows_without_open_findings() -> None:
-    from spokeshave.reports import repository_report  # noqa: PLC0415
+    from spokeshave.reports.reports import repository_report  # noqa: PLC0415
 
     snapshot = {
         **_stored("a", "2026-06-01T08:00:00+00:00", 3.5),
@@ -396,7 +396,7 @@ def test_time_to_resolve_shows_without_open_findings() -> None:
 
 
 def test_markdown_values_cannot_become_links_or_images() -> None:
-    from spokeshave.reports import markdown, repository_report  # noqa: PLC0415
+    from spokeshave.reports.reports import markdown, repository_report  # noqa: PLC0415
 
     snapshot = _stored("a", "2026-06-01T08:00:00+00:00", 3.5)
     snapshot["repository"] = "![x](https://host/pixel) www.host.example <img src=x>"
@@ -409,7 +409,7 @@ def test_markdown_values_cannot_become_links_or_images() -> None:
 
 
 def test_repositories_that_share_a_name_stay_apart() -> None:
-    from spokeshave.reports import by_repository  # noqa: PLC0415
+    from spokeshave.reports.reports import by_repository  # noqa: PLC0415
 
     first = {**_stored("a", "2026-06-01T08:00:00+00:00", 3.0), "repository_id": "1" * 40}
     second = {**_stored("b", "2026-06-01T08:00:00+00:00", 4.0), "repository_id": "2" * 40}
@@ -438,7 +438,7 @@ def test_a_snapshot_has_open_source_objectives_and_dependencies(
     )
 
     assert main(["-C", str(repo), "snapshot"]) == EXIT_OK
-    from spokeshave.snapshots import read  # noqa: PLC0415
+    from spokeshave.reports.snapshots import read  # noqa: PLC0415
 
     data = read(Path(capsys.readouterr().out.strip().removeprefix("wrote ")))
 

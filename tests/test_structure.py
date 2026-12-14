@@ -9,17 +9,17 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo, write
-from spokeshave.analysis import (
+from spokeshave.assessment.change import detect_change, run_check
+from spokeshave.cli.cli import main
+from spokeshave.core.config import load_config
+from spokeshave.core.model import load_model
+from spokeshave.maintainability.analysis import (
     analyse_sources,
     entanglement_findings,
     independence_findings,
     module_coupling_findings,
 )
-from spokeshave.change import detect_change, run_check
-from spokeshave.cli import main
-from spokeshave.config import load_config
-from spokeshave.model import load_model
-from spokeshave.scope import ScopeRules
+from spokeshave.sources.scope import ScopeRules
 
 
 def _callers(count: int, target: str = "core.util") -> dict[str, str]:

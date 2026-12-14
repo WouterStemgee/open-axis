@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from spokeshave.cvss import band, score
+from spokeshave.open_source.cvss import band, score
 
 NVD = [
     (

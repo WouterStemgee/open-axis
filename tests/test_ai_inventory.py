@@ -8,9 +8,9 @@ import re
 import pytest
 
 from conftest import GitRepo
-from spokeshave.ai_inventory import catalog, categories, technologies
-from spokeshave.cli import EXIT_OK, main
+from spokeshave.cli.cli import EXIT_OK, main
 from spokeshave.inventory import Dependency
+from spokeshave.open_source.ai_inventory import catalog, categories, technologies
 
 _TYPES = {"npm", "pypi", "maven", "golang", "nuget", "gem", "composer", "cargo"}
 

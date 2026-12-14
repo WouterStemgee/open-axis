@@ -58,7 +58,7 @@ Changelog = "https://github.com/WouterStemgee/spokeshave/blob/main/CHANGELOG.md"
 Source = "https://github.com/WouterStemgee/spokeshave"
 
 [project.scripts]
-spokeshave = "spokeshave.cli:main"
+spokeshave = "spokeshave.cli.cli:main"
 
 [dependency-groups]
 dev = [
@@ -111,7 +111,7 @@ max-args = 5
 max-positional-args = 4
 
 [tool.ruff.lint.per-file-ignores]
-"src/spokeshave/git.py" = [
+"src/spokeshave/core/git.py" = [
   "S603", # git plumbing runs fixed argument lists, never a shell
   "S607", # git is resolved from PATH on purpose
 ]

@@ -14,13 +14,13 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from spokeshave import open_source
-from spokeshave.cli import EXIT_OK, main
+from spokeshave.cli.cli import EXIT_OK, main
+from spokeshave.core.network import Client, NetworkError
 from spokeshave.inventory import Dependency
-from spokeshave.network import Client, NetworkError
-from spokeshave.open_source_data import Releases, enrich, releases
-from spokeshave.osv import affects
-from spokeshave.registries import Package
+from spokeshave.open_source import open_source
+from spokeshave.open_source.open_source_data import Releases, enrich, releases
+from spokeshave.open_source.osv import affects
+from spokeshave.open_source.registries import Package
 
 REFERENCE = datetime(2026, 6, 1, tzinfo=UTC)
 LODASH = Dependency("npm", "lodash", "4.17.20", "package-lock.json", locked=True)
@@ -276,7 +276,7 @@ def test_deprecated_packages_have_critical_activity() -> None:
 
 
 def test_packagist_minified_metadata() -> None:
-    from spokeshave import registries  # noqa: PLC0415
+    from spokeshave.open_source import registries  # noqa: PLC0415
 
     url = "https://repo.packagist.org/p2/monolog/monolog.json"
     entries = [
@@ -333,7 +333,7 @@ def _repository(git_repo: GitRepo, settings: str = "") -> Path:
 def test_network_flag_brings_vulnerabilities_into_security_findings(
     git_repo: GitRepo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("spokeshave.network._urllib_fetch", Fake())
+    monkeypatch.setattr("spokeshave.core.network._urllib_fetch", Fake())
     repo = _repository(git_repo)
 
     assert main(["-C", str(repo), "findings", "--model", "security", "--format", "json"]) == EXIT_OK
@@ -359,9 +359,9 @@ def test_network_flag_brings_vulnerabilities_into_security_findings(
 def test_mcp_lists_vulnerabilities_and_the_sbom_carries_them(
     git_repo: GitRepo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
-    monkeypatch.setattr("spokeshave.network._urllib_fetch", Fake())
+    monkeypatch.setattr("spokeshave.core.network._urllib_fetch", Fake())
     repo = _repository(git_repo, "[network]\nenabled = true\n")
     request = {
         "jsonrpc": "2.0",
@@ -400,9 +400,9 @@ def _lock(version: str, license_: str = "MIT") -> str:
 
 
 def _check(repo: Path):  # type: ignore[no-untyped-def]
-    from spokeshave.change import detect_change, run_check  # noqa: PLC0415
-    from spokeshave.config import load_config  # noqa: PLC0415
-    from spokeshave.model import load_model  # noqa: PLC0415
+    from spokeshave.assessment.change import detect_change, run_check  # noqa: PLC0415
+    from spokeshave.core.config import load_config  # noqa: PLC0415
+    from spokeshave.core.model import load_model  # noqa: PLC0415
 
     config = load_config(repo, environ={})
     change = detect_change(repo, "main", staged=False)
@@ -417,7 +417,7 @@ def test_a_fixable_critical_vulnerability_fails_the_change(
         "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}],
     }
     monkeypatch.setattr(
-        "spokeshave.network._urllib_fetch",
+        "spokeshave.core.network._urllib_fetch",
         Fake({**ROUTES, ("GET", "https://api.osv.dev/v1/vulns/GHSA-test-0001"): critical}),
     )
     repo = git_repo(

@@ -25,7 +25,7 @@ from pathlib import PurePosixPath
 
 from spokeshave.inventory import javascript, jvm, other, python
 from spokeshave.inventory.core import Dependency, Parser
-from spokeshave.scope import TOO_LARGE
+from spokeshave.sources.scope import TOO_LARGE
 
 __all__ = [
     "LOCKFILES",

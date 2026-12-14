@@ -9,12 +9,12 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from spokeshave.architecture import PathNotFoundError, Settings, analyse
-from spokeshave.architecture_split import Inputs, Sources, propose, split_view, words
-from spokeshave.cli import main
+from spokeshave.architecture.architecture import PathNotFoundError, Settings, analyse
+from spokeshave.architecture.architecture_split import Inputs, Sources, propose, split_view, words
+from spokeshave.cli.cli import main
+from spokeshave.core.layout import Defined, Layout
+from spokeshave.core.model import load_model
 from spokeshave.dependencies import SourceModule, build_graph
-from spokeshave.layout import Defined, Layout
-from spokeshave.model import load_model
 
 
 def _imports(*names: str) -> str:
@@ -157,7 +157,7 @@ def test_the_default_target_and_errors() -> None:
 
 
 def test_cli_and_mcp(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = git_repo(FILES)
     (repo / "spokeshave.toml").write_text('[project]\nsource_roots = ["src"]\n')

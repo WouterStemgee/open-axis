@@ -11,12 +11,12 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from spokeshave import git as git_module
-from spokeshave.cli import EXIT_OK, EXIT_USAGE, main
-from spokeshave.delta import FileDelta
-from spokeshave.reports import _activity, _cell, _change, _value, overview
-from spokeshave.snapshots import MAX_SNAPSHOT_BYTES, SnapshotError, read, time_to_resolve
-from spokeshave.triage import Decision
+from spokeshave.cli.cli import EXIT_OK, EXIT_USAGE, main
+from spokeshave.core import git as git_module
+from spokeshave.maintainability.delta import FileDelta
+from spokeshave.reports.reports import _activity, _cell, _change, _value, overview
+from spokeshave.reports.snapshots import MAX_SNAPSHOT_BYTES, SnapshotError, read, time_to_resolve
+from spokeshave.triage.triage import Decision
 
 APP = "def run(x):\n    return x + 1\n"
 
@@ -260,7 +260,7 @@ def test_nested_values_of_the_wrong_shape_are_refused(tmp_path: Path) -> None:
 
 
 def test_a_shallow_snapshot_joins_its_repository() -> None:
-    from spokeshave.reports import by_repository  # noqa: PLC0415
+    from spokeshave.reports.reports import by_repository  # noqa: PLC0415
 
     full = _stored("a", repository_id="root")
     shallow = {**_stored("b"), "repository_id": None}
@@ -295,7 +295,7 @@ def test_an_edited_ledger_is_an_uncommitted_change(git_repo: GitRepo) -> None:
 
 
 def test_a_markdown_subtitle_cannot_open_a_block() -> None:
-    from spokeshave.reports import _line  # noqa: PLC0415
+    from spokeshave.reports.reports import _line  # noqa: PLC0415
 
     assert _line("# Owned at abc") == "\\# Owned at abc"
     assert _line("1. item") == "1\\. item"

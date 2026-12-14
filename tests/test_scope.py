@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from spokeshave.scope import Category, ScopeRules, classify, source_root_of
+from spokeshave.sources.scope import Category, ScopeRules, classify, source_root_of
 
 RULES = ScopeRules()
 

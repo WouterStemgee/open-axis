@@ -10,11 +10,11 @@ from typing import Any
 
 import pytest
 
-from spokeshave.analysis import Corrections, analyse_sources
+from spokeshave.core.model import load_model
 from spokeshave.dependencies.graph import INTERFACE_CALL
 from spokeshave.interfaces.paths import route_segments, url_segments
-from spokeshave.model import load_model
-from spokeshave.scope import ScopeRules
+from spokeshave.maintainability.analysis import Corrections, analyse_sources
+from spokeshave.sources.scope import ScopeRules
 
 FIXTURES = Path(__file__).parent / "fixtures" / "interfaces"
 

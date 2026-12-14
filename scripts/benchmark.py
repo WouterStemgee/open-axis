@@ -108,10 +108,10 @@ def measure(cache: Path) -> None:
 
 def _measure(clone: Path, repository: dict[str, Any]) -> dict[str, object]:
     from spokeshave import __version__  # noqa: PLC0415 - the package, from this checkout
-    from spokeshave.calibration import measurement  # noqa: PLC0415
-    from spokeshave.config import load_config  # noqa: PLC0415
-    from spokeshave.model import load_model  # noqa: PLC0415
-    from spokeshave.system import working_snapshot  # noqa: PLC0415
+    from spokeshave.assessment.system import working_snapshot  # noqa: PLC0415
+    from spokeshave.core.config import load_config  # noqa: PLC0415
+    from spokeshave.core.model import load_model  # noqa: PLC0415
+    from spokeshave.maintainability.calibration import measurement  # noqa: PLC0415
 
     exclude = json.dumps(list(repository.get("exclude", [])))
     with tempfile.TemporaryDirectory() as empty:

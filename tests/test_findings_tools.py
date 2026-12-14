@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from spokeshave.cli import EXIT_OK, EXIT_USAGE, main
+from spokeshave.cli.cli import EXIT_OK, EXIT_USAGE, main
 
 APP = (
     "import sqlite3\n\n\n"

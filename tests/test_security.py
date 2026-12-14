@@ -10,13 +10,13 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, write
-from spokeshave.change import detect_change, run_check
-from spokeshave.cli import EXIT_OK, main
-from spokeshave.config import load_config
-from spokeshave.findings import Finding, Location
-from spokeshave.model import load_model
-from spokeshave.sarif import SarifError, import_findings, load
-from spokeshave.security import deduplicated, rating
+from spokeshave.assessment.change import detect_change, run_check
+from spokeshave.cli.cli import EXIT_OK, main
+from spokeshave.core.config import load_config
+from spokeshave.core.findings import Finding, Location
+from spokeshave.core.model import load_model
+from spokeshave.security.sarif import SarifError, import_findings, load
+from spokeshave.security.security import deduplicated, rating
 
 
 def _sarif(
@@ -216,7 +216,7 @@ def test_import_sarif_and_list_security_findings(
 
 
 def test_mcp_security_findings_and_guardrails(git_repo: GitRepo) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = git_repo(
         {"app.py": "import pickle\n\n\ndef load(blob):\n    return pickle." + "loads(blob)\n"}
@@ -259,8 +259,8 @@ def test_explain_knows_the_built_in_rules(capsys: pytest.CaptureFixture[str]) ->
 
 
 def test_findings_get_categories_and_benchmark_severity(git_repo: GitRepo) -> None:
-    from spokeshave.findings_models import analyse  # noqa: PLC0415
-    from spokeshave.system import working_snapshot  # noqa: PLC0415
+    from spokeshave.assessment.system import working_snapshot  # noqa: PLC0415
+    from spokeshave.security.findings_models import analyse  # noqa: PLC0415
 
     repo = git_repo({"app.py": "import hashlib\n\nA = hashlib.md5(b'x')\n"})
     config = load_config(repo, environ={})
@@ -278,7 +278,7 @@ def test_findings_get_categories_and_benchmark_severity(git_repo: GitRepo) -> No
 
 
 def test_the_deployment_type_chooses_the_attack_vector() -> None:
-    from spokeshave.security_models import benchmark_score  # noqa: PLC0415
+    from spokeshave.security.security_models import benchmark_score  # noqa: PLC0415
 
     network = benchmark_score((89,), "public-facing")
     local = benchmark_score((89,), "internal")
@@ -288,7 +288,7 @@ def test_the_deployment_type_chooses_the_attack_vector() -> None:
 
 
 def test_secrets_stay_critical_whatever_the_benchmark() -> None:
-    from spokeshave.security_models import scored  # noqa: PLC0415
+    from spokeshave.security.security_models import scored  # noqa: PLC0415
 
     secret = Finding(
         "sha256:s",
@@ -309,7 +309,7 @@ def test_secrets_stay_critical_whatever_the_benchmark() -> None:
 def test_unknown_or_unavailable_models_are_configuration_errors(
     git_repo: GitRepo, section: str, name: str
 ) -> None:
-    from spokeshave.config import ConfigError  # noqa: PLC0415
+    from spokeshave.core.config import ConfigError  # noqa: PLC0415
 
     repo = git_repo({"spokeshave.toml": f'[{section}]\nmodel = "{name}"\n'})
     with pytest.raises(ConfigError):
@@ -317,9 +317,9 @@ def test_unknown_or_unavailable_models_are_configuration_errors(
 
 
 def test_every_shipped_model_maps_the_built_in_rules() -> None:
-    from spokeshave.builtin_rules import RULES  # noqa: PLC0415
-    from spokeshave.config import SECURITY_MODELS  # noqa: PLC0415
-    from spokeshave.security_models import categorize  # noqa: PLC0415
+    from spokeshave.core.config import SECURITY_MODELS  # noqa: PLC0415
+    from spokeshave.security.builtin_rules import RULES  # noqa: PLC0415
+    from spokeshave.security.security_models import categorize  # noqa: PLC0415
 
     # CWE-489 (active debug code) is not in MITRE's OWASP Top Ten 2021 view: uncategorised there.
     unmapped = {
@@ -346,8 +346,8 @@ def _security_finding(rule: str, cwe: tuple[int, ...], severity: str = "critical
 
 @pytest.mark.parametrize("deployment", ["public-facing", "connected", "internal", "physical"])
 def test_every_catalog_cwe_has_a_score_in_every_deployment(deployment: str) -> None:
-    from spokeshave.builtin_rules import RULES  # noqa: PLC0415
-    from spokeshave.security_models import _benchmark, benchmark_score, scored  # noqa: PLC0415
+    from spokeshave.security.builtin_rules import RULES  # noqa: PLC0415
+    from spokeshave.security.security_models import _benchmark, benchmark_score, scored  # noqa: PLC0415
 
     assert all(len(row) == 4 for row in _benchmark("cwe-benchmark-2026").values())
     for rule in RULES:
@@ -359,7 +359,7 @@ def test_every_catalog_cwe_has_a_score_in_every_deployment(deployment: str) -> N
 
 
 def test_less_exposure_never_borrows_a_higher_score() -> None:
-    from spokeshave.security_models import benchmark_score  # noqa: PLC0415
+    from spokeshave.security.security_models import benchmark_score  # noqa: PLC0415
 
     # CWE-489 has CVEs with the Network vector only: the others take that upper bound.
     scores = [benchmark_score((489,), d) for d in ("public-facing", "internal", "physical")]
@@ -393,7 +393,7 @@ def test_inherited_cwes_have_one_category() -> None:
     ],
 )
 def test_categories_follow_mitre_hierarchies(model: str, cwe: int, expected: tuple[str]) -> None:
-    from spokeshave.security_models import categorize  # noqa: PLC0415
+    from spokeshave.security.security_models import categorize  # noqa: PLC0415
 
     [finding] = categorize([_security_finding("security/x/y", (cwe,))], model)
     assert finding.categories == expected
@@ -402,8 +402,8 @@ def test_categories_follow_mitre_hierarchies(model: str, cwe: int, expected: tup
 def test_triage_labels_win_over_the_benchmark_but_not_for_secrets() -> None:
     from dataclasses import replace  # noqa: PLC0415
 
-    from spokeshave.security_models import scored  # noqa: PLC0415
-    from spokeshave.triage import Decision, apply  # noqa: PLC0415
+    from spokeshave.security.security_models import scored  # noqa: PLC0415
+    from spokeshave.triage.triage import Decision, apply  # noqa: PLC0415
 
     weak, secret = scored(
         [
@@ -425,7 +425,7 @@ def test_triage_labels_win_over_the_benchmark_but_not_for_secrets() -> None:
 
 
 def test_information_results_are_not_promoted() -> None:
-    from spokeshave.security_models import scored  # noqa: PLC0415
+    from spokeshave.security.security_models import scored  # noqa: PLC0415
 
     [finding] = scored([_security_finding("security/x/y", (89,), "information")], "public-facing")
     assert finding.severity == "information"
@@ -455,7 +455,7 @@ def test_the_rating_names_the_model_and_its_source(
 )
 def test_benchmark_values_are_pinned(cwe: int, expected: dict[str, float]) -> None:
     """A rebuilt benchmark that moves these values must update them on purpose."""
-    from spokeshave.security_models import _benchmark  # noqa: PLC0415
+    from spokeshave.security.security_models import _benchmark  # noqa: PLC0415
 
     assert _benchmark("cwe-benchmark-2026")[str(cwe)] == expected
 
@@ -476,7 +476,7 @@ def test_benchmark_means_never_round_up_into_a_higher_band() -> None:
 
 
 def test_asvs_4_categorises_by_chapter_and_carries_its_licence() -> None:
-    from spokeshave.security_models import categories_of, categorize, source_of  # noqa: PLC0415
+    from spokeshave.security.security_models import categories_of, categorize, source_of  # noqa: PLC0415
 
     sql = categorize([_security_finding("security/x/sqli", (89,))], "owasp-asvs-4")[0]
     secret = categorize([_security_finding("security/x/key", (798,))], "owasp-asvs-4")[0]

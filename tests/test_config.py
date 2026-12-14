@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from spokeshave.config import ConfigError, load_config
+from spokeshave.core.config import ConfigError, load_config
 
 
 def _write(path: Path, text: str) -> Path:

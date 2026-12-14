@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from spokeshave.globs import matches_any
+from spokeshave.sources.globs import matches_any
 
 
 @pytest.mark.parametrize(

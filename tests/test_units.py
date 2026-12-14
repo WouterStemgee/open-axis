@@ -9,7 +9,7 @@ from pathlib import Path
 import lizard
 import pytest
 
-from spokeshave.units import extract
+from spokeshave.maintainability.units import extract
 
 FIXTURES = Path(__file__).parent / "fixtures" / "units"
 SOURCES = sorted(path for path in FIXTURES.iterdir() if path.suffix != ".json")

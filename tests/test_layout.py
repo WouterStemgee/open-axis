@@ -8,8 +8,7 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from spokeshave.analysis import analyse_sources
-from spokeshave.architecture import (
+from spokeshave.architecture.architecture import (
     PathNotFoundError,
     Settings,
     analyse,
@@ -18,13 +17,14 @@ from spokeshave.architecture import (
     modules_under,
     worst_view,
 )
-from spokeshave.cli import main
-from spokeshave.config import ConfigError, load_config
+from spokeshave.cli.cli import main
+from spokeshave.core.config import ConfigError, load_config
+from spokeshave.core.layout import DEFINED, DIRECTORY, GROUP, Defined, Layout, layout_of, tree
+from spokeshave.core.model import load_model
 from spokeshave.dependencies import SourceModule, build_graph
-from spokeshave.globs import names_any
-from spokeshave.layout import DEFINED, DIRECTORY, GROUP, Defined, Layout, layout_of, tree
-from spokeshave.model import load_model
-from spokeshave.scope import ScopeRules
+from spokeshave.maintainability.analysis import analyse_sources
+from spokeshave.sources.globs import names_any
+from spokeshave.sources.scope import ScopeRules
 
 
 def _call(module: str, function: str = "run") -> str:
@@ -386,7 +386,7 @@ def test_with_defined_components_a_directory_is_no_component() -> None:
 
 
 def test_group_errors_surface_when_the_graph_is_built(git_repo: GitRepo) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
     sources = {path: text.encode() for path, text in FILES.items()}
     layout = Layout(roots=("src",), groups=(Defined("src/db", ("api/",)),))

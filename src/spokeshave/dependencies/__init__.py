@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from spokeshave.config import ConfigError
+from spokeshave.core.config import ConfigError
 from spokeshave.dependencies import (
     csharp,
     golang,
@@ -96,21 +96,16 @@ def build_graph(
     config_files: Mapping[str, bytes],
     *,
     source_roots: tuple[str, ...] = (".",),
-    add: Iterable[Mapping[str, Any]] = (),
-    remove: Iterable[Mapping[str, Any]] = (),
 ) -> DependencyGraph:
-    """Build the dependency graph of the production modules (SPEC §9.2.1)."""
+    """Build the dependency graph of the production modules from their imports and uses
+    (SPEC §9.2.1). Calls between modules over HTTP are linked by `spokeshave.interfaces`, and
+    manual corrections applied last with `correct`."""
     graph = DependencyGraph()
     chosen = list(modules)
     groups = _read_groups(graph, chosen)
     for syntaxes, make in _resolvers(groups, config_files, source_roots):
         if syntaxes:
             _resolve_all(graph, syntaxes, make())
-    # Imported here: interface detection reads modules with this package's helpers.
-    from spokeshave import interfaces  # noqa: PLC0415
-
-    interfaces.link(graph, chosen)
-    _apply_corrections(graph, add, remove)
     return graph
 
 
@@ -167,7 +162,7 @@ def _group(language: str) -> str:
     return "python" if language in python.LANGUAGES else language
 
 
-def _apply_corrections(
+def correct(
     graph: DependencyGraph, add: Iterable[Mapping[str, Any]], remove: Iterable[Mapping[str, Any]]
 ) -> None:
     """Manual corrections from `architecture.add_dependencies` and `remove_dependencies`."""
@@ -212,4 +207,5 @@ __all__ = [
     "Edge",
     "SourceModule",
     "build_graph",
+    "correct",
 ]
