@@ -20,11 +20,11 @@ from itertools import pairwise
 from typing import Any
 
 from spokeshave.architecture.history import Commit
+from spokeshave.core.layout import DEFINED, DIRECTORY, GROUP, ROOT, Layout, tree
 from spokeshave.core.model import Model
 from spokeshave.core.rating import PERCENT, geometric_mean, mean
 from spokeshave.datastores import DataCoupling
 from spokeshave.dependencies.graph import DependencyGraph
-from spokeshave.sources.layout import DEFINED, DIRECTORY, GROUP, ROOT, Layout, tree
 
 GRAPH_PROPERTIES = (
     "code_breakdown",

@@ -12,9 +12,9 @@ from conftest import GitRepo
 from spokeshave.architecture.architecture import PathNotFoundError, Settings, analyse
 from spokeshave.architecture.architecture_split import Inputs, Sources, propose, split_view, words
 from spokeshave.cli.cli import main
+from spokeshave.core.layout import Defined, Layout
 from spokeshave.core.model import load_model
 from spokeshave.dependencies import SourceModule, build_graph
-from spokeshave.sources.layout import Defined, Layout
 
 
 def _imports(*names: str) -> str:

@@ -12,10 +12,10 @@ from conftest import GitRepo
 from spokeshave.architecture.architecture import Evidence, Settings, analyse
 from spokeshave.cli.cli import main
 from spokeshave.core.config import ConfigError, load_config
+from spokeshave.core.layout import Layout
 from spokeshave.core.model import load_model
 from spokeshave.datastores import DataModel, statement_tables
 from spokeshave.maintainability.analysis import Corrections, Snapshot, analyse_sources
-from spokeshave.sources.layout import Layout
 from spokeshave.sources.scope import ScopeRules
 
 FIXTURES = Path(__file__).parent / "fixtures" / "datastores"

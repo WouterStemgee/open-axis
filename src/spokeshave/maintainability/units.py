@@ -1,16 +1,23 @@
-"""Unit extraction and lines of code, using Lizard as the reference extractor (ADR 0002)."""
+"""Unit extraction and lines of code, using Lizard as the reference extractor (ADR 0002), and
+the extraction cache keyed by content hash (SPEC §17)."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 import lizard
 from lizard_languages import CLikeReader, get_reader_for
 
+from spokeshave import __version__
+from spokeshave.core.cache import cache_dir
 from spokeshave.maintainability import unit_corrections
 
 _RECEIVERS = frozenset({"self", "cls", "this"})
@@ -167,3 +174,43 @@ def _parameter_count(names: list[str], count: int) -> int:
         return count
     first = names[0].replace("&", " ").replace("mut ", " ").strip()
     return count - 1 if first in _RECEIVERS else count
+
+
+_EXTRACTOR = f"spokeshave-{__version__}/lizard-{version('lizard')}"
+
+
+def cached_extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts:
+    """Extract facts, reusing an earlier result for identical content and file type."""
+    suffix = Path(reader_path or path).suffix.lower()
+    key = hashlib.sha256(f"{_EXTRACTOR}\0{suffix}\0{text}".encode()).hexdigest()
+    entry = cache_dir() / "facts" / key[:2] / f"{key}.json"
+    cached = _load(entry)
+    if cached is not None:
+        return cached
+    facts = extract(path, text, reader_path)
+    _store(entry, facts)
+    return facts
+
+
+def _load(entry: Path) -> SourceFacts | None:
+    try:
+        data = json.loads(entry.read_text(encoding="utf-8"))
+        units = tuple(Unit(**unit) for unit in data["units"])
+        return SourceFacts(loc=data["loc"], code_lines=frozenset(data["code_lines"]), units=units)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _store(entry: Path, facts: SourceFacts) -> None:
+    data = {
+        "loc": facts.loc,
+        "code_lines": sorted(facts.code_lines),
+        "units": [unit.__dict__ for unit in facts.units],
+    }
+    try:
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        temporary = entry.with_suffix(f".{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(data), encoding="utf-8")
+        temporary.replace(entry)
+    except OSError:
+        return  # a cache that cannot be written is only slower, never wrong

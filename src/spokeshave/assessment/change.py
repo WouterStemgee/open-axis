@@ -13,6 +13,7 @@ from spokeshave.core import git
 from spokeshave.core.config import Config
 from spokeshave.core.findings import SECRET_RULE, Finding
 from spokeshave.core.git import Change
+from spokeshave.core.layout import layout_of
 from spokeshave.core.model import UNIT_PROPERTIES, Model
 from spokeshave.core.rating import Risk, risk_category
 from spokeshave.maintainability.analysis import (
@@ -33,7 +34,6 @@ from spokeshave.maintainability.units import Unit
 from spokeshave.open_source import open_source_change
 from spokeshave.security import findings_models, scanners
 from spokeshave.security.security import FINDINGS_MODELS, above
-from spokeshave.sources.layout import layout_of
 from spokeshave.sources.scope import Category
 
 MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")

@@ -11,9 +11,9 @@ from typing import Any
 
 from spokeshave import datastores, interfaces
 from spokeshave.core import git
-from spokeshave.core.cache import cached_extract
 from spokeshave.core.config import Config
 from spokeshave.core.findings import Finding, Location, Measure, fingerprint, severity_for_risk
+from spokeshave.core.layout import Layout, tree
 from spokeshave.core.model import UNIT_PROPERTIES, Model
 from spokeshave.core.rating import Risk, risk_category
 from spokeshave.datastores import DataCoupling, DataModel, data_coupling
@@ -44,8 +44,7 @@ from spokeshave.maintainability.maintainability import (
     metric_value,
     rate_volume,
 )
-from spokeshave.maintainability.units import SourceFacts, Unit
-from spokeshave.sources.layout import Layout, tree
+from spokeshave.maintainability.units import SourceFacts, Unit, cached_extract
 from spokeshave.sources.scope import (
     MAX_FILE_BYTES,
     MAX_INVENTORY_BYTES,

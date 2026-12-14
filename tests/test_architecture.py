@@ -28,9 +28,9 @@ from spokeshave.architecture.architecture_rules import (
 from spokeshave.architecture.history import Commit, parse
 from spokeshave.cli.cli import main
 from spokeshave.core.config import ConfigError
+from spokeshave.core.layout import Layout
 from spokeshave.core.model import load_model
 from spokeshave.dependencies import SourceModule, build_graph
-from spokeshave.sources.layout import Layout
 
 
 def _call(module: str, function: str = "run") -> str:

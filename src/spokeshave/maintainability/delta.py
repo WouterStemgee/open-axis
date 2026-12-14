@@ -16,6 +16,7 @@ from typing import Any
 
 from spokeshave.core import git
 from spokeshave.core.config import Config
+from spokeshave.core.layout import layout_of
 from spokeshave.core.model import Model
 from spokeshave.core.rating import BEST
 from spokeshave.maintainability.analysis import (
@@ -26,7 +27,6 @@ from spokeshave.maintainability.analysis import (
     scope_rules,
 )
 from spokeshave.maintainability.maintainability import MaintainabilityRatings, rate_volume
-from spokeshave.sources.layout import layout_of
 from spokeshave.sources.scope import Category
 
 VIEWS = ("new", "changed", "new_and_changed", "removed")

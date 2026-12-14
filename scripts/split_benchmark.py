@@ -126,9 +126,9 @@ def _snapshot(repo: Path, case: dict[str, Any]) -> tuple[Any, Any]:  # Any: impo
     excluded, as the open benchmark measures it."""
     from spokeshave.assessment.system import working_snapshot  # noqa: PLC0415
     from spokeshave.core.config import load_config  # noqa: PLC0415
+    from spokeshave.core.layout import layout_of  # noqa: PLC0415
     from spokeshave.core.model import load_model  # noqa: PLC0415
     from spokeshave.maintainability.analysis import analyse_sources, scope_rules  # noqa: PLC0415 - this checkout
-    from spokeshave.sources.layout import layout_of  # noqa: PLC0415
 
     name = case["repository"]
     repository = next((item for item in benchmark.repositories() if item["name"] == name), {})

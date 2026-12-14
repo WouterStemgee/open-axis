@@ -14,6 +14,7 @@ from spokeshave.core import git
 from spokeshave.core.config import Config
 from spokeshave.core.findings import Finding
 from spokeshave.core.git import Change
+from spokeshave.core.layout import layout_of
 from spokeshave.core.model import Model
 from spokeshave.maintainability.analysis import (
     Snapshot,
@@ -25,7 +26,6 @@ from spokeshave.maintainability.analysis import (
 )
 from spokeshave.maintainability.maintainability import MaintainabilityRatings
 from spokeshave.security.findings_models import change_findings
-from spokeshave.sources.layout import layout_of
 from spokeshave.triage.triage import apply, inline_acceptance, read, reconcile
 
 # The rules whose findings a full analysis detects: their absence means fixed.

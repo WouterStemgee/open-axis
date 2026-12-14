@@ -19,11 +19,11 @@ from spokeshave.architecture.architecture import (
 )
 from spokeshave.cli.cli import main
 from spokeshave.core.config import ConfigError, load_config
+from spokeshave.core.layout import DEFINED, DIRECTORY, GROUP, Defined, Layout, layout_of, tree
 from spokeshave.core.model import load_model
 from spokeshave.dependencies import SourceModule, build_graph
 from spokeshave.maintainability.analysis import analyse_sources
 from spokeshave.sources.globs import names_any
-from spokeshave.sources.layout import DEFINED, DIRECTORY, GROUP, Defined, Layout, layout_of, tree
 from spokeshave.sources.scope import ScopeRules
 
 

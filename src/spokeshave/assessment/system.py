@@ -14,6 +14,7 @@ from spokeshave.architecture.architecture import ArchitectureResult, Evidence, S
 from spokeshave.core import git
 from spokeshave.core.config import Config
 from spokeshave.core.findings import SCHEMA_VERSION, SEVERITIES, Finding
+from spokeshave.core.layout import layout_of
 from spokeshave.core.model import Model
 from spokeshave.core.rating import PERCENT, star_text
 from spokeshave.maintainability.analysis import (
@@ -36,7 +37,6 @@ from spokeshave.security.deadlines import summary
 from spokeshave.security.findings_models import ModelFindings, enabled
 from spokeshave.security.security import FINDINGS_MODELS, OPEN_STATUSES
 from spokeshave.security.security_models import categorize
-from spokeshave.sources.layout import layout_of
 from spokeshave.sources.scope import Category
 from spokeshave.triage import triage
 

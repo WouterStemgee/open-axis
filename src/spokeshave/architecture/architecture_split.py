@@ -35,10 +35,10 @@ from spokeshave.architecture.architecture import (
     PathNotFoundError,
     component_at,
 )
+from spokeshave.core.layout import DIRECTORY
 from spokeshave.core.model import Model
 from spokeshave.dependencies.graph import DependencyGraph
 from spokeshave.maintainability.components import entanglement
-from spokeshave.sources.layout import DIRECTORY
 
 MARKERS = frozenset(
     {"__init__", "__main__", "index", "main", "mod", "lib", "doc", "package-info", "module-info"}
