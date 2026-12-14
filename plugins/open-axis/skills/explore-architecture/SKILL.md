@@ -14,8 +14,8 @@ files. In Claude Code, hand the question to the `open-axis:architecture-explorer
 available; it follows these same steps in its own context.
 
 Use the MCP tools when they are available (`architecture_get_internal`,
-`architecture_get_external_deps`, `architecture_get_worst_dirs`, `architecture_get_findings`);
-otherwise use the command line:
+`architecture_get_external_deps`, `architecture_get_worst_dirs`, `architecture_get_findings`,
+`architecture_get_split_proposal`); otherwise use the command line:
 
 | Question | Command |
 |---|---|
@@ -24,6 +24,7 @@ otherwise use the command line:
 | Where is the structure weakest? | `open-axis architecture worst --count 10` |
 | Which dependencies break a rule or form a cycle? | `open-axis architecture findings [--path <path>]` |
 | A picture of the components | `open-axis architecture graph --level component --format dot` |
+| How should a directory with too many loose files be split? | `open-axis architecture split [directory]` |
 
 ## Steps
 
@@ -32,5 +33,10 @@ otherwise use the command line:
 3. Read the files the graph points at before you explain how they work; cite paths and lines.
 4. The graph leaves out references it cannot resolve to exactly one module. A missing dependency
    means "not measured", not "independent": mention it when the answer depends on it.
+5. A split proposal is a first draft. Read each proposed group's files (their docstrings or header
+   comments say what they are for), move a file to the group whose purpose it serves when the
+   proposal placed it by words alone, and name each group after its purpose. Say which files you
+   placed differently and why. For "where does this new file belong", use the group of the files
+   it will reference and resemble most.
 
 Report the answer first, then the evidence, in a few lines.

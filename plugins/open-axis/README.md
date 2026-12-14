@@ -7,9 +7,9 @@ This plugin connects your coding agent to [Open Axis](../../README.md), which ru
   prompt. Hooks never block a commit or push, and they fail open.
 - **MCP server.** Exposes `guardrails_quality_check`, `check_changes`, `maintainability_get_ratings`,
   `maintainability_get_findings`, `get_finding`, `update_finding`, and the architecture tools
-  `architecture_get_internal`, `architecture_get_external_deps`, `architecture_get_worst_dirs` and
-  `architecture_get_findings`, and the open-source tools `opensource_get_risks` and
-  `opensource_get_vulnerabilities`.
+  `architecture_get_internal`, `architecture_get_external_deps`, `architecture_get_worst_dirs`,
+  `architecture_get_findings` and `architecture_get_split_proposal`, and the open-source tools
+  `opensource_get_risks` and `opensource_get_vulnerabilities`.
 - **Skills.** `setup`, `change-feedback`, `diagnose`, `autofix`, `triage-findings`,
   `explore-architecture` and `architecture-drift`.
 - **Agents** (Claude Code).

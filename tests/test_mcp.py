@@ -93,6 +93,7 @@ def test_tools_are_listed_with_schemas(git_repo: GitRepo) -> None:
         "architecture_get_external_deps",
         "architecture_get_worst_dirs",
         "architecture_get_findings",
+        "architecture_get_split_proposal",
         "opensource_get_risks",
         "opensource_get_vulnerabilities",
     ]

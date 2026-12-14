@@ -8,6 +8,7 @@ from typing import Any
 
 from open_axis.architecture import ArchitectureResult, external_view, internal_view, worst_view
 from open_axis.architecture_rules import FINDINGS_LIMIT, findings_view
+from open_axis.architecture_split import Sources, split_view
 from open_axis.config import Config, load_config
 from open_axis.mcp import Tool, ToolError
 from open_axis.model import load_model
@@ -48,13 +49,14 @@ class _Analysis:
 
 
 def architecture_tools(repo: Path) -> list[Tool]:
-    """The four architecture tools bound to one repository."""
+    """The five architecture tools bound to one repository."""
     analysis = _Analysis(repo)
     return [
         _internal(analysis),
         _external(analysis),
         _worst(analysis),
         _findings(analysis),
+        _split(analysis),
     ]
 
 
@@ -167,5 +169,24 @@ def _findings(analysis: _Analysis) -> Tool:
         "Module dependencies that an architecture rule forbids or that are part of a cycle "
         "between top-level components, with the components they connect and the call-site lines.",
         _schema({"path": _STRING, "limit": {"type": "integer", "minimum": 1, "default": 25}}),
+        handler,
+    )
+
+
+def _split(analysis: _Analysis) -> Tool:
+    def handler(arguments: dict[str, Any]) -> dict[str, Any]:
+        path = _relative(analysis.repo, arguments.get("path"))
+        _, snapshot, result = analysis.run()
+        texts = {module.path: module.text for module in snapshot.source_modules()}
+        return split_view(result, Sources(snapshot.graph(), texts, snapshot.model), path)
+
+    return _tool(
+        ("architecture_get_split_proposal", "Architecture: how to split a directory"),
+        "A proposal to group a directory's loose files (the files directly in it) into new "
+        "subdirectories, by file names, references and the words the files use; by default for "
+        "the directory with the most loose files. Lists each group with its files, the files "
+        "that stay, and code breakdown before and after. Advice: review each group before moving "
+        "files, and keep import paths that are public API.",
+        _schema({"path": _STRING}),
         handler,
     )
