@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from spokeshave.findings import Finding, Location
-from spokeshave.triage import (
+from spokeshave.core.findings import Finding, Location
+from spokeshave.triage.triage import (
     Decision,
     TriageError,
     apply,

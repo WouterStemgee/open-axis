@@ -11,8 +11,8 @@ import json
 import pytest
 
 from conftest import GitRepo
-from spokeshave.cli import main
-from spokeshave.config import ConfigError
+from spokeshave.cli.cli import main
+from spokeshave.core.config import ConfigError
 from spokeshave.dependencies import DependencyGraph, SourceModule, build_graph
 
 _LANGUAGES = {

@@ -11,16 +11,16 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from spokeshave import open_source
-from spokeshave.config import ConfigError, load_config
-from spokeshave.findings import Finding, Location
-from spokeshave.findings_models import enabled
+from spokeshave.core.config import ConfigError, load_config
+from spokeshave.core.findings import Finding, Location
+from spokeshave.core.network import Client, NetworkError
 from spokeshave.inventory import Dependency
-from spokeshave.network import Client, NetworkError
-from spokeshave.open_source import Exclusion, license_risk, shown_license
-from spokeshave.open_source_data import Enrichment, enrich
-from spokeshave.osv import Advisory, affects
-from spokeshave.registries import Package, all_of
+from spokeshave.open_source import open_source
+from spokeshave.open_source.open_source import Exclusion, license_risk, shown_license
+from spokeshave.open_source.open_source_data import Enrichment, enrich
+from spokeshave.open_source.osv import Advisory, affects
+from spokeshave.open_source.registries import Package, all_of
+from spokeshave.security.findings_models import enabled
 from test_open_source_network import ADVISORY, LODASH, REFERENCE, ROUTES, Fake, _check, _lock
 
 GPL_LODASH = Dependency("npm", "lodash", "4.17.20", "src/package-lock.json", locked=True)
@@ -216,7 +216,7 @@ def test_an_unmeasured_objective_makes_the_verdict_unknown(git_repo: GitRepo) ->
 
 
 def test_a_violation_is_fixable_only_when_every_advisory_has_a_fix() -> None:
-    from spokeshave.open_source_change import _fixable  # noqa: PLC0415
+    from spokeshave.open_source.open_source_change import _fixable  # noqa: PLC0415
 
     unfixed = Advisory("GHSA-open", (), "x", "critical", 9.8, None, (), (), "semver")
     item = open_source.Assessment(LODASH, {}, advisories=(CRITICAL, unfixed))

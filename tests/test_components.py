@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from spokeshave.components import (
+from spokeshave.dependencies.graph import DependencyGraph, Reference
+from spokeshave.maintainability.components import (
     CYCLIC,
     INDIRECT_CYCLIC,
     TRANSITIVE,
     entanglement,
     independence,
 )
-from spokeshave.dependencies.graph import DependencyGraph, Reference
 
 
 def _violations(lines: dict[tuple[str, str], int]) -> set[tuple[str, str, str]]:

@@ -6,7 +6,7 @@ import os
 import time
 from pathlib import Path
 
-from spokeshave.session import MAX_AGE_SECONDS, SessionState, load, prune, save, session_key
+from spokeshave.agents.session import MAX_AGE_SECONDS, SessionState, load, prune, save, session_key
 
 
 def test_state_round_trips(tmp_path: Path) -> None:

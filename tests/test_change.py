@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from spokeshave.change import CheckResult, detect_change, run_check
-from spokeshave.config import load_config
-from spokeshave.git import BaseRefError
-from spokeshave.model import load_model
+from spokeshave.assessment.change import CheckResult, detect_change, run_check
+from spokeshave.core.config import load_config
+from spokeshave.core.git import BaseRefError
+from spokeshave.core.model import load_model
 
 SIMPLE = "def small(a):\n    return a + 1\n"
 COMPLEX_BODY = """

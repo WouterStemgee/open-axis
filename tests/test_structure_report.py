@@ -9,15 +9,15 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from spokeshave.analysis import analyse_sources
-from spokeshave.cli import EXIT_OK, main
-from spokeshave.findings import Finding, Location
-from spokeshave.model import load_model
-from spokeshave.report_figures import graph, squarify, treemap
-from spokeshave.reports import markdown, render_html, repository_report
-from spokeshave.scope import ScopeRules
-from spokeshave.snapshots import shape_problem
-from spokeshave.structure import structure
+from spokeshave.cli.cli import EXIT_OK, main
+from spokeshave.core.findings import Finding, Location
+from spokeshave.core.model import load_model
+from spokeshave.maintainability.analysis import analyse_sources
+from spokeshave.reports.report_figures import graph, squarify, treemap
+from spokeshave.reports.reports import markdown, render_html, repository_report
+from spokeshave.reports.snapshots import shape_problem
+from spokeshave.reports.structure import structure
+from spokeshave.sources.scope import ScopeRules
 
 
 def test_a_treemap_fills_its_box_with_areas_in_proportion() -> None:

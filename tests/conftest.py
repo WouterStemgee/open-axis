@@ -27,7 +27,7 @@ def isolated_environment(
     for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setattr("spokeshave.network._urllib_fetch", _no_network)
+    monkeypatch.setattr("spokeshave.core.network._urllib_fetch", _no_network)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 

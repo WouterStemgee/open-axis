@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from spokeshave.analysis import analyse_sources
-from spokeshave.calibration import calibrate, measurement, points, quantile
-from spokeshave.model import DEFAULT_MODEL, load_model
-from spokeshave.rating import Scale
-from spokeshave.scope import ScopeRules
+from spokeshave.core.model import DEFAULT_MODEL, load_model
+from spokeshave.core.rating import Scale
+from spokeshave.maintainability.analysis import analyse_sources
+from spokeshave.maintainability.calibration import calibrate, measurement, points, quantile
+from spokeshave.sources.scope import ScopeRules
 
 BENCHMARK = Path(__file__).resolve().parent.parent / "benchmark"
 
@@ -112,7 +112,7 @@ def test_an_overridden_limit_derives_its_other_points() -> None:
 
 
 def test_maxima_out_of_order_are_a_model_error() -> None:
-    from spokeshave import model as models  # noqa: PLC0415
+    from spokeshave.core import model as models  # noqa: PLC0415
 
     data = models._read(DEFAULT_MODEL)
     data["scales"]["system"]["duplication"] = [5.0, 4.0, 3.0, 2.0]

@@ -5,10 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import GitRepo, write
-from spokeshave.change import CheckResult, detect_change, run_check
-from spokeshave.cli import EXIT_FAIL_ON, EXIT_OK, main
-from spokeshave.config import load_config
-from spokeshave.model import load_model
+from spokeshave.assessment.change import CheckResult, detect_change, run_check
+from spokeshave.cli.cli import EXIT_FAIL_ON, EXIT_OK, main
+from spokeshave.core.config import load_config
+from spokeshave.core.model import load_model
 
 CONFIG = '[project]\nsource_roots = ["src"]\n'
 

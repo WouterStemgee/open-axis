@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo
-from spokeshave.analysis import size_limit
-from spokeshave.cli import EXIT_OK, main
+from spokeshave.cli.cli import EXIT_OK, main
 from spokeshave.inventory import Dependency, inventory
-from spokeshave.scope import MAX_FILE_BYTES, TOO_LARGE
-from spokeshave.versions import Version
+from spokeshave.maintainability.analysis import size_limit
+from spokeshave.open_source.versions import Version
+from spokeshave.sources.scope import MAX_FILE_BYTES, TOO_LARGE
 
 
 def _found(files: dict[str, str]) -> tuple[list[Dependency], list[str]]:

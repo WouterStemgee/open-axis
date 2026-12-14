@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, write
-from spokeshave import hooks
-from spokeshave.hooks import run_hook
+from spokeshave.agents import hooks
+from spokeshave.agents.hooks import run_hook
 
 COMPLEX = (
     "def complicated(a, b, c, d, e):\n"

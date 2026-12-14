@@ -18,7 +18,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from spokeshave.calibration import FIVE, THREE, TWO, calibrate
+from spokeshave.maintainability.calibration import FIVE, THREE, TWO, calibrate
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "benchmark" / "results"

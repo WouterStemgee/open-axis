@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo
-from spokeshave import sbom
-from spokeshave.cli import EXIT_OK, main
-from spokeshave.config import load_config
-from spokeshave.model import load_model
-from spokeshave.open_source import analyse, settings_of
-from spokeshave.system import working_snapshot
+from spokeshave.assessment.system import working_snapshot
+from spokeshave.cli.cli import EXIT_OK, main
+from spokeshave.core.config import load_config
+from spokeshave.core.model import load_model
+from spokeshave.open_source import sbom
+from spokeshave.open_source.open_source import analyse, settings_of
 
 
 @pytest.mark.parametrize(

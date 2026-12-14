@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from spokeshave.rating import (
+from spokeshave.core.rating import (
     Risk,
     Scale,
     derived_scale,

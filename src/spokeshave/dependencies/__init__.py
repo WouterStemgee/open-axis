@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from spokeshave.config import ConfigError
+from spokeshave.core.config import ConfigError
 from spokeshave.dependencies import (
     csharp,
     golang,

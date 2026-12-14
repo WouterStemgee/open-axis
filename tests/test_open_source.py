@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo
-from spokeshave.cli import EXIT_OK, main
+from spokeshave.cli.cli import EXIT_OK, main
 from spokeshave.inventory import Dependency, inventory
-from spokeshave.open_source import (
+from spokeshave.open_source.open_source import (
     assess,
     license_rating,
     license_risk,
@@ -191,7 +191,7 @@ def test_open_source_command(git_repo: GitRepo, capsys: pytest.CaptureFixture[st
 
 
 def test_mcp_lists_open_source_risks(git_repo: GitRepo) -> None:
-    from spokeshave.mcp import repository_server  # noqa: PLC0415
+    from spokeshave.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = git_repo(
         {

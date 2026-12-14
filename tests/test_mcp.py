@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from conftest import GitRepo, write
-from spokeshave.mcp import (
+from spokeshave.agents.mcp import (
     INVALID_PARAMS,
     METHOD_NOT_FOUND,
     PARSE_ERROR,

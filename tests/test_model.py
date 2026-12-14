@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
-from spokeshave.model import ModelError, load_model
+from spokeshave.core.model import ModelError, load_model
 
 # Columns for 5 / 4 / 3 / 2 stars, per cumulative category, of the uncalibrated spokeshave-2026:
 # the derivation rule of SPEC §9.1.8 applied to the published 4-star limits.

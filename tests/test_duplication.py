@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from spokeshave.duplication import CodeLines, comparable_lines, detect
+from spokeshave.maintainability.duplication import CodeLines, comparable_lines, detect
 
 BLOCK = [f"value_{index} = compute({index})" for index in range(8)]
 

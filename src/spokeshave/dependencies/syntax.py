@@ -22,7 +22,7 @@ from typing import Any
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
 from spokeshave import __version__
-from spokeshave.cache import cache_dir
+from spokeshave.core.cache import cache_dir
 
 
 @dataclass(frozen=True)

@@ -101,9 +101,9 @@ def _read(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
 def _proposal(repo: Path, case: dict[str, Any]) -> tuple[list[str], Grouping]:  # Any: TOML
     """The proposal for the case. With hand groupings, for the directory as it is: its loose
     files next to its subdirectories. Otherwise every module below the path counts as loose."""
-    from spokeshave.architecture import Component  # noqa: PLC0415 - from this checkout
-    from spokeshave.architecture_split import Inputs, propose  # noqa: PLC0415
-    from spokeshave.system import analyse_architecture  # noqa: PLC0415
+    from spokeshave.architecture.architecture import Component  # noqa: PLC0415 - from this checkout
+    from spokeshave.architecture.architecture_split import Inputs, propose  # noqa: PLC0415
+    from spokeshave.assessment.system import analyse_architecture  # noqa: PLC0415
 
     config, snapshot = _snapshot(repo, case)
     graph = snapshot.graph()
@@ -124,11 +124,11 @@ def _proposal(repo: Path, case: dict[str, Any]) -> tuple[list[str], Grouping]:  
 def _snapshot(repo: Path, case: dict[str, Any]) -> tuple[Any, Any]:  # Any: imported late
     """The snapshot with Spokeshave's defaults and the repository's non-production folders
     excluded, as the open benchmark measures it."""
-    from spokeshave.analysis import analyse_sources, scope_rules  # noqa: PLC0415 - this checkout
-    from spokeshave.config import load_config  # noqa: PLC0415
-    from spokeshave.layout import layout_of  # noqa: PLC0415
-    from spokeshave.model import load_model  # noqa: PLC0415
-    from spokeshave.system import working_snapshot  # noqa: PLC0415
+    from spokeshave.assessment.system import working_snapshot  # noqa: PLC0415
+    from spokeshave.core.config import load_config  # noqa: PLC0415
+    from spokeshave.core.model import load_model  # noqa: PLC0415
+    from spokeshave.maintainability.analysis import analyse_sources, scope_rules  # noqa: PLC0415 - this checkout
+    from spokeshave.sources.layout import layout_of  # noqa: PLC0415
 
     name = case["repository"]
     repository = next((item for item in benchmark.repositories() if item["name"] == name), {})
