@@ -24,6 +24,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Changed
 
+- Spokeshave's own modules are grouped into subpackages (`cli`, `agents`, `reports`,
+  `assessment`, `security`, `triage`, `architecture`, `open_source`, `maintainability`, `core`,
+  `sources`) that never import each other in a cycle; a test keeps it that way. Internal import
+  paths changed; the command line is the only public entry point (SPEC §5, ADR 0016).
 - Code breakdown counts a component's loose files (the files directly in it) whether or not it has
   subcomponents, as the published architecture guidance defines it. A flat directory of 50 files
   rated 5.5 because it had no subdirectory; now it rates 0.5. Defined components are not measured.

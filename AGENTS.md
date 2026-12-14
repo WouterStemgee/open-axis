@@ -47,9 +47,13 @@ Run lint, format, type check and tests before you say a change is done.
 ## Layout
 
 ```
-src/spokeshave/      the package
+src/spokeshave/      the package, in subpackages (SPEC §5)
 tests/               pytest suite; fixtures under tests/fixtures/
 docs/SPEC.md         the specification
 docs/adr/            architecture decision records
 plugins/             agent integrations (Claude Code / Codex plugin, skills, agents)
 ```
+
+Put a new module in the subpackage it belongs to, not loose in `src/spokeshave/`. Subpackages must
+never import each other in a cycle; `tests/test_package_layout.py` fails when they do, and
+`spokeshave architecture internal src/spokeshave` shows the dependencies between them.
