@@ -34,6 +34,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- Moved files keep their history. Bounded evolution, knowledge distribution and component
+  freshness counted the commits before a move for the old path, which no longer exists, so moving
+  files into a new directory left it looking unchanged and unowned for the whole history period.
+  A commit now counts only the lines it changed: a pure move touches no component (SPEC §9.2.5).
 - The GitHub Action no longer fetches the base branch again when a full clone (`fetch-depth: 0`)
   already has it. In private repositories checked out with `persist-credentials: false`, as
   `docs/ci.md` recommends, that fetch failed for lack of credentials.
