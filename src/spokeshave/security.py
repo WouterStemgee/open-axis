@@ -13,10 +13,9 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from spokeshave.findings import SEVERITIES, Finding, fingerprint, severity_rank
+from spokeshave.findings import SECRET_RULE, SEVERITIES, Finding, fingerprint, severity_rank
 
 FINDINGS_MODELS = ("security", "reliability")
-SECRET_RULE = "security/secret"
 # Rules whose flagged line holds a credential: their fingerprints never hash its value.
 SECRET_RULES = frozenset({SECRET_RULE, "security/spokeshave/hardcoded-credential"})
 OPEN_STATUSES = ("RAW", "REFINED", "WILL_FIX")

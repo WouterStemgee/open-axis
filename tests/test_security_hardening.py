@@ -18,11 +18,11 @@ from spokeshave import scanners
 from spokeshave.change import detect_change, run_check
 from spokeshave.cli import EXIT_OK, main
 from spokeshave.config import ConfigError, load_config
-from spokeshave.findings import Finding, Location
+from spokeshave.findings import SECRET_RULE, Finding, Location
 from spokeshave.findings_models import analyse, imported_findings, store_sarif
 from spokeshave.model import load_model
 from spokeshave.sarif import SarifError, import_findings, load
-from spokeshave.security import SECRET_RULE, Located, above, deduplicated, fingerprints
+from spokeshave.security import Located, above, deduplicated, fingerprints
 from spokeshave.system import working_snapshot
 
 _FAKE = "ak_" + "9f8e7d6c" + "5b4a"

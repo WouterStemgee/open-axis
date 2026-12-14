@@ -17,29 +17,25 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from spokeshave import builtin_rules, manual, scanners, triage
 from spokeshave.analysis import Snapshot
 from spokeshave.builtin_rules import SourceFile
 from spokeshave.config import Config
 from spokeshave.deadlines import Deadline, deadlines
-from spokeshave.findings import Finding
+from spokeshave.findings import SECRET_RULE, Finding
+from spokeshave.git import Change
 from spokeshave.globs import matches_any
 from spokeshave.sarif import SarifError, import_findings, read, sanitized
 from spokeshave.scope import Category
 from spokeshave.security import (
     FINDINGS_MODELS,
-    SECRET_RULE,
     SECRET_RULES,
     deduplicated,
     masked,
     rating,
 )
 from spokeshave.security_models import categories_of, categorize, scored, source_of
-
-if TYPE_CHECKING:
-    from spokeshave.change import Change
 
 SARIF_DIRECTORY = Path(".spokeshave") / "sarif"
 CODE = (Category.PRODUCTION, Category.TEST)

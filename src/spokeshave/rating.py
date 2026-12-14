@@ -102,6 +102,11 @@ def display(rating: float) -> str:
     return f"{math.floor(rating * 10 + 1e-9) / 10:.1f}"
 
 
+def star_text(value: float | None) -> str:
+    """A rating with its star level, for humans."""
+    return "n/a" if value is None else f"{display(value)} ({stars(value)}★)"
+
+
 def geometric_mean(values: list[float]) -> float | None:
     """Return the geometric mean of positive values, or ``None`` when there are none."""
     if not values:

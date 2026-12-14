@@ -13,6 +13,7 @@ SCHEMA_VERSION = 1
 SEVERITIES = ("information", "low", "medium", "high", "critical")
 # Open-source health findings have no triage status: decisions live in exclusions (SPEC §10.4).
 UNTRIAGED_MODEL = "open-source"
+SECRET_RULE = "security/secret"
 _SEVERITY_OF_RISK = {Risk.MODERATE: "low", Risk.HIGH: "medium", Risk.VERY_HIGH: "high"}
 
 

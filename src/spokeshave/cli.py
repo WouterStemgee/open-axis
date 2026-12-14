@@ -18,6 +18,7 @@ from spokeshave import (
     cli_reports,
     git,
     open_source,
+    rating,
     report,
     sbom,
 )
@@ -425,7 +426,7 @@ def _cmd_open_source(args: argparse.Namespace) -> int:
             f"{item.dependency.purl}  ({item.dependency.manifest})"
             + (f"  {risks}" if risks else "")
         )
-    print(f"\nOpen-source health: {report.star_text(result.ratings.overall)}")
+    print(f"\nOpen-source health: {rating.star_text(result.ratings.overall)}")
     for note in result.notes:
         print(f"  {note}")
     _print_ai(result.ai)

@@ -30,7 +30,7 @@ from spokeshave.components import communication_lines
 from spokeshave.config import Config, load_config
 from spokeshave.dependencies import DependencyGraph
 from spokeshave.model import load_model
-from spokeshave.report import star_text
+from spokeshave.rating import star_text
 from spokeshave.system import analyse_architecture, architecture_rules_of, working_snapshot
 
 EXIT_OK = 0

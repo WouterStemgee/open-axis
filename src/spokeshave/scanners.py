@@ -25,9 +25,9 @@ from typing import Any
 from spokeshave import git
 from spokeshave.builtin_rules import RULES_BY_ID
 from spokeshave.config import Config
-from spokeshave.findings import Finding, Location
+from spokeshave.findings import SECRET_RULE, Finding, Location
 from spokeshave.sarif import SarifError, import_findings, load
-from spokeshave.security import SECRET_RULE, Located, fingerprints
+from spokeshave.security import Located, fingerprints
 
 TIMEOUT_SECONDS = 300
 LinesOf = Callable[[str], Sequence[str] | None]

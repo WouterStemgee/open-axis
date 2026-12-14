@@ -13,7 +13,7 @@ from spokeshave.config import load_config
 from spokeshave.delta import VIEWS, DeltaResult, View, delta
 from spokeshave.maintainability import MaintainabilityRatings
 from spokeshave.model import load_model
-from spokeshave.report import star_text
+from spokeshave.rating import star_text
 from spokeshave.system import analyse_repository
 
 EXIT_OK = 0

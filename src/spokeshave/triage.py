@@ -9,8 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from spokeshave.findings import SEVERITIES, Finding, quoted
-from spokeshave.security import SECRET_RULE
+from spokeshave.findings import SECRET_RULE, SEVERITIES, Finding, quoted
 
 LEDGER = Path(".spokeshave") / "triage.jsonl"
 LABELS = ("INFORMATION", "LOW", "MEDIUM", "HIGH", "CRITICAL")

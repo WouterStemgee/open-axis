@@ -45,6 +45,24 @@ class FileChange:
 
 
 @dataclass(frozen=True)
+class Change:
+    """The files of a change and their changed line ranges (SPEC §7)."""
+
+    base_ref: str | None
+    base: str | None
+    files: tuple[FileChange, ...]
+    lines: dict[str, set[int] | None]  # ``None`` means every line is changed
+    staged: bool = False
+    head: str | None = None  # a commit as the working side (pre-push), instead of the tree
+
+    def touches(self, path: str, start: int, end: int) -> bool:
+        if path not in self.lines:
+            return False
+        changed = self.lines[path]
+        return changed is None or any(start <= line <= end for line in changed)
+
+
+@dataclass(frozen=True)
 class Diff:
     """How to diff the working side against the base: the index, a commit (`head`) or the
     working tree, and the environment for git."""

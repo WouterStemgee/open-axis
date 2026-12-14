@@ -23,13 +23,14 @@ from spokeshave.analysis import (
 )
 from spokeshave.config import Config
 from spokeshave.duplication import CloneClass
-from spokeshave.findings import Finding
+from spokeshave.findings import SECRET_RULE, Finding
+from spokeshave.git import Change
 from spokeshave.layout import layout_of
 from spokeshave.maintainability import MaintainabilityRatings, metric_value
 from spokeshave.model import UNIT_PROPERTIES, Model
 from spokeshave.rating import Risk, risk_category
 from spokeshave.scope import Category
-from spokeshave.security import FINDINGS_MODELS, SECRET_RULE, above
+from spokeshave.security import FINDINGS_MODELS, above
 from spokeshave.units import Unit
 
 MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
@@ -37,24 +38,6 @@ AVAILABLE_MODELS = ("maintainability", "architecture", "security", "reliability"
 GROWTH = 1.25
 SIMILARITY = 0.7
 MAINTAINABILITY_PROPERTIES = (*UNIT_PROPERTIES, "duplication", "module_coupling")
-
-
-@dataclass(frozen=True)
-class Change:
-    """The files of a change and their changed line ranges (SPEC §7)."""
-
-    base_ref: str | None
-    base: str | None
-    files: tuple[git.FileChange, ...]
-    lines: dict[str, set[int] | None]  # ``None`` means every line is changed
-    staged: bool = False
-    head: str | None = None  # a commit as the working side (pre-push), instead of the tree
-
-    def touches(self, path: str, start: int, end: int) -> bool:
-        if path not in self.lines:
-            return False
-        changed = self.lines[path]
-        return changed is None or any(start <= line <= end for line in changed)
 
 
 @dataclass(frozen=True)

@@ -17,10 +17,11 @@ from spokeshave.analysis import (
     scope_rules,
     source_lines,
 )
-from spokeshave.change import Change, compare
+from spokeshave.change import compare
 from spokeshave.config import Config
 from spokeshave.findings import Finding
 from spokeshave.findings_models import change_findings
+from spokeshave.git import Change
 from spokeshave.layout import layout_of
 from spokeshave.maintainability import MaintainabilityRatings
 from spokeshave.model import Model

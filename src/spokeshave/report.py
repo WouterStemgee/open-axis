@@ -11,7 +11,7 @@ from xml.sax.saxutils import quoteattr
 from spokeshave import __version__
 from spokeshave.change import CheckResult
 from spokeshave.findings import RULES, SCHEMA_VERSION, Finding, severity_rank
-from spokeshave.rating import display, stars
+from spokeshave.rating import display
 
 FORMATS = ("text", "json", "markdown", "sarif", "junit", "github")
 GAMING_NOTE = (
@@ -351,8 +351,3 @@ def _escape_data(text: str) -> str:
 
 def _escape_property(text: str) -> str:
     return _escape_data(text).replace(":", "%3A").replace(",", "%2C")
-
-
-def star_text(value: float | None) -> str:
-    """A rating with its star level, for humans."""
-    return "n/a" if value is None else f"{display(value)} ({stars(value)}★)"

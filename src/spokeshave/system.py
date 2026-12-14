@@ -39,8 +39,7 @@ from spokeshave.layout import layout_of
 from spokeshave.maintainability import MaintainabilityRatings
 from spokeshave.model import Model
 from spokeshave.open_source import OpenSourceResult
-from spokeshave.rating import PERCENT
-from spokeshave.report import star_text
+from spokeshave.rating import PERCENT, star_text
 from spokeshave.scope import Category
 from spokeshave.security import FINDINGS_MODELS, OPEN_STATUSES
 from spokeshave.security_models import categorize
