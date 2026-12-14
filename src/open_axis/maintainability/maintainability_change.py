@@ -4,13 +4,14 @@ and the verdict on its changed code (SPEC §11.3, §11.4)."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
+from typing import TypeVar
 
 from open_axis.core.config import Config
 from open_axis.core.findings import Finding
-from open_axis.core.git import Change
+from open_axis.core.git import Change, FileChange
 from open_axis.core.model import UNIT_PROPERTIES
 from open_axis.core.rating import Risk, risk_category
 from open_axis.maintainability.analysis import (
@@ -27,6 +28,8 @@ from open_axis.sources.scope import Category
 
 GROWTH = 1.25
 SIMILARITY = 0.7
+_T = TypeVar("_T")
+MOVE_PAIRS = 10_000  # above this, units are paired across files only by name
 MAINTAINABILITY_PROPERTIES = (*UNIT_PROPERTIES, "duplication", "module_coupling")
 
 
@@ -88,15 +91,31 @@ def compare(
 ) -> _Comparison:
     """Classify every unit and clone the change touched (SPEC §11.3)."""
     result = _Comparison()
+    leftovers = _Leftovers()
+    versions = _Versions(base, work, include_tests)
     for item in change.files:
-        before = _side(base, item.base_path or item.path, include_tests=include_tests)
-        after = _side(work, item.path, include_tests=include_tests)
-        if item.status == "deleted":
-            after = _Side(work, item.path, [], ())
-        _compare_file(change, before, after, result)
+        before, after = versions.of(item)
+        leftovers.add(*_compare_file(change, before, after, result))
+    leftovers.classify(change, result)
     _compare_duplication(change, base, work, result)
     _compare_coupling(change, base, work, result)
     return result
+
+
+@dataclass(frozen=True)
+class _Versions:
+    """Both snapshots of a change, and whether test code is compared."""
+
+    base: Snapshot
+    work: Snapshot
+    include_tests: bool
+
+    def of(self, item: FileChange) -> tuple[_Side, _Side]:
+        """The base and working versions of a changed file."""
+        before = _side(self.base, item.base_path or item.path, include_tests=self.include_tests)
+        if item.status == "deleted":
+            return before, _Side(self.work, item.path, [], ())
+        return before, _side(self.work, item.path, include_tests=self.include_tests)
 
 
 def _deleted_modules(
@@ -160,18 +179,149 @@ def _changed(finding: Finding | None, change: str, base_value: float | None) -> 
     return [] if finding is None else [_with_change(finding, change, base_value)]
 
 
-def _compare_file(change: Change, before: _Side, after: _Side, result: _Comparison) -> None:
+@dataclass(frozen=True)
+class _Placed:
+    """A unit in one version of a file."""
+
+    side: _Side
+    unit: Unit
+
+    def tokens(self) -> list[str]:
+        return _body(self.side.lines, self.unit)
+
+    def pair_with(self, origin: _Placed | None, change: Change) -> _UnitPair:
+        """This working-tree unit with the base unit it came from, if any."""
+        before = origin.side if origin else self.side
+        partner = origin.unit if origin else None
+        changed = change.touches(self.side.path, self.unit.start_line, self.unit.end_line)
+        return _UnitPair(before, self.side, self.unit, partner, changed)
+
+
+def _compare_file(
+    change: Change, before: _Side, after: _Side, result: _Comparison
+) -> tuple[list[_Placed], list[_Placed]]:
+    """Classify the units matched within one file; return the working-tree units left without a
+    partner and the base units no working-tree unit matched."""
     matches = match_units(before.units, before.lines, after.units, after.lines)
     for index, unit in enumerate(after.units):
-        partner = before.units[matches[index]] if index in matches else None
-        changed = change.touches(after.path, unit.start_line, unit.end_line)
-        pair = _UnitPair(before, after, unit, partner, changed)
-        for prop in UNIT_PROPERTIES:
-            _classify(pair, prop, result)
-    matched = set(matches.values())
-    for index, unit in enumerate(before.units):
-        if index not in matched:
-            _record_removed(before, unit, result)
+        if index in matches:
+            origin = _Placed(before, before.units[matches[index]])
+            _classify_all(_Placed(after, unit).pair_with(origin, change), result)
+    new = [_Placed(after, unit) for unit in _except(after.units, matches)]
+    gone = [_Placed(before, unit) for unit in _except(before.units, set(matches.values()))]
+    return new, gone
+
+
+def _except(items: list[_T], taken: Collection[int]) -> list[_T]:
+    """The items whose index is not taken."""
+    return [item for index, item in enumerate(items) if index not in taken]
+
+
+@dataclass
+class _Leftovers:
+    """Units no unit matched within their own file: moved from another file, new, or removed."""
+
+    added: list[_Placed] = field(default_factory=list)
+    removed: list[_Placed] = field(default_factory=list)
+
+    def add(self, new: list[_Placed], gone: list[_Placed]) -> None:
+        self.added += new
+        self.removed += gone
+
+    def classify(self, change: Change, result: _Comparison) -> None:
+        """Compare moved units with their old copies (SPEC §11.2); the rest are new or removed."""
+        partners = _moved_partners(self.added, self.removed)
+        for index, item in enumerate(self.added):
+            origin = self.removed[partners[index]] if index in partners else None
+            _classify_all(item.pair_with(origin, change), result)
+        for item in _except(self.removed, set(partners.values())):
+            _record_removed(item.side, item.unit, result)
+
+
+@dataclass(frozen=True)
+class _MoveRule:
+    """A rule for pairing units across files; `named` rules only look at units of the same name."""
+
+    match: Callable[[Unit, Unit], bool]
+    named: bool = True
+
+
+def _any_name(_unit: Unit, _other: Unit) -> bool:
+    return True
+
+
+def _moved_partners(added: list[_Placed], removed: list[_Placed]) -> dict[int, int]:
+    """Pair new units with removed units of other files whose bodies are similar: the same
+    signature first, then the same name, then (when at most `MOVE_PAIRS` pairs are possible) any
+    name. Returns added index -> removed index."""
+    search = _MoveSearch(added, removed)
+    rules = _MOVE_RULES if len(added) * len(removed) <= MOVE_PAIRS else _NAMED_MOVE_RULES
+    for rule in rules:
+        for index in range(len(added)):
+            search.pair(index, rule)
+    return search.partners
+
+
+class _MoveSearch:
+    """Partners found so far; tokens and body similarities computed once, when needed."""
+
+    def __init__(self, added: list[_Placed], removed: list[_Placed]) -> None:
+        self.partners: dict[int, int] = {}
+        self._added, self._removed = added, removed
+        self._available = set(range(len(removed)))
+        self._named: dict[str, list[int]] = {}
+        for index, item in enumerate(removed):
+            self._named.setdefault(item.unit.name, []).append(index)
+        self._tokens: dict[tuple[bool, int], list[str]] = {}
+        self._known: dict[tuple[int, int], float] = {}
+
+    def pair(self, index: int, rule: _MoveRule) -> None:
+        """Give a new unit its partner under `rule`: the most similar body at or above the
+        threshold, then the first removed unit by path and line."""
+        if index in self.partners:
+            return
+        kept = [(-ratio, self._at(other), other) for ratio, other in self._scored(index, rule)]
+        if kept:
+            chosen = min(kept)[2]
+            self.partners[index] = chosen
+            self._available.discard(chosen)
+
+    def _scored(self, index: int, rule: _MoveRule) -> list[tuple[float, int]]:
+        scored = [(self._ratio(index, other), other) for other in self._candidates(index, rule)]
+        return [(ratio, other) for ratio, other in scored if ratio >= SIMILARITY]
+
+    def _candidates(self, index: int, rule: _MoveRule) -> list[int]:
+        unit = self._added[index].unit
+        pool = self._named.get(unit.name, []) if rule.named else sorted(self._available)
+        return [o for o in pool if o in self._available and rule.match(unit, self._removed[o].unit)]
+
+    def _at(self, other: int) -> tuple[str, int]:
+        item = self._removed[other]
+        return item.side.path, item.unit.start_line
+
+    def _ratio(self, index: int, other: int) -> float:
+        if (index, other) not in self._known:
+            ours, theirs = self._body(True, index), self._body(False, other)
+            self._known[index, other] = _similarity(ours, theirs)
+        return self._known[index, other]
+
+    def _body(self, new: bool, index: int) -> list[str]:
+        if (new, index) not in self._tokens:
+            self._tokens[new, index] = (self._added if new else self._removed)[index].tokens()
+        return self._tokens[new, index]
+
+
+def _similarity(ours: list[str], theirs: list[str]) -> float:
+    """The `SequenceMatcher` ratio of two token lists, or 0 when a cheap bound rules it out."""
+    matcher = SequenceMatcher(None, ours, theirs, autojunk=False)
+    if matcher.real_quick_ratio() < SIMILARITY or matcher.quick_ratio() < SIMILARITY:
+        return 0.0
+    return matcher.ratio()
+
+
+def _classify_all(pair: _UnitPair, result: _Comparison) -> None:
+    for prop in UNIT_PROPERTIES:
+        _classify(pair, prop, result)
 
 
 @dataclass(frozen=True)
@@ -237,6 +387,10 @@ def _same_signature(unit: Unit, other: Unit) -> bool:
 
 def _same_name(unit: Unit, other: Unit) -> bool:
     return unit.name == other.name
+
+
+_NAMED_MOVE_RULES = (_MoveRule(_same_signature), _MoveRule(_same_name))
+_MOVE_RULES = (*_NAMED_MOVE_RULES, _MoveRule(_any_name, named=False))
 
 
 def _similar_body(

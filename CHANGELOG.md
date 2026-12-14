@@ -38,6 +38,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- The change check recognises units moved to another file. A function moved to a new module was
+  reported as introduced, and its old copy as fixed; now it is compared with its old copy, so only
+  what the move changed counts. Units are paired across files by similar bodies, the same name
+  first; a unit renamed as it moved is paired when the change is small enough (SPEC §11.2).
 - Moved files keep their history. Bounded evolution, knowledge distribution and component
   freshness counted the commits before a move for the old path, which no longer exists, so moving
   files into a new directory left it looking unchanged and unowned for the whole history period.
