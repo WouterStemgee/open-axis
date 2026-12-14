@@ -662,8 +662,10 @@ distort authorship.
 
 Bounded evolution, knowledge distribution and component freshness read the git history of the
 period: merge commits are skipped, squashed commits count as one, and only production files count.
-Moved files count only their changed lines, authors are identified after `.mailmap`, and a
-component without commits in the period has freshness and knowledge distribution 0. A shallow
+A moved file keeps its history: changes from before the move count for the path it has now. A
+commit counts only the lines it changed, so a pure move touches no component. Authors are
+identified after `.mailmap`, and a component without commits in the period has freshness and
+knowledge distribution 0. A shallow
 clone has no reliable history, so its process properties are `not measured`.
 Author identities are reduced to opaque counts in memory and never written to any output unless
 `--show-authors` is passed, and then only in that run's output. Co-evolution between components (pairs changing together in at least
