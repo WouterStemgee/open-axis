@@ -25,6 +25,7 @@ Use the MCP tools when they are available (`architecture_get_internal`,
 | Which dependencies break a rule or form a cycle? | `spokeshave architecture findings [--path <path>]` |
 | A picture of the components | `spokeshave architecture graph --level component --format dot` |
 | How should a directory with too many loose files be split? | `spokeshave architecture split [directory]` |
+| Does my grouping of those files create cycles? | `spokeshave architecture split <directory> --check grouping.toml` |
 
 ## Steps
 
@@ -33,10 +34,13 @@ Use the MCP tools when they are available (`architecture_get_internal`,
 3. Read the files the graph points at before you explain how they work; cite paths and lines.
 4. The graph leaves out references it cannot resolve to exactly one module. A missing dependency
    means "not measured", not "independent": mention it when the answer depends on it.
-5. A split proposal is a first draft. Read each proposed group's files (their docstrings or header
-   comments say what they are for), move a file to the group whose purpose it serves when the
-   proposal placed it by words alone, and name each group after its purpose. Say which files you
-   placed differently and why. For "where does this new file belong", use the group of the files
-   it will reference and resemble most.
+5. A split proposal is a first draft: it agrees with groupings made by hand about two-thirds as
+   well as people agree with each other. Read each proposed group's files (their docstrings or
+   header comments say what they are for), move a file to the group whose purpose it serves, and
+   name each group after its purpose. Then check your grouping with `spokeshave architecture split
+   <directory> --check grouping.toml` (MCP: `grouping`) and fix the cycles it reports between
+   groups before anyone moves files. Say which files you placed differently from the proposal and
+   why. For "where does this new file belong", use the group of the files it will reference and
+   resemble most.
 
 Report the answer first, then the evidence, in a few lines.

@@ -21,8 +21,9 @@ You explore the structure of the repository and report what you find. You never 
    - For "where is the structure weakest", call `architecture_get_worst_dirs`.
    - For rule violations and cycles, call `architecture_get_findings`.
    - For "how should this directory be split" or "where does this new file go", call
-     `architecture_get_split_proposal`. Treat it as a first draft: read each group's files and
-     say which you would place elsewhere, and why.
+     `architecture_get_split_proposal`. Treat it as a first draft: read each group's files, say
+     which you would place elsewhere and why, and check your grouping by calling the tool again
+     with `grouping`; report the cycles it finds between groups.
 3. **Check in the code.** The graph tells you where to look; confirm with Read or Grep before you
    state how something works. Quote paths and line numbers.
 4. **Know the limits.** The graph leaves out references it cannot resolve to exactly one module

@@ -176,17 +176,43 @@ def _findings(analysis: _Analysis) -> Tool:
 def _split(analysis: _Analysis) -> Tool:
     def handler(arguments: dict[str, Any]) -> dict[str, Any]:
         path = _relative(analysis.repo, arguments.get("path"))
+        grouping = _grouping_argument(arguments.get("grouping"))
         _, snapshot, result = analysis.run()
         texts = {module.path: module.text for module in snapshot.source_modules()}
-        return split_view(result, Sources(snapshot.graph(), texts, snapshot.model), path)
+        sources = Sources(snapshot.graph(), texts, snapshot.model)
+        try:
+            return split_view(result, sources, path, grouping)
+        except ValueError as error:
+            raise ToolError(str(error)) from error
 
     return _tool(
         ("architecture_get_split_proposal", "Architecture: how to split a directory"),
         "A proposal to group a directory's loose files (the files directly in it) into new "
         "subdirectories, by file names, references and the words the files use; by default for "
         "the directory with the most loose files. Lists each group with its files, the files "
-        "that stay, and code breakdown before and after. Advice: review each group before moving "
+        "that stay, code breakdown before and after, and the dependencies between the groups "
+        "with the cycles component entanglement would mark. Pass grouping (group name to file "
+        "names) to check your own grouping instead. Advice: review each group before moving "
         "files, and keep import paths that are public API.",
-        _schema({"path": _STRING}),
+        _schema(
+            {
+                "path": _STRING,
+                "grouping": {
+                    "type": "object",
+                    "additionalProperties": {"type": "array", "items": _STRING},
+                },
+            }
+        ),
         handler,
     )
+
+
+def _grouping_argument(value: Any) -> dict[str, list[str]] | None:  # Any: a JSON argument
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not all(
+        isinstance(files, list) and all(isinstance(name, str) for name in files)
+        for files in value.values()
+    ):
+        raise ToolError("grouping must map each group name to a list of file names")
+    return {str(name): list(files) for name, files in value.items()}

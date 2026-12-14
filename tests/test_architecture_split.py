@@ -35,7 +35,7 @@ FILES = {
     "src/app/__init__.py": "",
     "src/app/config.py": _module("config", topic="settings settings"),
     "src/app/cli.py": _module("cli", "cli_orders", "cli_users", "config"),
-    "src/app/cli_orders.py": _module("cli_orders", "orders", "invoice", "config"),
+    "src/app/cli_orders.py": _module("cli_orders", "orders", "config"),
     "src/app/cli_users.py": _module("cli_users", "users", "config"),
     "src/app/orders.py": _module("orders", "order_store", "invoice", "config", topic="order cart"),
     "src/app/order_store.py": _module("order_store", "config", topic="order table cart"),
@@ -179,3 +179,70 @@ def test_cli_and_mcp(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> N
     )
     assert response is not None
     assert response["result"]["structuredContent"]["component"] == "src/app"
+
+
+def test_a_shared_role_suffix_outweighs_a_smaller_first_word_family() -> None:
+    # ResponseError shares its first word with one file and its last word with three: it joins
+    # the larger family, like the other errors.
+    files = {
+        f"src/app/{name}.py": _module(name.lower(), topic="failure")
+        for name in ("ResponseError", "ResponseCache", "TimeoutError", "ParseError", "Cli")
+    }
+    files |= {f"src/app/x{index}.py": _module(f"x{index}") for index in range(8)}
+    groups = _groups(_view(files))
+    assert groups["error"] == ["ParseError", "ResponseError", "TimeoutError"]
+
+
+def test_numbers_are_no_family_names() -> None:
+    files = {f"src/app/{name}_1.py": _module(f"{name}1") for name in ("alpha", "beta", "gamma")}
+    files |= {f"src/app/x{index}.py": _module(f"x{index}") for index in range(8)}
+    assert "1" not in _groups(_view(files))
+
+
+def test_a_grouping_is_checked_for_cycles_between_groups(tmp_path: Path) -> None:
+    graph, result = _result()
+    sources = Sources(graph, FILES, load_model())
+    # orders and users reference each other's files here: a cycle between the two groups.
+    grouping = {
+        "sales": ["orders", "invoice.py", "src/app/shipping.py", "users"],
+        "store": ["order_store", "user_store"],
+        "nowhere": ["missing"],
+    }
+    view = split_view(result, sources, "src/app", grouping)
+    assert _groups(view) == {
+        "sales": ["invoice", "orders", "shipping", "users"],
+        "store": ["order_store", "user_store"],
+    }
+    assert view["unknown"] == ["missing"]
+    assert view["loose_files_after"] == 13 - 6
+    lines = {(line["source"], line["target"]) for line in view["dependencies"]["lines"]}
+    assert lines == {("sales", "store")}
+    assert view["dependencies"]["violations"] == []
+    with pytest.raises(ValueError, match="in two groups"):
+        split_view(result, sources, "src/app", {"a": ["orders"], "b": ["orders.py"]})
+
+
+def test_the_proposal_reports_cycles_between_its_groups() -> None:
+    files = dict(FILES)
+    # users now calls into the order files and the order files into users: a cycle.
+    files["src/app/users.py"] = _module("users", "user_store", "orders", topic="user account")
+    files["src/app/orders.py"] = _module("orders", "order_store", "invoice", "users", topic="order")
+    view = _view(files)
+    kinds = {item["kind"] for item in view["dependencies"]["violations"]}
+    assert "cyclic" in kinds
+    assert view["dependencies"]["entanglement"] > 0
+
+
+def test_cli_checks_a_grouping(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo = git_repo(FILES)
+    (repo / "spokeshave.toml").write_text('[project]\nsource_roots = ["src"]\n')
+    grouping = repo / "grouping.toml"
+    grouping.write_text('top = ["config"]\nsales = ["orders", "invoice"]\nnope = ["ghost"]\n')
+    assert (
+        main(["-C", str(repo), "architecture", "split", "src/app", "--check", str(grouping)]) == 0
+    )
+    text = capsys.readouterr().out
+    assert "sales/  2 files" in text
+    assert "not loose files here: ghost" in text
+    grouping.write_text('sales = "orders"\n')
+    assert main(["-C", str(repo), "architecture", "split", "--check", str(grouping)]) == 2

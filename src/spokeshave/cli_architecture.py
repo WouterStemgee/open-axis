@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,12 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "path", nargs="?", help="directory (default: the one with the most loose files)"
     )
     split.add_argument("--format", choices=("text", "json"), default="text")
+    split.add_argument(
+        "--check",
+        type=Path,
+        metavar="GROUPING",
+        help="check this grouping instead of proposing one: a TOML file of group = [files]",
+    )
     findings = views.add_parser("findings", help="undesirable and cyclic dependencies")
     findings.add_argument("--path", help="only dependencies with an end in this path")
     findings.add_argument("--limit", type=int, default=25)
@@ -129,11 +136,31 @@ def _deps(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespa
 
 def _split(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
     texts = {module.path: module.text for module in snapshot.source_modules()}
-    view = split_view(result, Sources(snapshot.graph(), texts, snapshot.model), args.path)
+    grouping = _grouping(args.check) if args.check else None
+    try:
+        view = split_view(
+            result, Sources(snapshot.graph(), texts, snapshot.model), args.path, grouping
+        )
+    except ValueError as error:
+        raise CommandError(str(error)) from error
     if args.format == "json":
         return _print_json(view)
     sys.stdout.write(_split_text(view))
     return EXIT_OK
+
+
+def _grouping(path: Path) -> dict[str, list[str]]:
+    """A grouping from TOML: each key a group, each value its files; `top` lists files that stay."""
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise CommandError(f"{path}: {error}") from error
+    if not all(
+        isinstance(files, list) and all(isinstance(f, str) for f in files)
+        for files in data.values()
+    ):
+        raise CommandError(f"{path}: every group must be a list of file names")
+    return {name: files for name, files in data.items() if name != "top"}
 
 
 def _split_text(view: dict[str, Any]) -> str:
@@ -151,7 +178,22 @@ def _split_text(view: dict[str, Any]) -> str:
         ]
     lines += ["", f"stay ({len(view['staying'])})"]
     lines.append("  " + ", ".join(Path(file).name for file in view["staying"]))
-    return "\n".join(lines) + "\n"
+    return "\n".join([*lines, *_between(view)]) + "\n"
+
+
+def _between(view: dict[str, Any]) -> list[str]:
+    """The dependencies between the groups that component entanglement would mark, and names
+    in a checked grouping that are no loose files of the directory."""
+    found, unknown = view["dependencies"], view.get("unknown", [])
+    lines = ["", f"not loose files here: {', '.join(unknown)}"] if unknown else []
+    if found["entanglement"] is None:
+        return lines
+    marked = [
+        f"  {item['kind'].replace('_', ' ')}: {item['source']} -> {item['target']} "
+        f"({item['weight']})"
+        for item in found["violations"]
+    ]
+    return [*lines, "", f"between the groups: entanglement {found['entanglement']:.1f}%", *marked]
 
 
 def _print_json(data: object) -> int:
