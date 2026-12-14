@@ -81,6 +81,9 @@ src = ["src", "tests"]
 extend-exclude = ["tests/fixtures"]
 
 [tool.ruff.lint]
+# Preview rules apply only when selected by code below (PLW1514: no encoding on Windows is cp1252).
+preview = true
+explicit-preview-rules = true
 select = [
   "A",    # builtins shadowing
   "B",    # bugbear
@@ -91,6 +94,7 @@ select = [
   "I",    # import sorting
   "N",    # naming
   "PL",   # pylint
+  "PLW1514", # file I/O without an explicit encoding (preview)
   "PT",   # pytest style
   "RET",  # returns
   "RUF",  # ruff-specific
