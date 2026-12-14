@@ -1229,6 +1229,7 @@ absolute paths, timestamps, user names or environment details.
 | `architecture/cyclic-dependency` | a dependency in a cycle between top-level components | `medium` | — |
 | `architecture/bypassed-gateway` | a change's dependency that skips a component's entry modules | `low` | — |
 | `architecture/new-dependency` | a change's dependency between components that had none | `information` | — |
+| `architecture/code-breakdown` | a change that adds loose files to a directory over the code-breakdown limit ([§9.2.4](#924-architecture-properties)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` below | — |
 | `security/<engine>/<rule>` | an external security finding | [§9.3.3](#933-severity) | — |
 | `security/open-axis/<rule>` | a built-in security rule | [§9.3.3](#933-severity) | — |
 | `security/secret` | a secret in source or in the change's commits | `critical` | — |
@@ -1347,7 +1348,7 @@ unit is changed.
 | Maintainability, unit properties | a new unit is above low risk; or a changed unit's risk category is higher than at the base revision; or a changed unit's metric grew by more than 25% while staying above low risk |
 | Maintainability, duplication | a clone class with an instance overlapping changed lines that is new (introduced), or whose redundant lines grew compared with the base clone classes sharing its windows (worsened) |
 | Maintainability, module coupling | a module whose fan-in crossed into a higher risk category because of the change |
-| Architecture | a dependency qualified `UNDESIRABLE`, `CYCLIC`, `BYPASSED_GATEWAY` or `NEW` ([§9.2.7](#927-rules-and-drift)) |
+| Architecture | a dependency qualified `UNDESIRABLE`, `CYCLIC`, `BYPASSED_GATEWAY` or `NEW` ([§9.2.7](#927-rules-and-drift)); or a directory component (not a defined one) to which the change added loose files, ending above the code-breakdown limit and above its count at the base revision: `introduced` when it was at or under the limit, `worsened` when it was over. The finding is located at the first file added; moving loose files out of a directory over the limit is `improved`, or `fixed` once it is at or under the limit |
 | Security, reliability | a finding on an added or modified line that did not exist at the base revision |
 | Secrets | any secret in added lines or in the change's commits |
 | Open-source health | a dependency added or upgraded in a manifest or lockfile with a vulnerability, license or freshness risk above its objective; risks in other dimensions, or below the objective, are not reported |

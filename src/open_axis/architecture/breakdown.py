@@ -51,11 +51,13 @@ class _Moves:
         return moves
 
     def take(self, item: FileChange, directories: tuple[dict[str, str], dict[str, str]]) -> None:
-        base, work = directories
-        before, after = base.get(item.base_path or item.path), work.get(item.path)
-        if item.status == "deleted" or before != after:
-            _append(self.removed, before, item.base_path or item.path)
-            _append(self.added, None if item.status == "deleted" else after, item.path)
+        """Record a changed file that left one directory's loose files or joined another's."""
+        old = item.base_path or item.path
+        before = directories[0].get(old)
+        after = None if item.status == "deleted" else directories[1].get(item.path)
+        if before != after:
+            _put(self.removed, (before, old))
+            _put(self.added, (after, item.path))
 
     def directories(self) -> list[str]:
         return sorted({*self.added, *self.removed})
@@ -65,19 +67,31 @@ def _directory_of(loose: Loose) -> dict[str, str]:
     return {file: directory for directory, files in loose.items() for file in files}
 
 
-def _append(by_directory: dict[str, list[str]], directory: str | None, path: str) -> None:
+def _put(by_directory: dict[str, list[str]], entry: tuple[str | None, str]) -> None:
+    directory, path = entry
     if directory is not None:
         by_directory.setdefault(directory, []).append(path)
 
 
 @dataclass(frozen=True)
 class _Count:
-    """One directory's loose files on both sides of a change, and the limit."""
+    """One directory's loose files on both sides of a change, and the model that rates them."""
 
     directory: str
     before: int
     after: int
-    limit: int
+    model: Model
+
+    @property
+    def limit(self) -> int:
+        return int(self.model.architecture_limits[PROPERTY][0])
+
+    @property
+    def severity(self) -> str:
+        """`low` while the directory still rates three stars or more, `medium` below."""
+        value = self.before if self.better else self.after
+        rated = stars(self.model.rate_architecture(PROPERTY, value))
+        return "low" if rated >= _LOW_STARS else "medium"
 
     @property
     def worse(self) -> bool:
@@ -101,30 +115,27 @@ def findings(
     before) and directories it made better (fewer loose files, from over the limit)."""
     loose = (loose_files(sides[0]), loose_files(sides[1]))
     moves = _Moves.of(change, loose)
-    model = sides[1].model
-    limit = int(model.architecture_limits[PROPERTY][0])
     worse: list[Finding] = []
     better: list[Finding] = []
     for directory in moves.directories():
         before, after = (len(side.get(directory, ())) for side in loose)
-        count = _Count(directory, before, after, limit)
+        count = _Count(directory, before, after, sides[1].model)
         if count.worse:
-            worse.append(_finding(count, moves.added[directory], model))
+            worse.append(_finding(count, moves.added[directory]))
         elif count.better:
-            better.append(_finding(count, moves.removed[directory], model))
+            better.append(_finding(count, moves.removed[directory]))
     return worse, better
 
 
-def _finding(count: _Count, files: list[str], model: Model) -> Finding:
+def _finding(count: _Count, files: list[str]) -> Finding:
     """The finding for one directory, located at the first file the change added or removed."""
     paths = sorted(files)
-    rated = stars(model.rate_architecture(PROPERTY, count.before if count.better else count.after))
     return Finding(
         fingerprint=fingerprint(RULE, count.directory),
         rule=RULE,
         model="architecture",
         prop=PROPERTY,
-        severity="low" if rated >= _LOW_STARS else "medium",
+        severity=count.severity,
         location=_at(paths[0], count.directory),
         related=tuple(_at(path, count.directory) for path in paths[1:][:RELATED_LIMIT]),
         measure=Measure("loose_files", count.after, count.limit, base_value=count.before),
