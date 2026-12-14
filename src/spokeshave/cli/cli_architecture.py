@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 import json
 import sys
 import tomllib
@@ -12,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from spokeshave import datastores
+from spokeshave.architecture import graph_export
 from spokeshave.architecture.architecture import (
     ArchitectureResult,
     PathNotFoundError,
@@ -31,11 +29,9 @@ from spokeshave.cli.cli_agent import CommandError
 from spokeshave.core.config import Config, load_config
 from spokeshave.core.model import load_model
 from spokeshave.core.rating import star_text
-from spokeshave.dependencies import DependencyGraph
 from spokeshave.maintainability.analysis import (
     Snapshot,
 )
-from spokeshave.maintainability.components import communication_lines
 
 EXIT_OK = 0
 
@@ -47,7 +43,7 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
     )
     views = architecture.add_subparsers(dest="view", metavar="view", required=True)
     graph = views.add_parser("graph", help="export the dependency graph")
-    graph.add_argument("--format", choices=("json", "csv", "dot"), default="json")
+    graph.add_argument("--format", choices=graph_export.FORMATS, default="json")
     graph.add_argument(
         "--level",
         choices=("module", "component"),
@@ -109,7 +105,7 @@ def _run(args: argparse.Namespace) -> int:
     config = load_config(repo)
     snapshot = _snapshot(repo, config)
     if args.view == "graph":
-        sys.stdout.write(_RENDERERS[args.format](snapshot, args.level))
+        sys.stdout.write(graph_export.export(snapshot, args.format, args.level))
         return EXIT_OK
     if args.view == "findings":
         rules = architecture_rules_of(config)
@@ -227,62 +223,9 @@ def _snapshot(repo: Path, config: Config) -> Snapshot:
     return working_snapshot(repo, config, model)
 
 
-def _rows(snapshot: Snapshot, level: str) -> list[tuple[str, str, str, int, bool]]:
-    graph: DependencyGraph = snapshot.graph()
-    if level == "component":
-        lines = communication_lines(graph, snapshot.component_of)
-        return [
-            (source, target, "CODE_CALL", weight, False)
-            for (source, target), weight in sorted(lines.items())
-        ]
-    edges = [edge for _, edge in sorted(graph.edges.items())]
-    edges += [edge for _, edge in sorted(snapshot.data_model().access.items())]
-    return [(edge.source, edge.target, edge.kind, edge.weight, edge.manual) for edge in edges]
-
-
-def _json(snapshot: Snapshot, level: str) -> str:
-    if level == "module":
-        data = snapshot.graph().to_dict() | datastores.export(snapshot.data_model())
-        data["edges"] += data.pop("data_access")
-    else:
-        data = {
-            "components": sorted(
-                {snapshot.component_of(path) for path in snapshot.graph().modules}
-            ),
-            "lines": [
-                {"source": source, "target": target, "weight": weight}
-                for source, target, _, weight, _ in _rows(snapshot, level)
-            ],
-        }
-    return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-
-
-def _csv(snapshot: Snapshot, level: str) -> str:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(["source", "target", "type", "weight", "manual"])
-    for source, target, kind, weight, manual in _rows(snapshot, level):
-        writer.writerow([source, target, kind, weight, str(manual).lower()])
-    return buffer.getvalue()
-
-
-def _dot(snapshot: Snapshot, level: str) -> str:
-    lines = ["digraph spokeshave {", "  rankdir=LR;", "  node [shape=box];"]
-    for source, target, _, weight, manual in _rows(snapshot, level):
-        style = ", style=dashed" if manual else ""
-        lines.append(f"  {_quote(source)} -> {_quote(target)} [label={weight}{style}];")
-    lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
-def _quote(name: str) -> str:
-    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 _VIEWS: dict[str, Callable[[ArchitectureResult, Snapshot, argparse.Namespace], int]] = {
     "internal": _internal,
     "deps": _deps,
     "split": _split,
 }
-_RENDERERS: dict[str, Callable[[Snapshot, str], str]] = {"json": _json, "csv": _csv, "dot": _dot}
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"architecture": run}

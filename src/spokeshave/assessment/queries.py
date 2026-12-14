@@ -8,7 +8,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from spokeshave.assessment.change import compare
 from spokeshave.assessment.system import SystemResult
 from spokeshave.core import git
 from spokeshave.core.config import Config
@@ -25,6 +24,7 @@ from spokeshave.maintainability.analysis import (
     source_lines,
 )
 from spokeshave.maintainability.maintainability import MaintainabilityRatings
+from spokeshave.maintainability.maintainability_change import compare
 from spokeshave.security.findings_models import change_findings
 from spokeshave.triage.triage import apply, inline_acceptance, read, reconcile
 
