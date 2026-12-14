@@ -50,9 +50,13 @@ def _where(finding: Finding) -> str:
     return f"{finding.location.path}:{finding.location.start_line}{unit}"
 
 
+# Findings whose message says more than their numbers: the clones, or the directory to split.
+_OWN_MESSAGE = ("duplication", "code_breakdown")
+
+
 def _measure_text(finding: Finding) -> str:
     measure = finding.measure
-    if measure is None or finding.prop == "duplication":
+    if measure is None or finding.prop in _OWN_MESSAGE:
         return finding.message
     was = "" if measure.base_value is None else f" (was {measure.base_value:g})"
     name = finding.prop.replace("_", " ") if finding.prop else finding.rule

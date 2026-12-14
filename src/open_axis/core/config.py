@@ -111,6 +111,7 @@ DEFAULTS: dict[str, Any] = {
         "post_edit": False,
         "report_touched": False,
         "session_context": False,
+        "code_breakdown": True,
         "nudges": {
             "guardrails": True,
             "architecture_explorer": True,

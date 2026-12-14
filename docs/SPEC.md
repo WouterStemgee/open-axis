@@ -1409,7 +1409,7 @@ open-axis hook <event> --runtime <claude-code|codex|generic>
 | `session-start` | Records the session's starting `HEAD`. Adds no context unless `agent.session_context = true`. |
 | `prompt` | Adds the enabled nudges ([§12.4](#124-nudges)) and any report queued by an earlier `notify`-mode stop, as additional context for the agent. |
 | `post-edit` | Off by default. When `agent.post_edit = true`, measures the edited file's units only (no scanners) and returns new unit findings as context. Budget 2 seconds. |
-| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). |
+| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers maintainability and, unless `agent.code_breakdown = false`, the code-breakdown rule of the architecture model on its own ([§11.3](#113-findings-in-a-change)): a file the session added to a directory over the limit of loose files. |
 
 Stop behaviour per mode:
 
@@ -1683,6 +1683,7 @@ budget_seconds = 20
 post_edit = false
 report_touched = false
 session_context = false
+code_breakdown = true            # the stop hook warns about files added to a flat directory
 nudges = { guardrails = true, architecture_explorer = true, architecture_drift = false, profile = true }
 
 [tools]                          # environment only: OPEN_AXIS__TOOLS__GITLEAKS=/opt/bin/gitleaks

@@ -28,6 +28,8 @@ from open_axis.security.security import FINDINGS_MODELS, above
 
 MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
 AVAILABLE_MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
+# One rule of the architecture model that agent hooks ask for on its own (SPEC §12.2).
+CODE_BREAKDOWN = breakdown.RULE
 
 
 @dataclass(frozen=True)
@@ -135,21 +137,29 @@ def run_check(
     *,
     models: tuple[str, ...] = ("maintainability",),
 ) -> CheckResult:
-    """Run the change check for the requested models; this version measures maintainability.
-    Requested models that are not available yet are listed in the notes as not run."""
+    """Run the change check for the requested models, and `CODE_BREAKDOWN` alone when it is
+    requested without the architecture model. Requested models that are not available yet are
+    listed in the notes as not run."""
     notes = [f"not run: {name} arrives in a later release" for name in _unavailable(models)]
     result = CheckResult(change, model.label, [], [], [], [], {}, notes)
     if len(_unavailable(models)) == len(models):
         return result
     check = _Check(repo, config, change, snapshots(repo, change, config, model))
     for name, run in _CHECKS:
-        if name in models:
+        if name in _requested(models):
             run(check, name, result)
     return result
 
 
 def _unavailable(models: tuple[str, ...]) -> list[str]:
-    return [name for name in models if name not in AVAILABLE_MODELS]
+    return [name for name in models if name not in (*AVAILABLE_MODELS, CODE_BREAKDOWN)]
+
+
+def _requested(models: tuple[str, ...]) -> tuple[str, ...]:
+    """The checks to run: the architecture model already includes code breakdown."""
+    if "architecture" in models:
+        return tuple(name for name in models if name != CODE_BREAKDOWN)
+    return models
 
 
 @dataclass(frozen=True)
@@ -273,10 +283,18 @@ def _architecture_detail(dependencies: list[Finding], loose: list[Finding]) -> s
     )
 
 
+def _check_code_breakdown(check: _Check, _model: str, result: CheckResult) -> None:
+    """The architecture model's code-breakdown rule on its own: findings, and no verdict."""
+    loose, tidied = breakdown.findings(check.change, check.sides)
+    result.findings += loose
+    result.resolved += tidied
+
+
 # Each model's check, in the order of their verdicts.
 _CHECKS: tuple[tuple[str, Callable[[_Check, str, CheckResult], None]], ...] = (
     ("maintainability", _check_maintainability),
     ("architecture", _check_architecture),
+    (CODE_BREAKDOWN, _check_code_breakdown),
     *((name, _check_findings_model) for name in FINDINGS_MODELS),
     ("open-source", _check_open_source),
 )

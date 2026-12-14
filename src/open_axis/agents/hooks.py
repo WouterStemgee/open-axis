@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from open_axis.agents.session import SessionState, load, save, session_key
-from open_axis.assessment.change import CheckResult, detect_change, run_check
+from open_axis.assessment.change import CODE_BREAKDOWN, CheckResult, detect_change, run_check
 from open_axis.assessment.queries import guardrails_check
 from open_axis.core import git
 from open_axis.core.config import Config, ConfigError, load_config
@@ -304,8 +304,16 @@ def _stop_check(call: HookCall, state: SessionState) -> tuple[CheckResult | None
     if not _session_touched(call, state):
         return (None, "")
     change = detect_change(call.repo, call.config.get("project", "base") or None, staged=False)
-    result = run_check(call.repo, call.config, call.model(), change)
+    models = _stop_models(call.config)
+    result = run_check(call.repo, call.config, call.model(), change, models=models)
     return (result, change_fingerprint(call.repo, result))
+
+
+def _stop_models(config: Config) -> tuple[str, ...]:
+    """Maintainability, and the code-breakdown rule unless `agent.code_breakdown` is off."""
+    if config.get("agent", "code_breakdown"):
+        return ("maintainability", CODE_BREAKDOWN)
+    return ("maintainability",)
 
 
 def _stop_outcome(
