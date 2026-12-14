@@ -10,6 +10,11 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- The change check reports `architecture/code-breakdown` when a change adds a file directly to a
+  directory over the code-breakdown limit (10 loose files), or takes one over it, and names
+  `open-axis architecture split <directory>` to group its files. Moving loose files into
+  subdirectories is reported as improved or fixed. Advisory, like other architecture findings
+  (SPEC §10.2, §11.3, ADR 0017).
 - `open-axis architecture split --check GROUPING` and the MCP argument `grouping` check a
   grouping someone made. Proposals and checked groupings now list the dependencies between the
   groups and what component entanglement would mark among them, such as cycles (SPEC §9.2.8).

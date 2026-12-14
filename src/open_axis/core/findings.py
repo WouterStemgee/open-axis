@@ -121,6 +121,16 @@ RULES: dict[str, Rule] = {
             "Make sure the new dependency is intended; if it is, say so in the change "
             "description, otherwise move the code so the components stay independent.",
         ),
+        Rule(
+            "architecture/code-breakdown",
+            "architecture",
+            "Code breakdown",
+            "A directory with more than 10 source files directly in it (its loose files), which "
+            "a change added to.",
+            "Group the directory's files into subdirectories by purpose. "
+            "`open-axis architecture split <directory>` proposes a grouping, and "
+            "`--check GROUPING` shows whether the groups would depend on each other in a cycle.",
+        ),
     )
 }
 

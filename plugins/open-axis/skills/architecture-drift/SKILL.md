@@ -28,6 +28,11 @@ Judge the change's dependencies against the base branch and act on what it intro
    - `architecture/new-dependency`: two components that were independent now depend on each
      other. Keep it only if it is intended, and say so in the change description with one
      sentence on why.
+   - `architecture/code-breakdown`: the change added a file directly to a directory that has
+     more than 10 loose files. Put the file in the subdirectory it belongs to, creating one if
+     several files share its purpose. If the directory as a whole needs regrouping, run
+     `open-axis architecture split <directory>` and show the user the proposal instead of moving
+     many files unasked.
 3. Run the check again until only intended new dependencies remain.
 
 ## Report

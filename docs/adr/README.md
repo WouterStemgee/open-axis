@@ -35,3 +35,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0014](0014-split-proposals.md) | Propose how to split a component's loose files | Accepted |
 | [0015](0015-split-benchmark.md) | Measure split proposals against groupings people made | Accepted |
 | [0016](0016-package-layout.md) | Group Open Axis's package by purpose, without cycles | Accepted |
+| [0017](0017-loose-files-in-the-change-check.md) | Report loose files in the change check | Accepted |

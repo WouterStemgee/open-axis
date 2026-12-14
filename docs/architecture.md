@@ -110,7 +110,10 @@ them.
 ## Split a directory with many loose files
 
 Code breakdown counts the files directly in a directory, its loose files. A directory with more
-than 10 rates below 4 stars. `open-axis architecture split [directory]` proposes how to group
+than 10 rates below 4 stars. Directories grow flat one file at a time, so the architecture model of
+the change check (`open-axis check --models architecture`) reports `architecture/code-breakdown` at
+a file a change adds to a directory over the limit, or that takes a directory over it. The finding
+names the directory and its loose files before and after. `open-axis architecture split [directory]` proposes how to group
 them into subdirectories; without a directory, it picks the one with the most loose files:
 
 ```text
