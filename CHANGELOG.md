@@ -10,6 +10,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- The agents' stop hook warns about a file the session added to a directory with more than 10
+  loose files, and names the `open-axis architecture split` command for it. It runs the
+  architecture model's code-breakdown rule on its own; `[agent] code_breakdown = false` switches it
+  off (SPEC §12.2, ADR 0018). Reports now show the directory for these findings, not only the numbers.
 - The change check reports `architecture/code-breakdown` when a change adds a file directly to a
   directory over the code-breakdown limit (10 loose files), or takes one over it, and names
   `open-axis architecture split <directory>` to group its files. Moving loose files into

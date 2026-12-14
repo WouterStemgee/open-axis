@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import GitRepo, git, write
-from open_axis.assessment.change import CheckResult, detect_change, run_check
+from open_axis.assessment.change import CODE_BREAKDOWN, CheckResult, detect_change, run_check
 from open_axis.core.config import load_config
 from open_axis.core.findings import Finding
 from open_axis.core.model import load_model
@@ -125,3 +125,18 @@ def test_defined_components_are_not_measured(git_repo: GitRepo) -> None:
     write(repo, {"src/pkg/extra.py": "def extra():\n    return 0\n"})
 
     assert _loose(_check(repo).findings) == []
+
+
+def test_code_breakdown_runs_alone_without_an_architecture_verdict(git_repo: GitRepo) -> None:
+    repo = _repo(git_repo, 10)
+    write(repo, {"src/pkg/extra.py": "def extra():\n    return 0\n"})
+    config = load_config(repo, environ={})
+    change = detect_change(repo, "main", staged=False)
+
+    alone = run_check(repo, config, load_model(), change, models=(CODE_BREAKDOWN,))
+    both = run_check(repo, config, load_model(), change, models=("architecture", CODE_BREAKDOWN))
+
+    assert _loose(alone.findings) == [("introduced", "src/pkg/extra.py", "src/pkg", 11, 10)]
+    assert (alone.verdicts, alone.notes) == ([], [])
+    assert _loose(both.findings) == _loose(alone.findings)  # reported once, by the model
+    assert [verdict.model for verdict in both.verdicts] == ["architecture"]

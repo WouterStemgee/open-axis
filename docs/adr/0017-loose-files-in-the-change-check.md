@@ -37,7 +37,7 @@ whichever file a change adds.
   a change that makes a directory flatter is reported at the file that did it, with the command
   that proposes subdirectories.
 - The agent hooks run the maintainability model only, as before, so they do not report it. Whether
-  the stop hook should run this one architecture check is a separate decision.
+  the stop hook should run this one architecture check is a separate decision (ADR 0018).
 - Changes to a directory that is already flat but that add no file report nothing, so existing
   debt stays quiet until someone adds to it.
 - Rule IDs are public API: this adds one.

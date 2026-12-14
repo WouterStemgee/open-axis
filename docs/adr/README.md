@@ -36,3 +36,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0015](0015-split-benchmark.md) | Measure split proposals against groupings people made | Accepted |
 | [0016](0016-package-layout.md) | Group Open Axis's package by purpose, without cycles | Accepted |
 | [0017](0017-loose-files-in-the-change-check.md) | Report loose files in the change check | Accepted |
+| [0018](0018-code-breakdown-in-the-stop-hook.md) | The stop hook warns about files added to flat directories | Accepted |

@@ -118,4 +118,9 @@ repos:
 - Per repository: `[agent] enabled = false` in `open-axis.toml`, or `mode = "notify"` to never
   hand findings back during a turn.
 - Per nudge: `[agent] nudges = { guardrails = false }`.
+- The flat-directory warning: at the end of a turn, the stop hook also reports a file the session
+  added to a directory with more than 10 loose files, and names the `open-axis architecture split`
+  command that proposes subdirectories. Switch it off with `[agent] code_breakdown = false`. For a
+  directory that is flat on purpose, such as database migrations, leave it out of the scope
+  (`scope.exclude`) or declare it as a component (`architecture.components`) instead.
 - For one shell or session: `OPEN_AXIS_DISABLE=1`.

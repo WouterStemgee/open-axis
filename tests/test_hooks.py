@@ -292,3 +292,28 @@ def test_codex_gets_the_skill_instead_of_the_explorer_agent(repo: Path) -> None:
 def test_generic_runtimes_get_the_skill_nudge(repo: Path) -> None:
     output = run_hook("prompt", "generic", json.dumps({"cwd": str(repo)}), {})
     assert "explore-architecture skill" in output
+
+
+FLAT = {f"src/pkg/m{index:02}.py": f"def f{index}():\n    return {index}\n" for index in range(10)}
+SOURCE_ROOTS = '[project]\nsource_roots = ["src"]\n'
+
+
+def test_stop_reports_a_file_added_to_a_flat_folder(git_repo: GitRepo) -> None:
+    repo = git_repo({"open-axis.toml": SOURCE_ROOTS, **FLAT})
+    _hook("session-start", repo)
+    write(repo, {"src/pkg/extra.py": "def extra():\n    return 0\n"})
+
+    output = _hook("stop", repo, stop_hook_active=False)
+
+    assert output["decision"] == "block"
+    assert "Directory src/pkg holds 11 loose files (was 10)" in output["reason"]
+    assert "open-axis architecture split src/pkg" in output["reason"]
+
+
+def test_the_code_breakdown_check_in_the_stop_hook_can_be_switched_off(git_repo: GitRepo) -> None:
+    config = SOURCE_ROOTS + "[agent]\ncode_breakdown = false\n"
+    repo = git_repo({"open-axis.toml": config, **FLAT})
+    _hook("session-start", repo)
+    write(repo, {"src/pkg/extra.py": "def extra():\n    return 0\n"})
+
+    assert _hook("stop", repo, stop_hook_active=False) == {}
