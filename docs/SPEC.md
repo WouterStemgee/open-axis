@@ -1327,9 +1327,18 @@ A working-tree unit matches a base unit when, in order of preference:
 
 Within each rule, candidates are taken in order of start line; ties between candidate base units go
 to the closest start line, measured after moving the base unit's start line through the diff between
-the two versions (so code inserted above does not change the pairing), then the smaller name. Each base unit matches at most once. Unmatched
-working-tree units are new. A unit is changed when any of its lines are added or modified, or lines
-were deleted inside it.
+the two versions (so code inserted above does not change the pairing), then the smaller name. Each base unit matches at most once.
+
+Units left unmatched in their files are then matched across the files of the change, so code moved
+to another file is not new. A working-tree unit matches a base unit of another file when the
+similarity of their bodies is at least 0.7 and, in order of preference, the qualified name and
+parameter count match, the qualified name matches, or, when the change leaves at most 10,000
+such pairs, the names differ (a unit renamed as it moved). The most similar body wins, then the
+smaller path and start line. A moved unit is compared with its base unit like any matched unit.
+
+Working-tree units still unmatched are new; base units still unmatched are removed. A unit is
+changed when any of its lines are added or modified, or lines were deleted inside it, so a moved
+unit is changed.
 
 ### 11.3 Findings in a change
 

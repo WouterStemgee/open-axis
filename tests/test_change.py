@@ -255,6 +255,99 @@ def test_untracked_rename_is_a_rename(git_repo: GitRepo) -> None:
     assert result.resolved == []
 
 
+DIFFERENT_COMPLEX = """
+def complicated(items, limit, scale, offset, mode):
+    found = []
+    while items and len(found) < limit:
+        head = items.pop()
+        if head is None:
+            continue
+        if mode == "up" and head > offset:
+            found.append(head * scale)
+        elif mode == "down" or head < 0:
+            found.append(head - offset)
+        else:
+            break
+    return found
+"""
+
+
+def test_a_unit_moved_to_another_file_is_not_new(git_repo: GitRepo) -> None:
+    repo = git_repo({"app.py": SIMPLE + COMPLEX_BODY})
+    write(repo, {"app.py": SIMPLE, "helpers.py": COMPLEX_BODY.lstrip("\n")})
+
+    result = _check(repo)
+
+    assert [item.status for item in result.change.files] == ["modified", "added"]
+    assert result.findings == []
+    assert result.resolved == []
+    assert {(item.rule, item.change) for item in result.unchanged} == {
+        ("maintainability/unit-complexity", "unchanged"),
+        ("maintainability/unit-interfacing", "unchanged"),
+    }
+    assert not result.failed
+
+
+def test_a_moved_unit_that_grew_is_worsened(git_repo: GitRepo) -> None:
+    repo = git_repo({"app.py": SIMPLE + COMPLEX_BODY})
+    grown = COMPLEX_BODY.replace(
+        "    return total\n",
+        "    if a and b and c and d:\n        total *= 2\n    return total\n",
+    )
+    write(repo, {"app.py": SIMPLE, "helpers.py": grown.lstrip("\n")})
+
+    result = _check(repo)
+
+    assert ("maintainability/unit-complexity", "complicated", "worsened") in _summary(result)
+    assert result.resolved == []
+
+
+def test_a_unit_renamed_while_moving_is_not_new(git_repo: GitRepo) -> None:
+    repo = git_repo({"app.py": SIMPLE + COMPLEX_BODY})
+    renamed = COMPLEX_BODY.replace("def complicated(", "def calculate(").lstrip("\n")
+    write(repo, {"app.py": SIMPLE, "helpers.py": renamed})
+
+    result = _check(repo)
+
+    assert result.findings == []
+    assert result.resolved == []
+
+
+def test_large_changes_pair_moved_units_by_name_only() -> None:
+    from spokeshave.maintainability.maintainability_change import (  # noqa: PLC0415
+        MOVE_PAIRS,
+        _moved_partners,
+        _Placed,
+        _Side,
+    )
+    from spokeshave.maintainability.units import Unit  # noqa: PLC0415
+
+    def placed(path: str, names: list[str]) -> list[_Placed]:
+        lines = tuple(f"def {name}(a):  return a * 2 + 1" for name in names)
+        side = _Side(None, path, [], lines)  # type: ignore[arg-type]  # no snapshot needed here
+        return [_Placed(side, Unit(name, i + 1, i + 1, 1, 1, 1)) for i, name in enumerate(names)]
+
+    small = _moved_partners(placed("new.py", ["b"]), placed("old.py", ["a"]))
+    assert small == {0: 0}  # renamed and moved: similar bodies pair up
+    count = int(MOVE_PAIRS**0.5) + 1
+    names = [f"f{index}" for index in range(count)]
+    large = _moved_partners(placed("new.py", ["b", *names]), placed("old.py", ["a", *names]))
+    assert 0 not in large  # too many pairs: only units of the same name pair up
+    assert all(large[index] == index for index in range(1, count + 1))
+
+
+def test_a_different_unit_with_a_moved_name_is_new(git_repo: GitRepo) -> None:
+    repo = git_repo({"app.py": SIMPLE + COMPLEX_BODY})
+    write(repo, {"app.py": SIMPLE, "helpers.py": DIFFERENT_COMPLEX.lstrip("\n")})
+
+    result = _check(repo)
+
+    assert ("maintainability/unit-complexity", "complicated", "introduced") in _summary(result)
+    assert ("maintainability/unit-complexity", "fixed") in {
+        (item.rule, item.change) for item in result.resolved
+    }
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="creating symlinks needs privileges on Windows")
 def test_symlinks_are_read_as_git_stores_them(git_repo: GitRepo) -> None:
     repo = git_repo({"impl.py": SIMPLE + COMPLEX_BODY})
