@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from open_axis.architecture import architecture_rules, drift
+from open_axis.architecture import architecture_rules, breakdown, drift
 from open_axis.core import git
 from open_axis.core.config import Config
 from open_axis.core.findings import SECRET_RULE, Finding
@@ -251,16 +251,26 @@ def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None
     )
     found = drift.drift(renames, changed, drift.Sides(*check.sides, rules))
     worse, better = drift.findings(found)
-    result.findings += worse
-    result.resolved += better
-    status = "worsened" if worse else "achieved"
-    detail = (
-        f"{len(worse)} dependency finding(s) introduced or worsened; advisory unless "
-        "--fail-on architecture"
-        if worse
-        else "no architecture drift"
+    loose, tidied = breakdown.findings(change, check.sides)
+    result.findings += worse + loose
+    result.resolved += better + tidied
+    status = "worsened" if worse or loose else "achieved"
+    result.verdicts.append(
+        Verdict("architecture", status, False, _architecture_detail(worse, loose))
     )
-    result.verdicts.append(Verdict("architecture", status, False, detail))
+
+
+def _architecture_detail(dependencies: list[Finding], loose: list[Finding]) -> str:
+    """The architecture verdict's detail: what the change introduced or worsened."""
+    found = [
+        f"{len(dependencies)} dependency finding(s)" if dependencies else "",
+        f"{len(loose)} loose-files finding(s)" if loose else "",
+    ]
+    if not any(found):
+        return "no architecture drift"
+    return " and ".join(filter(None, found)) + (
+        " introduced or worsened; advisory unless --fail-on architecture"
+    )
 
 
 # Each model's check, in the order of their verdicts.
