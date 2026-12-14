@@ -4,13 +4,14 @@ Code breakdown counts a component's loose files, the files directly in it. This 
 subcomponents for them the way a person would group them (ADR 0014):
 
 1. Package markers stay, and so do **shared** files, which much of the component uses.
-2. Files whose names start with the same word form a **family**, as do three or more whose names
-   end with the same word.
+2. Files whose names share their first word form a **family**, as do three or more whose names end
+   with the same word; a file joins the larger of its two families.
 3. The remaining files and families are merged, most similar first. Similarity combines the
    references between two files, discounted for files that reference or are referenced by many,
-   with the words their text uses. References from **front ends** (families that only package
-   markers and other front ends use, such as a command line) are left out: an entry point uses
-   everything, which says nothing about where those files belong.
+   the neighbours they share, and the words their text uses. Direct references from **front
+   ends** (families that only package markers and other front ends use, such as a command line)
+   are left out: an entry point uses everything, which says nothing about where those files
+   belong.
 
 Two families never merge, and no group grows beyond the code breakdown limit. A file left on its
 own stays. Nothing is moved: the proposal is advice, read from source text only.
@@ -23,7 +24,7 @@ import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 from posixpath import basename, splitext
 from typing import Any
@@ -34,6 +35,7 @@ from open_axis.architecture import (
     PathNotFoundError,
     component_at,
 )
+from open_axis.components import entanglement
 from open_axis.dependencies.graph import DependencyGraph
 from open_axis.layout import DIRECTORY
 from open_axis.model import Model
@@ -41,10 +43,11 @@ from open_axis.model import Model
 MARKERS = frozenset(
     {"__init__", "__main__", "index", "main", "mod", "lib", "doc", "package-info", "module-info"}
 )
-SHARED_SHARE = 0.15  # used by at least this share of the component's units: a shared file
+SHARED_SHARE = 0.2  # used by at least this share of the component's units: a shared file
 SHARED_USERS = 3  # and by at least this many
-STRUCTURE_WEIGHT = 0.6  # the weight of references in a similarity; words weigh the rest
-MIN_SIMILARITY = 0.05  # groups less similar than this stay apart
+STRUCTURE_WEIGHT = 0.6  # the weight of direct references in a similarity
+NEIGHBOUR_WEIGHT = 0.15  # the weight of shared neighbours; words weigh the rest
+MIN_SIMILARITY = 0.035  # groups less similar than this stay apart
 SUFFIX_FAMILY = 3  # names ending in the same word form a family from this many files
 MIN_WORD = 3  # shorter words carry no meaning of their own
 MIN_BASE = 4  # a plural ending is removed only where this many letters remain
@@ -128,6 +131,66 @@ def propose(inputs: Inputs) -> Proposal:
     )
 
 
+def check(inputs: Inputs, grouping: Mapping[str, Iterable[str]]) -> tuple[Proposal, list[str]]:
+    """A proposal from a grouping that someone else made: each group's name and its files, named
+    by path, file name or stem. Loose files that no group names stay; names that match no loose
+    file are returned. A file in two groups is an error."""
+    loose = tuple(sorted(inputs.component.files))
+    split = _Split(inputs, _references(inputs), {}, [], set())
+    named, unknown = _resolved(grouping, _lookup(loose))
+    groups = [replace(split.group(files), name=name) for name, files in sorted(named.items())]
+    groups.sort(key=lambda group: (-len(group.files), group.name))
+    taken = {file for files in named.values() for file in files}
+    staying = tuple(file for file in loose if file not in taken)
+    return Proposal(inputs.component.path, loose, tuple(groups), staying), unknown
+
+
+def _resolved(
+    grouping: Mapping[str, Iterable[str]], lookup: Mapping[str, str]
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Each group's files, and the names that match no loose file."""
+    named: dict[str, list[str]] = {}
+    seen: set[str] = set()
+    unknown: list[str] = []
+    for name, entries in sorted(grouping.items()):
+        found = [lookup[entry] for entry in entries if entry in lookup]
+        unknown += [entry for entry in entries if entry not in lookup]
+        if seen & set(found):
+            raise ValueError(f"{sorted(seen & set(found))[0]} is in two groups")
+        seen |= set(found)
+        named[name] = found
+    return {name: files for name, files in named.items() if files}, sorted(unknown)
+
+
+def _lookup(loose: Iterable[str]) -> dict[str, str]:
+    """Each loose file by its path, its file name and its stem."""
+    found: dict[str, str] = {}
+    for file in loose:
+        for key in (file, basename(file), stem(file)):
+            found.setdefault(key, file)
+    return found
+
+
+def dependencies(inputs: Inputs, proposal: Proposal) -> dict[str, Any]:
+    """The references between a proposal's groups, and what component entanglement (SPEC §9.1.6)
+    would mark among them: cycles, indirect cycles and transitive lines."""
+    group_of = {file: group.name for group in proposal.groups for file in group.files}
+    lines: Counter[tuple[str, str]] = Counter()
+    for (source, target), count in _references(inputs).items():
+        ends = group_of.get(source), group_of.get(target)
+        if ends[0] is not None and ends[1] is not None and ends[0] != ends[1]:
+            lines[(ends[0], ends[1])] += count
+    marked = entanglement(dict(lines))
+    return {
+        "lines": [{"source": a, "target": b, "weight": n} for (a, b), n in sorted(lines.items())],
+        "violations": [
+            {"source": v.source, "target": v.target, "kind": v.kind, "weight": v.weight}
+            for v in marked.violations
+        ],
+        "entanglement": marked.degree,
+    }
+
+
 # -- the units of a component and their references ---------------------------------------------
 
 
@@ -147,8 +210,8 @@ class _Split:
         references = _references(inputs)
         loose = sorted(inputs.component.files)
         families = _families([file for file in loose if stem(file) not in MARKERS])
-        front = _front_ends(families, _users(references))
-        users = _users(Counter({pair: n for pair, n in references.items() if pair[0] not in front}))
+        users = _users(references)
+        front = _front_ends(families, users)
         units = len(loose) + len(inputs.component.children)
         split = cls(inputs, references, families, _fixed(loose, users, families, units), front)
         split.similarity = _similarities(split)
@@ -200,8 +263,8 @@ def _users(references: Counter[tuple[str, str]]) -> dict[str, set[str]]:
 def _fixed(
     loose: list[str], users: Mapping[str, set[str]], families: Mapping[str, list[str]], units: int
 ) -> list[str]:
-    """Package markers, and shared files: files outside a family that at least 15% of the
-    component's units use, and at least three. Front ends do not count: they use everything."""
+    """Package markers, and shared files: files outside a family that at least 20% of the
+    component's units use, and at least three."""
     shared = _shared(users, _members(families), max(SHARED_USERS, SHARED_SHARE * units))
     return [file for file in loose if stem(file) in MARKERS or file in shared]
 
@@ -218,18 +281,41 @@ def _members(families: Mapping[str, list[str]]) -> set[str]:
 
 
 def _families(files: list[str]) -> dict[str, list[str]]:
-    """Files whose names start with the same word, at least two; then, among the rest with
-    names of two or more words, those whose names end with the same word, at least three."""
+    """Files grouped by name. A file's first-word family holds the files whose names start with
+    the same word (at least two); its last-word family, the files with names of two words or more
+    that end with the same word, not a number (at least three). Each file joins the larger of its
+    families, the last-word one on a tie (a shared ending such as `Exception` names a role); a
+    family left with too few files dissolves."""
     named = [file for file in files if words(stem(file))]
     first = _by_word(named, 0, 2)
-    found = {_common_name(members): members for members in first.values()}
-    for word, members in _by_word(_rest(named, _members(first)), -1, SUFFIX_FAMILY).items():
-        found.setdefault(word, members)
+    last = _by_word([file for file in named if _ends_in_a_word(file)], -1, SUFFIX_FAMILY)
+    chosen: dict[tuple[int, str], list[str]] = defaultdict(list)
+    for file in named:
+        options = [*_option(first, file, 0), *_option(last, file, 1)]
+        if options:
+            _, kind, word = max(options)
+            chosen[(kind, word)].append(file)
+    return _named_families(chosen)
+
+
+def _ends_in_a_word(file: str) -> bool:
+    """Whether a file's name has two words or more and its last is no number."""
+    name = words(stem(file))
+    return len(name) > 1 and not name[-1].isdigit()
+
+
+def _option(by: Mapping[str, list[str]], file: str, kind: int) -> list[tuple[int, int, str]]:
+    """The family a file has among `by`, as (size, kind, word): kind 0 for a first-word family,
+    1 for a last-word family."""
+    return [(len(members), kind, word) for word, members in by.items() if file in members]
+
+
+def _named_families(chosen: Mapping[tuple[int, str], list[str]]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for (kind, word), members in sorted(chosen.items()):
+        if len(members) >= (SUFFIX_FAMILY if kind else 2):
+            found.setdefault(word if kind else _common_name(members), members)
     return found
-
-
-def _rest(files: list[str], taken: set[str]) -> list[str]:
-    return [file for file in files if file not in taken and len(words(stem(file))) > 1]
 
 
 def _by_word(files: list[str], position: int, minimum: int) -> dict[str, list[str]]:
@@ -303,13 +389,38 @@ def _similarities(split: _Split) -> dict[tuple[str, str], float]:
         totals[first] += count
         totals[second] += count
     vectors = _vectors({file: split.inputs.texts.get(file, "") for file in candidates})
+    neighbours = _neighbours(split.references)
     result: dict[tuple[str, str], float] = {}
     for first, second in combinations(candidates, 2):
         count = links.get((first, second), 0)
         structure = count / math.sqrt(totals[first] * totals[second]) if count else 0.0
+        shared = _cosine(neighbours.get(first, {}), neighbours.get(second, {}))
         text = _cosine(vectors[first], vectors[second])
-        result[(first, second)] = STRUCTURE_WEIGHT * structure + (1 - STRUCTURE_WEIGHT) * text
+        result[(first, second)] = _weighed(structure, shared, text)
     return result
+
+
+def _weighed(structure: float, shared: float, text: float) -> float:
+    words_weight = 1 - STRUCTURE_WEIGHT - NEIGHBOUR_WEIGHT
+    return STRUCTURE_WEIGHT * structure + NEIGHBOUR_WEIGHT * shared + words_weight * text
+
+
+def _neighbours(references: Counter[tuple[str, str]]) -> dict[str, dict[str, float]]:
+    """Each unit's neighbours, the units it references or is referenced by, front ends included:
+    two files that one command or one module both use are related. A neighbour weighs the less,
+    the more units it neighbours; vectors are normalised to length 1."""
+    linked: dict[str, set[str]] = defaultdict(set)
+    for source, target in references:
+        linked[source].add(target)
+        linked[target].add(source)
+    rarity = {unit: math.log(len(linked) / len(others)) for unit, others in linked.items()}
+    return {unit: _normalised(others, rarity) for unit, others in sorted(linked.items())}
+
+
+def _normalised(units: set[str], weights: Mapping[str, float]) -> dict[str, float]:
+    vector = {unit: weights[unit] for unit in sorted(units) if weights[unit]}
+    length = math.sqrt(sum(weight * weight for weight in vector.values())) or 1.0
+    return {unit: weight / length for unit, weight in vector.items()}
 
 
 def _links(split: _Split, candidates: set[str]) -> Counter[tuple[str, str]]:
@@ -486,14 +597,21 @@ class Sources:
     model: Model
 
 
-def split_view(result: ArchitectureResult, sources: Sources, path: str | None) -> dict[str, Any]:
-    """The split proposal for a directory component's loose files; by default for the directory
-    with the most loose files (SPEC §9.2.8, §12.6)."""
+def split_view(
+    result: ArchitectureResult,
+    sources: Sources,
+    path: str | None,
+    grouping: Mapping[str, Iterable[str]] | None = None,
+) -> dict[str, Any]:
+    """The split proposal for a directory component's loose files, by default for the directory
+    with the most loose files; or, given a grouping, that grouping checked the same way (SPEC
+    §9.2.8, §12.6)."""
     component = _target(result, path)
     limit = int(sources.model.architecture_limits["code_breakdown"][0])
-    proposal = propose(Inputs(component, sources.graph, result.chains, sources.texts, limit))
+    inputs = Inputs(component, sources.graph, result.chains, sources.texts, limit)
+    proposal, unknown = (propose(inputs), []) if grouping is None else check(inputs, grouping)
     rate = sources.model.rate_architecture
-    return {
+    view = {
         "component": proposal.component,
         "loose_files": len(proposal.loose),
         "loose_files_after": len(proposal.staying),
@@ -501,7 +619,9 @@ def split_view(result: ArchitectureResult, sources: Sources, path: str | None) -
         "code_breakdown_after": rate("code_breakdown", len(proposal.staying)),
         "groups": [group.to_dict() for group in proposal.groups],
         "staying": list(proposal.staying),
+        "dependencies": dependencies(inputs, proposal),
     }
+    return view | ({"unknown": unknown} if grouping is not None else {})
 
 
 def _target(result: ArchitectureResult, path: str | None) -> Component:

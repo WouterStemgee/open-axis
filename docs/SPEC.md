@@ -731,51 +731,63 @@ Architecture feedback never fails a check unless `--fail-on` explicitly names `a
 
 A component with many loose files rates low on code breakdown. `open-axis architecture split
 [path]` and the MCP tool `architecture_get_split_proposal` propose how to group a directory
-component's loose files into new subdirectories ([ADR 0014](adr/0014-split-proposals.md)); without
-a path, for the directory with the most loose files. A defined component or a group has no loose
-files of its own to split. The proposal is advice: nothing is moved, and it is read from source
-text and the dependency graph only.
+component's loose files into new subdirectories ([ADR 0014](adr/0014-split-proposals.md),
+[ADR 0015](adr/0015-split-benchmark.md)); without a path, for the directory with the most loose
+files. A defined component or a group has no loose files of its own to split. The proposal is
+advice: nothing is moved, and it is read from source text and the dependency graph only.
 
 The **units** of a component are its loose files and its child components. References between
 units are the `CODE_CALL` and `INTERFACE_CALL` references between their modules.
 
 1. **Files that stay.** Package markers stay (files named `__init__`, `__main__`, `index`, `main`,
    `mod`, `lib`, `doc`, `package-info` or `module-info`), and so do **shared** files: files in no
-   family that at least 15% of the component's units reference, and at least three, not counting
-   front ends.
+   family that at least 20% of the component's units reference, and at least three.
 2. **Families.** A file name's words are split at `_`, `-`, `.` and changes of case, and compared
-   in lower case with a plural `s` ignored. Files whose names start with the same word form a
-   family when there are at least two. Among the remaining files with names of two words or more,
-   those whose names end with the same word form a family when there are at least three. A family
-   is named after the words its members' names start with, as the shortest name writes them, or
-   after the shared last word.
+   in lower case with a plural `s` ignored. A file's first-word family holds the files whose names
+   start with the same word, when there are at least two; its last-word family, the files with
+   names of two words or more that end with the same word, not a number, when there are at least
+   three. Each file joins the larger of its two families, the last-word family on a tie; a family
+   left with too few files dissolves. A first-word family is named after the words its members'
+   names start with, as the shortest name writes them; a last-word family after that word.
 3. **Front ends.** A family is a front end when only package markers and other front ends
-   reference its files: a command line or a server, which uses everything. Its references say
-   nothing about where the files it uses belong, so they are left out of similarities and of the
-   count for shared files.
-4. **Similarity** of two candidate files (neither staying) is 0.6 × the references between them,
-   in both directions and without front ends, divided by the geometric mean of both files' totals,
-   plus 0.4 × the cosine of their word vectors. A file's words are the words of the identifiers in
-   its text (comments and strings included), at least three letters long, in lower case, with a
-   plural ending removed where four letters remain, without keywords and common words; each word
-   is weighted by `1 + ln(count)` times `ln(files ÷ files using it)`, so words every file uses
-   carry nothing.
+   reference its files: a command line or a server, which uses everything. Its direct references
+   are left out of similarities.
+4. **Similarity** of two candidate files (neither staying) is 0.6 × their direct references, plus
+   0.15 × their shared neighbours, plus 0.25 × their words:
+   - *direct references*: the references between them in both directions, without front ends,
+     divided by the geometric mean of both files' totals;
+   - *shared neighbours*: the cosine of their neighbour vectors. A unit's neighbours are the units
+     it references or is referenced by, front ends included; each weighs `ln(units ÷ units it
+     neighbours)`;
+   - *words*: the cosine of their word vectors. A file's words are the words of the identifiers in
+     its text (comments and strings included), at least three letters long, in lower case, with a
+     plural ending removed where four letters remain, without keywords and common words; each word
+     weighs `1 + ln(count)` times `ln(files ÷ files using it)`.
 5. **Merging.** Every family and every other candidate file starts as a cluster. The two clusters
    with the highest average similarity between their files merge, again and again, while that
-   average is at least 0.05; ties are broken by the clusters' first files. Two families never
+   average is at least 0.035; ties are broken by the clusters' first files. Two families never
    merge, and a merge never makes a cluster of more files than the code breakdown limit (a family
    may be larger on its own).
 6. **Result.** Every cluster of at least two files is a proposed group, named after its family or
    else after the file the others in it reference most (then the one most referenced in the
    component, then the first by path). A file left on its own stays.
 
-The view lists each group with its files, the references among them and between them and the rest
-of the component, the files that stay, and the component's loose files and code breakdown rating
-before and after. The same input gives the same proposal.
+`--check GROUPING` (MCP: `grouping`) evaluates a grouping someone made instead: a TOML file whose
+keys are group names and whose values list files by path, file name or stem (`top` lists files
+that stay). Loose files it does not name stay; names that match no loose file are reported as
+`unknown`; a file in two groups is an error.
 
-The proposal sees structure and vocabulary, not intent: two files that serve one feature without
-referencing each other or sharing words stay apart. Moving files changes import paths, which a
-library may publish as API; review each group before acting on it.
+Both views list each group with its files and the references among them and between them and the
+rest of the component, the files that stay, the component's loose files and code breakdown rating
+before and after, and the **dependencies between the groups**: the reference counts from group to
+group and what component entanglement ([§9.1.6](#916-component-entanglement)) would mark among them
+(cyclic, indirect cyclic and transitive lines) with the violation degree. The same input gives the
+same output.
+
+The proposal sees structure and vocabulary, not intent. The split benchmark
+(`benchmark/split.toml`, `scripts/split_benchmark.py`) measures how well it recovers the
+subdirectories of open-source packages and groupings of this repository made by hand. Moving files
+changes import paths, which a library may publish as API; review each group before acting on it.
 
 ### 9.3 Security
 
@@ -1445,7 +1457,7 @@ every result says which revision and whether uncommitted changes were included.
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
 | `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings |
 | `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated` |
-| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files) | a proposal to group a directory's loose files into subdirectories ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, and code breakdown before and after |
+| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, and the dependencies between the groups with what entanglement would mark |
 
 ### 12.7 Plugin: skills and agents
 
@@ -1529,7 +1541,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale); `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
 | `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized`, `--history <id>`, `--format`. `findings add` records a manual security or reliability finding. |
 | `open-axis delta <from> <to>` | Delta quality between two revisions ([§9.1.11](#9111-delta-quality)). |
-| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
+| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
 | `open-axis open-source` | Open-source health of the inventory, and the AI technology inventory. |
 | `open-axis sbom` | Write an SBOM: `--format cyclonedx-json|spdx-json`. |
 | `open-axis triage <id>` | Record a triage decision: `--status`, `--impact`, `--exploitability`, `--remark`, `--evidence`. |

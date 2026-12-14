@@ -117,10 +117,10 @@ them into subdirectories; without a directory, it picks the one with the most lo
 $ open-axis architecture split src/app
 src/app: 13 loose files, code breakdown 2.9 (3★); after this split 3, 4.9 (5★)
 
-orders/  4 files, 5 references inside, 5 with the rest
+orders/  4 files, 5 references inside, 4 with the rest
   invoice.py, order_store.py, orders.py, shipping.py
 
-cli/  3 files, 2 references inside, 6 with the rest
+cli/  3 files, 2 references inside, 5 with the rest
   cli.py, cli_orders.py, cli_users.py
 
 users/  3 files, 3 references inside, 3 with the rest
@@ -128,14 +128,33 @@ users/  3 files, 3 references inside, 3 with the rest
 
 stay (3)
   __init__.py, clock.py, config.py
+
+between the groups: entanglement 0.0%
 ```
 
-Files whose names start with the same word go together, and the rest join the files they
-reference and resemble most. Package markers and files that much of the directory uses stay where
-they are. Treat the result as a first draft: the proposal sees references and words, not intent,
-so check each group, rename it after its purpose, and keep import paths that others rely on. The
-MCP tool `architecture_get_split_proposal` gives agents the same proposal. SPEC §9.2.8 has the
-details.
+Files whose names share a first word, or three or more a last word (`TimeoutError`,
+`ParseError`), go together; the rest join the files they reference, share neighbours with and
+resemble in wording. Package markers and files that much of the directory uses stay where they
+are. The last lines show what component entanglement would mark between the new subdirectories:
+cycles and transitive dependencies.
+
+Treat the result as a first draft. The proposal sees references and words, not intent: on the
+split benchmark (`benchmark/split.toml`), its agreement with groupings of this repository made by
+hand is about 0.5, where the people agree with each other at about 0.77. Regroup by purpose, then
+check your grouping the same way:
+
+```text
+$ cat grouping.toml
+top = ["config"]
+sales = ["orders", "invoice", "shipping", "order_store"]
+accounts = ["users", "user_store", "passwords"]
+$ open-axis architecture split src/app --check grouping.toml
+```
+
+Name files by path, file name or stem; files you don't name stay. Fix the cycles it reports before
+you move files, and keep import paths that others rely on. The MCP tool
+`architecture_get_split_proposal` does both for agents (pass `grouping` to check). SPEC §9.2.8 has
+the details.
 
 ## Seeing the result
 

@@ -1,0 +1,12 @@
+# A grouping of src/open_axis's loose files at commit f16fc80, made by hand before seeing any
+# proposal (ADR 0015). Files not listed stay at the top of the package.
+top = ["__init__", "__main__", "config", "cache", "git", "globs", "network", "model", "rating", "scope", "languages", "queries"]
+cli = ["cli", "cli_agent", "cli_architecture", "cli_findings", "cli_reports", "setup"]
+mcp = ["mcp", "mcp_architecture", "mcp_open_source", "mcp_tools"]
+agents = ["hooks", "session", "change", "open_source_change"]
+maintainability = ["analysis", "system", "maintainability", "units", "unit_corrections", "duplication", "components", "delta", "calibration"]
+architecture = ["architecture", "architecture_rules", "drift", "history", "layout"]
+security = ["security", "security_models", "findings_models", "builtin_rules", "scanners", "sarif", "manual", "deadlines", "cvss"]
+open_source = ["open_source", "open_source_data", "osv", "registries", "sbom", "spdx", "versions", "ai_inventory"]
+findings = ["findings", "triage", "grouping", "prioritise"]
+reports = ["report", "report_figures", "reports", "snapshots", "structure", "objectives"]

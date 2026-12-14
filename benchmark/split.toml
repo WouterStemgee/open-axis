@@ -1,0 +1,65 @@
+# The split benchmark (ADR 0015): how well split proposals (SPEC §9.2.8) recover groupings that
+# people made. `scripts/split_benchmark.py` treats every production module below `path` as a
+# loose file of it and compares the proposal with:
+#
+# - `subdirectories`: the directories the repository's authors made below `path` (files directly
+#   in `path` are left out of the comparison);
+# - `groupings`: groupings made by hand, for this repository at a pinned commit.
+#
+# A case of the open benchmark names its repository there; `self` is this repository.
+
+[[case]]
+name = "open-axis"
+repository = "self"
+commit = "f16fc80"
+path = "src/open_axis"
+groupings = [
+  "benchmark/split/open-axis-hand-1.toml",
+  "benchmark/split/open-axis-hand-2.toml",
+  "benchmark/split/open-axis-hand-3.toml",
+]
+
+[[case]]
+name = "gson"
+repository = "gson"
+path = "gson/src/main/java/com/google/gson/internal"
+
+[[case]]
+name = "guzzle"
+repository = "guzzle"
+path = "src"
+
+[[case]]
+name = "httpx"
+repository = "httpx"
+path = "httpx"
+
+[[case]]
+name = "ky"
+repository = "ky"
+path = "source"
+
+[[case]]
+name = "spring-petclinic"
+repository = "spring-petclinic"
+path = "src/main/java/org/springframework/samples/petclinic"
+
+[[case]]
+name = "zustand"
+repository = "zustand"
+path = "src"
+
+[[case]]
+name = "flask"
+repository = "flask"
+path = "src/flask"
+
+[[case]]
+name = "chi"
+repository = "chi"
+path = "."
+
+[[case]]
+name = "sinatra"
+repository = "sinatra"
+path = "lib"

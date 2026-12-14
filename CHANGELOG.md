@@ -10,11 +10,17 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- `open-axis architecture split --check GROUPING` and the MCP argument `grouping` check a
+  grouping someone made. Proposals and checked groupings now list the dependencies between the
+  groups and what component entanglement would mark among them, such as cycles (SPEC §9.2.8).
+- The split benchmark (`benchmark/split.toml`, `scripts/split_benchmark.py`): how well split
+  proposals recover real subdirectories of open-source packages and groupings made by hand
+  (ADR 0015).
 - `open-axis architecture split [directory]` and the MCP tool `architecture_get_split_proposal`
   propose how to group a directory's loose files into subdirectories: by file names, by the
-  references between files (leaving out front ends such as a command line) and by the words they
-  use. Package markers and widely used files stay. Advice only; nothing is moved (SPEC §9.2.8,
-  ADR 0014).
+  references between files (leaving out front ends such as a command line), by the neighbours they
+  share and by the words they use. Package markers and widely used files stay. Advice only;
+  nothing is moved (SPEC §9.2.8, ADR 0014, ADR 0015).
 
 ### Changed
 
