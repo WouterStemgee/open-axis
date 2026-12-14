@@ -32,3 +32,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0011](0011-mcp-server-without-sdk.md) | Implement the MCP server without the SDK | Accepted |
 | [0012](0012-first-calibrated-model.md) | The first calibrated model: spokeshave-2026.1 | Accepted |
 | [0013](0013-loose-files.md) | Judge loose files like SIG, and by their volume | Accepted |
+| [0014](0014-split-proposals.md) | Propose how to split a component's loose files | Accepted |

@@ -8,6 +8,14 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- `spokeshave architecture split [directory]` and the MCP tool `architecture_get_split_proposal`
+  propose how to group a directory's loose files into subdirectories: by file names, by the
+  references between files (leaving out front ends such as a command line) and by the words they
+  use. Package markers and widely used files stay. Advice only; nothing is moved (SPEC §9.2.8,
+  ADR 0014).
+
 ### Changed
 
 - Code breakdown counts a component's loose files (the files directly in it) whether or not it has

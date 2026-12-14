@@ -107,6 +107,36 @@ merge_data_stores = [{ name = "main", stores = ["default", "ShopContext"] }]
 `spokeshave architecture graph` exports the entities and the `DATA_ACCESS` edges from modules to
 them.
 
+## Split a directory with many loose files
+
+Code breakdown counts the files directly in a directory, its loose files. A directory with more
+than 10 rates below 4 stars. `spokeshave architecture split [directory]` proposes how to group
+them into subdirectories; without a directory, it picks the one with the most loose files:
+
+```text
+$ spokeshave architecture split src/app
+src/app: 13 loose files, code breakdown 2.9 (3★); after this split 3, 4.9 (5★)
+
+orders/  4 files, 5 references inside, 5 with the rest
+  invoice.py, order_store.py, orders.py, shipping.py
+
+cli/  3 files, 2 references inside, 6 with the rest
+  cli.py, cli_orders.py, cli_users.py
+
+users/  3 files, 3 references inside, 3 with the rest
+  passwords.py, user_store.py, users.py
+
+stay (3)
+  __init__.py, clock.py, config.py
+```
+
+Files whose names start with the same word go together, and the rest join the files they
+reference and resemble most. Package markers and files that much of the directory uses stay where
+they are. Treat the result as a first draft: the proposal sees references and words, not intent,
+so check each group, rename it after its purpose, and keep import paths that others rely on. The
+MCP tool `architecture_get_split_proposal` gives agents the same proposal. SPEC §9.2.8 has the
+details.
+
 ## Seeing the result
 
 `spokeshave architecture internal` lists the top-level components, and
