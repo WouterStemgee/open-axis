@@ -8,7 +8,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from open_axis.assessment.change import compare
 from open_axis.assessment.system import SystemResult
 from open_axis.core import git
 from open_axis.core.config import Config
@@ -25,6 +24,7 @@ from open_axis.maintainability.analysis import (
     source_lines,
 )
 from open_axis.maintainability.maintainability import MaintainabilityRatings
+from open_axis.maintainability.maintainability_change import compare
 from open_axis.security.findings_models import change_findings
 from open_axis.triage.triage import apply, inline_acceptance, read, reconcile
 
