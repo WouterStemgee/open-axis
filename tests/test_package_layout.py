@@ -25,7 +25,11 @@ def _imported(node: ast.AST) -> list[str]:
 
 
 def _subpackages_used(path: Path) -> set[str]:
-    names = (name for node in ast.walk(ast.parse(path.read_text())) for name in _imported(node))
+    names = (
+        name
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        for name in _imported(node)
+    )
     parts = (name.split(".") for name in names)
     return {part[1] for part in parts if part[0] == "open-axis" and part[1:2]} & SUBPACKAGES
 
