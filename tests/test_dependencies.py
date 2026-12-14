@@ -13,7 +13,7 @@ import pytest
 from conftest import GitRepo
 from spokeshave.cli.cli import main
 from spokeshave.core.config import ConfigError
-from spokeshave.dependencies import DependencyGraph, SourceModule, build_graph
+from spokeshave.dependencies import DependencyGraph, SourceModule, build_graph, correct
 
 _LANGUAGES = {
     "py": "python",
@@ -39,7 +39,10 @@ def _graph(
         SourceModule(path, _LANGUAGES[path.rsplit(".", 1)[1]], text) for path, text in files.items()
     ]
     encoded = {path: text.encode() for path, text in (configs or {}).items()}
-    return build_graph(modules, encoded, **options)  # type: ignore[arg-type]
+    add, remove = options.pop("add", ()), options.pop("remove", ())
+    graph = build_graph(modules, encoded, **options)  # type: ignore[arg-type]
+    correct(graph, add, remove)  # type: ignore[arg-type]
+    return graph
 
 
 def _edges(graph: DependencyGraph) -> dict[tuple[str, str], int]:

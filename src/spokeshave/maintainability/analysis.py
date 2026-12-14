@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from spokeshave import datastores
+from spokeshave import datastores, interfaces
 from spokeshave.core import git
 from spokeshave.core.cache import cached_extract
 from spokeshave.core.config import Config
@@ -17,7 +17,7 @@ from spokeshave.core.findings import Finding, Location, Measure, fingerprint, se
 from spokeshave.core.model import UNIT_PROPERTIES, Model
 from spokeshave.core.rating import Risk, risk_category
 from spokeshave.datastores import DataCoupling, DataModel, data_coupling
-from spokeshave.dependencies import DependencyGraph, Edge, SourceModule, build_graph
+from spokeshave.dependencies import DependencyGraph, Edge, SourceModule, build_graph, correct
 from spokeshave.inventory import is_inventory_file, requirement_includes
 from spokeshave.maintainability.components import (
     CYCLIC,
@@ -168,13 +168,9 @@ class Snapshot:
         """The dependency graph of the production modules (SPEC §9.2.1)."""
         if self._graph is None:
             modules = self.source_modules()
-            self._graph = build_graph(
-                modules,
-                self.config_files,
-                source_roots=self.source_roots,
-                add=self.corrections.add,
-                remove=self.corrections.remove,
-            )
+            self._graph = build_graph(modules, self.config_files, source_roots=self.source_roots)
+            interfaces.link(self._graph, modules)
+            correct(self._graph, self.corrections.add, self.corrections.remove)
             tree(self.layout, self._graph.modules)  # an invalid group fails every command alike
         return self._graph
 
