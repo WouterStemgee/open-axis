@@ -153,6 +153,67 @@ def test_history_parsing_keeps_authors_opaque_and_follows_moves() -> None:
     assert parse("\x01alice@example.com\0")[0].author == commits[0].author
 
 
+def test_history_follows_files_back_through_moves() -> None:
+    output = (
+        "\x01carol@example.com\0\n2\t0\told/m.py\0"  # a new file where m.py used to be
+        "\x01bob@example.com\0\n0\t0\t\0mid/m.py\0src/m.py\0"  # a pure move
+        "\x01bob@example.com\0\n1\t1\t\0old/m.py\0mid/m.py\0"  # a move that changes 2 lines
+        "\x01dave@example.com\0\n0\t0\t\0a.py\0b.py\0" + "0\t0\t\0b.py\0a.py\0"  # a swap
+        "\x01alice@example.com\0\n3\t1\told/m.py\0" + "1\t0\ta.py\0"
+    )
+    assert [commit.files for commit in parse(output)] == [
+        {"old/m.py": 2},
+        {},
+        {"src/m.py": 2},
+        {},
+        {"src/m.py": 4, "b.py": 1},
+    ]
+
+
+def test_moving_a_component_keeps_its_process_metrics(git_repo: GitRepo) -> None:
+    from conftest import git  # noqa: PLC0415
+    from open_axis.history import commits  # noqa: PLC0415
+
+    edited = {
+        **FILES,
+        "src/api/views.py": FILES["src/api/views.py"] + "\n\ndef extra():\n    return 2\n",
+    }
+    repo = git_repo(FILES)
+    write(repo, edited)
+    git(repo, "add", "-A")
+    git(
+        repo, "-c", "user.name=Alice", "-c", "user.email=alice@example.com", "commit", "-qm", "edit"
+    )
+    before = commits(repo, 12)
+    git(repo, "mv", "src/api", "src/web")
+    commit(repo, "move")
+    after = commits(repo, 12)
+    assert before is not None
+    assert after is not None
+    assert not [path for item in after for path in item.files if path.startswith("src/api/")]
+    moved = {path.replace("src/api/", "src/web/"): text for path, text in edited.items()}
+    settings = Settings(layout=Layout(roots=("src",)), process_metrics=True)
+    old = analyse(
+        _graph(edited), _loc(edited), load_model(), settings, evidence=Evidence(commits=before)
+    )
+    new = analyse(
+        _graph(moved), _loc(moved), load_model(), settings, evidence=Evidence(commits=after)
+    )
+    process = ("bounded_evolution", "knowledge_distribution", "component_freshness")
+    api = {name: old.components["src/api"].values[name] for name in process}
+    web = {name: new.components["src/web"].values[name] for name in process}
+    assert web == api
+    # src/api: 11 lines of code; 15 lines added by the first commit, which also touches the other
+    # components, and 4 by Alice's, which touches only src/api. Both authors are significant.
+    assert web == pytest.approx(
+        {
+            "bounded_evolution": 100 * 1 / 2,
+            "knowledge_distribution": 2 / (11 / 1000),
+            "component_freshness": 100 * (15 + 4) / 11,
+        }
+    )
+
+
 def test_rules_and_layers_mark_undesirable_dependencies() -> None:
     rules = rules_from(
         [{"from": "^src/api/", "to": "^src/db/"}], ["^src/api/", "^src/service/", "^src/db/"]
