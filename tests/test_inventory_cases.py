@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo
-from open_axis.analysis import size_limit
-from open_axis.cli import EXIT_OK, main
+from open_axis.cli.cli import EXIT_OK, main
 from open_axis.inventory import Dependency, inventory
-from open_axis.scope import MAX_FILE_BYTES, TOO_LARGE
-from open_axis.versions import Version
+from open_axis.maintainability.analysis import size_limit
+from open_axis.open_source.versions import Version
+from open_axis.sources.scope import MAX_FILE_BYTES, TOO_LARGE
 
 
 def _found(files: dict[str, str]) -> tuple[list[Dependency], list[str]]:

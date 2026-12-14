@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 
-from open_axis.change import Change, CheckResult, Verdict
-from open_axis.findings import Finding, Location, Measure
-from open_axis.report import (
+from open_axis.assessment.change import CheckResult, Verdict
+from open_axis.core.findings import Finding, Location, Measure
+from open_axis.core.git import Change
+from open_axis.reports.report import (
     ordered,
     render_github,
     render_junit,

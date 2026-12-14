@@ -9,15 +9,15 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from open_axis.analysis import analyse_sources
-from open_axis.cli import EXIT_OK, main
-from open_axis.findings import Finding, Location
-from open_axis.model import load_model
-from open_axis.report_figures import graph, squarify, treemap
-from open_axis.reports import markdown, render_html, repository_report
-from open_axis.scope import ScopeRules
-from open_axis.snapshots import shape_problem
-from open_axis.structure import structure
+from open_axis.cli.cli import EXIT_OK, main
+from open_axis.core.findings import Finding, Location
+from open_axis.core.model import load_model
+from open_axis.maintainability.analysis import analyse_sources
+from open_axis.reports.report_figures import graph, squarify, treemap
+from open_axis.reports.reports import markdown, render_html, repository_report
+from open_axis.reports.snapshots import shape_problem
+from open_axis.reports.structure import structure
+from open_axis.sources.scope import ScopeRules
 
 
 def test_a_treemap_fills_its_box_with_areas_in_proportion() -> None:

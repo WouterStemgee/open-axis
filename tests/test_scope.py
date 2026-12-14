@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from open_axis.scope import Category, ScopeRules, classify, source_root_of
+from open_axis.sources.scope import Category, ScopeRules, classify, source_root_of
 
 RULES = ScopeRules()
 

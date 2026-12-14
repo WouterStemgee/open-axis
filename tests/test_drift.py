@@ -5,10 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import GitRepo, write
-from open_axis.change import CheckResult, detect_change, run_check
-from open_axis.cli import EXIT_FAIL_ON, EXIT_OK, main
-from open_axis.config import load_config
-from open_axis.model import load_model
+from open_axis.assessment.change import CheckResult, detect_change, run_check
+from open_axis.cli.cli import EXIT_FAIL_ON, EXIT_OK, main
+from open_axis.core.config import load_config
+from open_axis.core.model import load_model
 
 CONFIG = '[project]\nsource_roots = ["src"]\n'
 

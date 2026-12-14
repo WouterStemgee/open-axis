@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
-from open_axis.model import ModelError, load_model
+from open_axis.core.model import ModelError, load_model
 
 # Columns for 5 / 4 / 3 / 2 stars, per cumulative category, of the uncalibrated open-axis-2026:
 # the derivation rule of SPEC §9.1.8 applied to the published 4-star limits.

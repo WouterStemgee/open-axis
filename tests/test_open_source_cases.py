@@ -11,16 +11,16 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from open_axis import open_source
-from open_axis.config import ConfigError, load_config
-from open_axis.findings import Finding, Location
-from open_axis.findings_models import enabled
+from open_axis.core.config import ConfigError, load_config
+from open_axis.core.findings import Finding, Location
+from open_axis.core.network import Client, NetworkError
 from open_axis.inventory import Dependency
-from open_axis.network import Client, NetworkError
-from open_axis.open_source import Exclusion, license_risk, shown_license
-from open_axis.open_source_data import Enrichment, enrich
-from open_axis.osv import Advisory, affects
-from open_axis.registries import Package, all_of
+from open_axis.open_source import open_source
+from open_axis.open_source.open_source import Exclusion, license_risk, shown_license
+from open_axis.open_source.open_source_data import Enrichment, enrich
+from open_axis.open_source.osv import Advisory, affects
+from open_axis.open_source.registries import Package, all_of
+from open_axis.security.findings_models import enabled
 from test_open_source_network import ADVISORY, LODASH, REFERENCE, ROUTES, Fake, _check, _lock
 
 GPL_LODASH = Dependency("npm", "lodash", "4.17.20", "src/package-lock.json", locked=True)
@@ -216,7 +216,7 @@ def test_an_unmeasured_objective_makes_the_verdict_unknown(git_repo: GitRepo) ->
 
 
 def test_a_violation_is_fixable_only_when_every_advisory_has_a_fix() -> None:
-    from open_axis.open_source_change import _fixable  # noqa: PLC0415
+    from open_axis.open_source.open_source_change import _fixable  # noqa: PLC0415
 
     unfixed = Advisory("GHSA-open", (), "x", "critical", 9.8, None, (), (), "semver")
     item = open_source.Assessment(LODASH, {}, advisories=(CRITICAL, unfixed))

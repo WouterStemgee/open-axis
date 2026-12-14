@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from open_axis.duplication import CodeLines, comparable_lines, detect
+from open_axis.maintainability.duplication import CodeLines, comparable_lines, detect
 
 BLOCK = [f"value_{index} = compute({index})" for index in range(8)]
 

@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from open_axis.rating import (
+from open_axis.core.rating import (
     Risk,
     Scale,
     derived_scale,

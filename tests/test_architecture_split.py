@@ -9,12 +9,12 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from open_axis.architecture import PathNotFoundError, Settings, analyse
-from open_axis.architecture_split import Inputs, Sources, propose, split_view, words
-from open_axis.cli import main
+from open_axis.architecture.architecture import PathNotFoundError, Settings, analyse
+from open_axis.architecture.architecture_split import Inputs, Sources, propose, split_view, words
+from open_axis.cli.cli import main
+from open_axis.core.layout import Defined, Layout
+from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
-from open_axis.layout import Defined, Layout
-from open_axis.model import load_model
 
 
 def _imports(*names: str) -> str:
@@ -157,7 +157,7 @@ def test_the_default_target_and_errors() -> None:
 
 
 def test_cli_and_mcp(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
-    from open_axis.mcp import repository_server  # noqa: PLC0415
+    from open_axis.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = git_repo(FILES)
     (repo / "open-axis.toml").write_text('[project]\nsource_roots = ["src"]\n')

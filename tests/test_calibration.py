@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from open_axis.analysis import analyse_sources
-from open_axis.calibration import calibrate, measurement, points, quantile
-from open_axis.model import DEFAULT_MODEL, load_model
-from open_axis.rating import Scale
-from open_axis.scope import ScopeRules
+from open_axis.core.model import DEFAULT_MODEL, load_model
+from open_axis.core.rating import Scale
+from open_axis.maintainability.analysis import analyse_sources
+from open_axis.maintainability.calibration import calibrate, measurement, points, quantile
+from open_axis.sources.scope import ScopeRules
 
 BENCHMARK = Path(__file__).resolve().parent.parent / "benchmark"
 
@@ -112,7 +112,7 @@ def test_an_overridden_limit_derives_its_other_points() -> None:
 
 
 def test_maxima_out_of_order_are_a_model_error() -> None:
-    from open_axis import model as models  # noqa: PLC0415
+    from open_axis.core import model as models  # noqa: PLC0415
 
     data = models._read(DEFAULT_MODEL)
     data["scales"]["system"]["duplication"] = [5.0, 4.0, 3.0, 2.0]

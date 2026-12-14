@@ -11,12 +11,12 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from open_axis import git as git_module
-from open_axis.cli import EXIT_OK, EXIT_USAGE, main
-from open_axis.delta import FileDelta
-from open_axis.reports import _activity, _cell, _change, _value, overview
-from open_axis.snapshots import MAX_SNAPSHOT_BYTES, SnapshotError, read, time_to_resolve
-from open_axis.triage import Decision
+from open_axis.cli.cli import EXIT_OK, EXIT_USAGE, main
+from open_axis.core import git as git_module
+from open_axis.maintainability.delta import FileDelta
+from open_axis.reports.reports import _activity, _cell, _change, _value, overview
+from open_axis.reports.snapshots import MAX_SNAPSHOT_BYTES, SnapshotError, read, time_to_resolve
+from open_axis.triage.triage import Decision
 
 APP = "def run(x):\n    return x + 1\n"
 
@@ -260,7 +260,7 @@ def test_nested_values_of_the_wrong_shape_are_refused(tmp_path: Path) -> None:
 
 
 def test_a_shallow_snapshot_joins_its_repository() -> None:
-    from open_axis.reports import by_repository  # noqa: PLC0415
+    from open_axis.reports.reports import by_repository  # noqa: PLC0415
 
     full = _stored("a", repository_id="root")
     shallow = {**_stored("b"), "repository_id": None}
@@ -295,7 +295,7 @@ def test_an_edited_ledger_is_an_uncommitted_change(git_repo: GitRepo) -> None:
 
 
 def test_a_markdown_subtitle_cannot_open_a_block() -> None:
-    from open_axis.reports import _line  # noqa: PLC0415
+    from open_axis.reports.reports import _line  # noqa: PLC0415
 
     assert _line("# Owned at abc") == "\\# Owned at abc"
     assert _line("1. item") == "1\\. item"

@@ -22,7 +22,7 @@ from typing import Any
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
 from open_axis import __version__
-from open_axis.cache import cache_dir
+from open_axis.core.cache import cache_dir
 
 
 @dataclass(frozen=True)

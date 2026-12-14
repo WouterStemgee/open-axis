@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from open_axis.change import CheckResult, detect_change, run_check
-from open_axis.config import load_config
-from open_axis.git import BaseRefError
-from open_axis.model import load_model
+from open_axis.assessment.change import CheckResult, detect_change, run_check
+from open_axis.core.config import load_config
+from open_axis.core.git import BaseRefError
+from open_axis.core.model import load_model
 
 SIMPLE = "def small(a):\n    return a + 1\n"
 COMPLEX_BODY = """

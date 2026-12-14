@@ -14,16 +14,16 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, commit, git, write
-from open_axis import scanners
-from open_axis.change import detect_change, run_check
-from open_axis.cli import EXIT_OK, main
-from open_axis.config import ConfigError, load_config
-from open_axis.findings import Finding, Location
-from open_axis.findings_models import analyse, imported_findings, store_sarif
-from open_axis.model import load_model
-from open_axis.sarif import SarifError, import_findings, load
-from open_axis.security import SECRET_RULE, Located, above, deduplicated, fingerprints
-from open_axis.system import working_snapshot
+from open_axis.assessment.change import detect_change, run_check
+from open_axis.assessment.system import working_snapshot
+from open_axis.cli.cli import EXIT_OK, main
+from open_axis.core.config import ConfigError, load_config
+from open_axis.core.findings import SECRET_RULE, Finding, Location
+from open_axis.core.model import load_model
+from open_axis.security import scanners
+from open_axis.security.findings_models import analyse, imported_findings, store_sarif
+from open_axis.security.sarif import SarifError, import_findings, load
+from open_axis.security.security import Located, above, deduplicated, fingerprints
 
 _FAKE = "ak_" + "9f8e7d6c" + "5b4a"
 GITLEAKS = pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks is not installed")
@@ -405,7 +405,7 @@ def test_ruff_results_get_open_axis_severities_and_cwes() -> None:
         )
         return scanners._ruff_finding(found)
 
-    from open_axis.builtin_rules import RULES_BY_ID  # noqa: PLC0415
+    from open_axis.security.builtin_rules import RULES_BY_ID  # noqa: PLC0415
 
     mutable = RULES_BY_ID["reliability/open-axis/mutable-default-argument"].cwe
     assert (ruff("b006").severity, ruff("b006").cwe) == ("low", mutable)
@@ -553,7 +553,7 @@ def test_a_merged_finding_stays_open_and_keeps_every_cwe() -> None:
 def test_rules_catch_variants_the_pull_request_review_named(
     rule: str, language: str, line: str
 ) -> None:
-    from open_axis.builtin_rules import RULES_BY_ID  # noqa: PLC0415
+    from open_axis.security.builtin_rules import RULES_BY_ID  # noqa: PLC0415
 
     assert RULES_BY_ID[rule].matches(language, line)
 

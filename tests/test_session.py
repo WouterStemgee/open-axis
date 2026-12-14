@@ -6,7 +6,7 @@ import os
 import time
 from pathlib import Path
 
-from open_axis.session import MAX_AGE_SECONDS, SessionState, load, prune, save, session_key
+from open_axis.agents.session import MAX_AGE_SECONDS, SessionState, load, prune, save, session_key
 
 
 def test_state_round_trips(tmp_path: Path) -> None:

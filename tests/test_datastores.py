@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from open_axis.analysis import Corrections, Snapshot, analyse_sources
-from open_axis.architecture import Evidence, Settings, analyse
-from open_axis.cli import main
-from open_axis.config import ConfigError, load_config
+from open_axis.architecture.architecture import Evidence, Settings, analyse
+from open_axis.cli.cli import main
+from open_axis.core.config import ConfigError, load_config
+from open_axis.core.layout import Layout
+from open_axis.core.model import load_model
 from open_axis.datastores import DataModel, statement_tables
-from open_axis.layout import Layout
-from open_axis.model import load_model
-from open_axis.scope import ScopeRules
+from open_axis.maintainability.analysis import Corrections, Snapshot, analyse_sources
+from open_axis.sources.scope import ScopeRules
 
 FIXTURES = Path(__file__).parent / "fixtures" / "datastores"
 

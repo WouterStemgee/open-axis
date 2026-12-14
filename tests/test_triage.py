@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from open_axis.findings import Finding, Location
-from open_axis.triage import (
+from open_axis.core.findings import Finding, Location
+from open_axis.triage.triage import (
     Decision,
     TriageError,
     apply,

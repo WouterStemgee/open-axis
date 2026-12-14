@@ -10,11 +10,11 @@ from typing import Any
 
 import pytest
 
-from open_axis.analysis import Corrections, analyse_sources
+from open_axis.core.model import load_model
 from open_axis.dependencies.graph import INTERFACE_CALL
 from open_axis.interfaces.paths import route_segments, url_segments
-from open_axis.model import load_model
-from open_axis.scope import ScopeRules
+from open_axis.maintainability.analysis import Corrections, analyse_sources
+from open_axis.sources.scope import ScopeRules
 
 FIXTURES = Path(__file__).parent / "fixtures" / "interfaces"
 

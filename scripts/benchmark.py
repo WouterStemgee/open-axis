@@ -108,10 +108,10 @@ def measure(cache: Path) -> None:
 
 def _measure(clone: Path, repository: dict[str, Any]) -> dict[str, object]:
     from open_axis import __version__  # noqa: PLC0415 - the package, from this checkout
-    from open_axis.calibration import measurement  # noqa: PLC0415
-    from open_axis.config import load_config  # noqa: PLC0415
-    from open_axis.model import load_model  # noqa: PLC0415
-    from open_axis.system import working_snapshot  # noqa: PLC0415
+    from open_axis.assessment.system import working_snapshot  # noqa: PLC0415
+    from open_axis.core.config import load_config  # noqa: PLC0415
+    from open_axis.core.model import load_model  # noqa: PLC0415
+    from open_axis.maintainability.calibration import measurement  # noqa: PLC0415
 
     exclude = json.dumps(list(repository.get("exclude", [])))
     with tempfile.TemporaryDirectory() as empty:

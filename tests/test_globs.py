@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from open_axis.globs import matches_any
+from open_axis.sources.globs import matches_any
 
 
 @pytest.mark.parametrize(

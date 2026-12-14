@@ -11,9 +11,9 @@ import json
 import pytest
 
 from conftest import GitRepo
-from open_axis.cli import main
-from open_axis.config import ConfigError
-from open_axis.dependencies import DependencyGraph, SourceModule, build_graph
+from open_axis.cli.cli import main
+from open_axis.core.config import ConfigError
+from open_axis.dependencies import DependencyGraph, SourceModule, build_graph, correct
 
 _LANGUAGES = {
     "py": "python",
@@ -39,7 +39,10 @@ def _graph(
         SourceModule(path, _LANGUAGES[path.rsplit(".", 1)[1]], text) for path, text in files.items()
     ]
     encoded = {path: text.encode() for path, text in (configs or {}).items()}
-    return build_graph(modules, encoded, **options)  # type: ignore[arg-type]
+    add, remove = options.pop("add", ()), options.pop("remove", ())
+    graph = build_graph(modules, encoded, **options)  # type: ignore[arg-type]
+    correct(graph, add, remove)  # type: ignore[arg-type]
+    return graph
 
 
 def _edges(graph: DependencyGraph) -> dict[tuple[str, str], int]:

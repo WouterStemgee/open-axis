@@ -25,7 +25,7 @@ from pathlib import PurePosixPath
 
 from open_axis.inventory import javascript, jvm, other, python
 from open_axis.inventory.core import Dependency, Parser
-from open_axis.scope import TOO_LARGE
+from open_axis.sources.scope import TOO_LARGE
 
 __all__ = [
     "LOCKFILES",

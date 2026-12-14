@@ -172,6 +172,28 @@ flowchart LR
 The engine is a library (`open-axis` Python package) with the CLI as its only public entry point
 for integrations. Integrations MUST NOT import engine internals.
 
+The package is grouped by purpose into subpackages that never import each other in a cycle
+(`tests/test_package_layout.py`, [ADR 0016](adr/0016-package-layout.md)). From the top layer down,
+each uses only subpackages further down the table:
+
+| Subpackage | Holds |
+|---|---|
+| `cli` | The command-line interface ([§13](#13-command-line-interface)) |
+| `agents` | The hook contract, session state and the MCP server ([§12](#12-agent-integration)) |
+| `reports` | Renderers, snapshots, objectives and static reports ([§9.6](#96-ratings-objectives-and-trends), [§15](#15-output-formats)) |
+| `assessment` | Whole-system analysis, the change check and the questions agents ask ([§11](#11-change-check)) |
+| `security` | The findings-based models: security and reliability ([§9.3](#93-security), [§9.4](#94-reliability)) |
+| `triage` | The triage ledger, finding activity and prioritised findings ([§10.4](#104-statuses-and-triage)) |
+| `architecture` | The architecture model ([§9.2](#92-architecture)) |
+| `open_source` | The open-source health model and the data it looks up ([§9.5](#95-open-source-health)) |
+| `maintainability` | The maintainability model and the analysis of source files it rests on ([§9.1](#91-maintainability)) |
+| `interfaces` | Calls between services over HTTP: routes and the clients that call them ([§9.2.1](#921-dependency-graph)) |
+| `datastores` | Data stores, data entities and the modules that access them ([§9.2.3](#923-data-stores)) |
+| `dependencies` | The dependency graph, from imports and uses in source files |
+| `inventory` | Third-party dependencies, from manifests and lockfiles ([§9.5.1](#951-inventory)) |
+| `core` | Configuration, the component layout, the quality model, ratings, the findings schema, git, the cache and network access |
+| `sources` | Glob patterns, languages and file categories ([§6](#6-analysis-scope)) |
+
 ## 6. Analysis scope
 
 ### 6.1 Discovery

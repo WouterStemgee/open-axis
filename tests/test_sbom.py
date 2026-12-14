@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo
-from open_axis import sbom
-from open_axis.cli import EXIT_OK, main
-from open_axis.config import load_config
-from open_axis.model import load_model
-from open_axis.open_source import analyse, settings_of
-from open_axis.system import working_snapshot
+from open_axis.assessment.system import working_snapshot
+from open_axis.cli.cli import EXIT_OK, main
+from open_axis.core.config import load_config
+from open_axis.core.model import load_model
+from open_axis.open_source import sbom
+from open_axis.open_source.open_source import analyse, settings_of
 
 
 @pytest.mark.parametrize(

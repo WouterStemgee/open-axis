@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from open_axis.builtin_rules import RULES_BY_ID, SourceFile, scan
+from open_axis.security.builtin_rules import RULES_BY_ID, SourceFile, scan
 
 CASES = [
     # (rule, language, line, flagged)

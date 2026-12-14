@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from open_axis.config import ConfigError, load_config
+from open_axis.core.config import ConfigError, load_config
 
 
 def _write(path: Path, text: str) -> Path:

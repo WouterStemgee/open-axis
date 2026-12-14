@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from open_axis.cvss import band, score
+from open_axis.open_source.cvss import band, score
 
 NVD = [
     (

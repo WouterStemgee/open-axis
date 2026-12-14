@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from conftest import GitRepo, write
-from open_axis.mcp import (
+from open_axis.agents.mcp import (
     INVALID_PARAMS,
     METHOD_NOT_FOUND,
     PARSE_ERROR,

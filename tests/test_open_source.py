@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo
-from open_axis.cli import EXIT_OK, main
+from open_axis.cli.cli import EXIT_OK, main
 from open_axis.inventory import Dependency, inventory
-from open_axis.open_source import (
+from open_axis.open_source.open_source import (
     assess,
     license_rating,
     license_risk,
@@ -191,7 +191,7 @@ def test_open_source_command(git_repo: GitRepo, capsys: pytest.CaptureFixture[st
 
 
 def test_mcp_lists_open_source_risks(git_repo: GitRepo) -> None:
-    from open_axis.mcp import repository_server  # noqa: PLC0415
+    from open_axis.agents.mcp import repository_server  # noqa: PLC0415
 
     repo = git_repo(
         {

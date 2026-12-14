@@ -7,16 +7,16 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from open_axis import sbom
-from open_axis.findings import Finding, Location
-from open_axis.findings_models import enabled
+from open_axis.core.findings import Finding, Location
+from open_axis.core.network import Client
 from open_axis.inventory import Dependency, inventory
-from open_axis.network import Client
-from open_axis.open_source import license_risk, shown_license
-from open_axis.open_source_change import _introduced
-from open_axis.open_source_data import enrich
-from open_axis.osv import Advisory, affects
-from open_axis.versions import Version
+from open_axis.open_source import sbom
+from open_axis.open_source.open_source import license_risk, shown_license
+from open_axis.open_source.open_source_change import _introduced
+from open_axis.open_source.open_source_data import enrich
+from open_axis.open_source.osv import Advisory, affects
+from open_axis.open_source.versions import Version
+from open_axis.security.findings_models import enabled
 
 
 def _found(files: dict[str, str]) -> list[Dependency]:
@@ -417,8 +417,8 @@ def test_unlooked_up_packages_keep_vulnerabilities_unmeasured() -> None:
 def test_deprecated_packages_are_critical_without_release_dates() -> None:
     from datetime import UTC, datetime  # noqa: PLC0415
 
-    from open_axis.open_source_data import releases  # noqa: PLC0415
-    from open_axis.registries import Package  # noqa: PLC0415
+    from open_axis.open_source.open_source_data import releases  # noqa: PLC0415
+    from open_axis.open_source.registries import Package  # noqa: PLC0415
 
     history = releases(
         Dependency("npm", "old", "1.0.0", "package-lock.json", locked=True),
@@ -430,7 +430,7 @@ def test_deprecated_packages_are_critical_without_release_dates() -> None:
 
 
 def test_spdx_export_links_packages_to_their_dependencies() -> None:
-    from open_axis.open_source import Assessment  # noqa: PLC0415
+    from open_axis.open_source.open_source import Assessment  # noqa: PLC0415
 
     express = Dependency(
         "npm", "express", "4.18.2", "package-lock.json", locked=True, requires=("accepts",)
@@ -532,8 +532,8 @@ def test_a_git_gem_brings_its_own_dependencies() -> None:
 
 
 def test_a_deprecated_package_without_dates_is_rated() -> None:
-    from open_axis.open_source import Assessment, ratings  # noqa: PLC0415
-    from open_axis.open_source_data import Releases  # noqa: PLC0415
+    from open_axis.open_source.open_source import Assessment, ratings  # noqa: PLC0415
+    from open_axis.open_source.open_source_data import Releases  # noqa: PLC0415
 
     history = Releases(None, None, "critical", None, None, None)
     dependency = Dependency("npm", "old", "1.0.0", "package-lock.json", locked=True)

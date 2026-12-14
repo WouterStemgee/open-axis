@@ -9,17 +9,17 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo, write
-from open_axis.analysis import (
+from open_axis.assessment.change import detect_change, run_check
+from open_axis.cli.cli import main
+from open_axis.core.config import load_config
+from open_axis.core.model import load_model
+from open_axis.maintainability.analysis import (
     analyse_sources,
     entanglement_findings,
     independence_findings,
     module_coupling_findings,
 )
-from open_axis.change import detect_change, run_check
-from open_axis.cli import main
-from open_axis.config import load_config
-from open_axis.model import load_model
-from open_axis.scope import ScopeRules
+from open_axis.sources.scope import ScopeRules
 
 
 def _callers(count: int, target: str = "core.util") -> dict[str, str]:

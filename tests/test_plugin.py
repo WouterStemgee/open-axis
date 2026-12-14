@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from open_axis.hooks import EVENTS, RUNTIMES
+from open_axis.agents.hooks import EVENTS, RUNTIMES
 
 ROOT = Path(__file__).parent.parent
 PLUGIN = ROOT / "plugins" / "open-axis"
@@ -153,7 +153,7 @@ def test_launcher_fails_open_for_hooks_with_a_wrong_engine(tmp_path: Path) -> No
 
 
 def test_the_architecture_explorer_agent_ships_with_the_nudge() -> None:
-    from open_axis.config import DEFAULTS  # noqa: PLC0415
+    from open_axis.core.config import DEFAULTS  # noqa: PLC0415
 
     agent = DEFAULTS["agent"]
     assert isinstance(agent, dict)

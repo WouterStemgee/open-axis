@@ -8,8 +8,7 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from open_axis.analysis import analyse_sources
-from open_axis.architecture import (
+from open_axis.architecture.architecture import (
     PathNotFoundError,
     Settings,
     analyse,
@@ -18,13 +17,14 @@ from open_axis.architecture import (
     modules_under,
     worst_view,
 )
-from open_axis.cli import main
-from open_axis.config import ConfigError, load_config
+from open_axis.cli.cli import main
+from open_axis.core.config import ConfigError, load_config
+from open_axis.core.layout import DEFINED, DIRECTORY, GROUP, Defined, Layout, layout_of, tree
+from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
-from open_axis.globs import names_any
-from open_axis.layout import DEFINED, DIRECTORY, GROUP, Defined, Layout, layout_of, tree
-from open_axis.model import load_model
-from open_axis.scope import ScopeRules
+from open_axis.maintainability.analysis import analyse_sources
+from open_axis.sources.globs import names_any
+from open_axis.sources.scope import ScopeRules
 
 
 def _call(module: str, function: str = "run") -> str:
@@ -386,7 +386,7 @@ def test_with_defined_components_a_directory_is_no_component() -> None:
 
 
 def test_group_errors_surface_when_the_graph_is_built(git_repo: GitRepo) -> None:
-    from open_axis.mcp import repository_server  # noqa: PLC0415
+    from open_axis.agents.mcp import repository_server  # noqa: PLC0415
 
     sources = {path: text.encode() for path, text in FILES.items()}
     layout = Layout(roots=("src",), groups=(Defined("src/db", ("api/",)),))

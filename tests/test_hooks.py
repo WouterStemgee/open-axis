@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, write
-from open_axis import hooks
-from open_axis.hooks import run_hook
+from open_axis.agents import hooks
+from open_axis.agents.hooks import run_hook
 
 COMPLEX = (
     "def complicated(a, b, c, d, e):\n"

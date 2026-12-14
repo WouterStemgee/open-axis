@@ -8,9 +8,9 @@ import re
 import pytest
 
 from conftest import GitRepo
-from open_axis.ai_inventory import catalog, categories, technologies
-from open_axis.cli import EXIT_OK, main
+from open_axis.cli.cli import EXIT_OK, main
 from open_axis.inventory import Dependency
+from open_axis.open_source.ai_inventory import catalog, categories, technologies
 
 _TYPES = {"npm", "pypi", "maven", "golang", "nuget", "gem", "composer", "cargo"}
 

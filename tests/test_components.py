@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from open_axis.components import (
+from open_axis.dependencies.graph import DependencyGraph, Reference
+from open_axis.maintainability.components import (
     CYCLIC,
     INDIRECT_CYCLIC,
     TRANSITIVE,
     entanglement,
     independence,
 )
-from open_axis.dependencies.graph import DependencyGraph, Reference
 
 
 def _violations(lines: dict[tuple[str, str], int]) -> set[tuple[str, str, str]]:
