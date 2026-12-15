@@ -250,19 +250,38 @@ def statement_tables(literal: str) -> list[tuple[str | None, str]]:
     the tables it joins. Empty when the literal is no SQL statement Open Axis recognises: its
     keywords are in upper case, or in lower case with a clause that a sentence would not have."""
     text = re.sub(r"'(?:[^']|'')*'", "''", literal)  # quoted values are not SQL
-    statement = next((match for pattern in _STATEMENTS if (match := pattern.search(text))), None)
+    statement = _statement(text)
     if statement is None or not _is_sql(statement, text):
         return []
+    return _tables([statement.group("table"), *_joined(statement, text)])
+
+
+def _statement(text: str) -> re.Match[str] | None:
+    """The first statement pattern that matches, in the order of `_STATEMENTS`."""
+    return next((match for pattern in _STATEMENTS if (match := pattern.search(text))), None)
+
+
+def _joined(statement: re.Match[str], text: str) -> list[str]:
+    """The tables joined in a statement, by joins written in the case of its verb."""
     case = str.isupper if statement.group("verb").isupper() else str.islower
-    joins = [join.group("table") for join in _JOIN.finditer(text) if case(join.group("word"))]
-    tables = []
-    for schema, table in (split_name(name) for name in [statement.group("table"), *joins]):
-        if table is None or table.lower() in _NOT_TABLES:
-            continue
-        if (schema or "").lower() in _SYSTEM_SCHEMAS or table.lower() in _SYSTEM_SCHEMAS:
-            continue
-        tables.append((schema, table))
-    return tables
+    return [join.group("table") for join in _JOIN.finditer(text) if case(join.group("word"))]
+
+
+def _tables(names: list[str]) -> list[tuple[str | None, str]]:
+    """Each name as schema and table, leaving out non-tables and system catalogs."""
+    found = (_table(name) for name in names)
+    return [table for table in found if table is not None]
+
+
+def _table(name: str) -> tuple[str | None, str] | None:
+    schema, table = split_name(name)
+    if table is None or table.lower() in _NOT_TABLES or _system(schema, table):
+        return None
+    return schema, table
+
+
+def _system(schema: str | None, table: str) -> bool:
+    return (schema or "").lower() in _SYSTEM_SCHEMAS or table.lower() in _SYSTEM_SCHEMAS
 
 
 def _is_sql(statement: re.Match[str], text: str) -> bool:
