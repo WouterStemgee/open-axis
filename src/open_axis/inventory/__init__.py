@@ -230,18 +230,30 @@ def _with_props(parsed: dict[str, list[Dependency]]) -> dict[str, list[Dependenc
     """Each .NET project with the package references of the `Directory.Build.props` files in its
     folder and above, as MSBuild imports them. Props files count on their own only when no project
     is below them."""
-    props = {
-        path: entries for path, entries in parsed.items() if PurePosixPath(path).name == _PROPS
-    }
-    result = {path: entries for path, entries in parsed.items() if path not in props}
+    props, result = _split_props(parsed)
     used: set[str] = set()
     for path in [path for path in result if path.endswith(_PROJECT_FILES)]:
-        folders = set(_folders(path))
-        imported = [prop for prop in props if str(PurePosixPath(prop).parent) in folders]
+        imported = _imported_props(path, props)
         used.update(imported)
         result[path] = [*result[path], *(entry for prop in imported for entry in props[prop])]
     result.update({path: entries for path, entries in props.items() if path not in used})
     return result
+
+
+def _split_props(
+    parsed: dict[str, list[Dependency]],
+) -> tuple[dict[str, list[Dependency]], dict[str, list[Dependency]]]:
+    """The `Directory.Build.props` files, and every other file."""
+    props = {
+        path: entries for path, entries in parsed.items() if PurePosixPath(path).name == _PROPS
+    }
+    return props, {path: entries for path, entries in parsed.items() if path not in props}
+
+
+def _imported_props(project: str, props: Mapping[str, list[Dependency]]) -> list[str]:
+    """The props files that MSBuild imports into a project: in its folder or above."""
+    folders = set(_folders(project))
+    return [prop for prop in props if str(PurePosixPath(prop).parent) in folders]
 
 
 @dataclass(frozen=True)
@@ -257,25 +269,55 @@ class _Known:
 def _resolved(known: _Known) -> list[Dependency]:
     """Every manifest's dependencies through its lockfile. A manifest whose lockfile exists but
     could not be read counts with its declared ranges, but is not reported as unlocked."""
-    manifests_of: dict[str, list[str]] = defaultdict(list)
-    found: list[Dependency] = []
+    found, manifests_of = _without_lockfiles(known)
     for path, entries in known.parsed.items():
-        if PurePosixPath(path).name in _LOCK_NAMES:
+        if _is_lockfile(path):
+            found += _through_lockfile((path, entries), (manifests_of.get(path), known))
+    return merged(found)
+
+
+def _is_lockfile(path: str) -> bool:
+    return PurePosixPath(path).name in _LOCK_NAMES
+
+
+def _without_lockfiles(known: _Known) -> tuple[list[Dependency], dict[str, list[str]]]:
+    """The dependencies of manifests without a readable lockfile, and the manifests that each
+    readable lockfile resolves."""
+    available = set(known.parsed) | known.unread
+    found: list[Dependency] = []
+    manifests_of: dict[str, list[str]] = defaultdict(list)
+    for path, entries in known.parsed.items():
+        if _is_lockfile(path):
             continue
-        lock = _lockfile_of(path, set(known.parsed) | known.unread)
+        lock = _lockfile_of(path, available)
         if lock is None or lock in known.unread:
-            found += [replace(entry, lockable=lock is None and entry.lockable) for entry in entries]
+            found += _unlocked(entries, lock)
         else:
             manifests_of[lock].append(path)
-    for path, entries in known.parsed.items():
-        if PurePosixPath(path).name in _LOCK_NAMES:
-            manifests = manifests_of.get(path)
-            declared = [entry for manifest in manifests or [] for entry in known.parsed[manifest]]
-            flat = PurePosixPath(path).name in _FLAT
-            reached = _production(entries, declared if manifests else None, flat=flat)
-            found += [entry for entry in reached if not entry.provided]
-            found += _unresolved(path, entries, (declared, known))
-    return merged(found)
+    return found, manifests_of
+
+
+def _unlocked(entries: list[Dependency], lock: str | None) -> list[Dependency]:
+    """A manifest's declared dependencies: lockable only when it has no lockfile at all."""
+    return [replace(entry, lockable=lock is None and entry.lockable) for entry in entries]
+
+
+def _through_lockfile(
+    lockfile: tuple[str, list[Dependency]], context: tuple[list[str] | None, _Known]
+) -> list[Dependency]:
+    """A lockfile's production dependencies, and the declared ones it does not have."""
+    path, entries = lockfile
+    manifests, known = context
+    declared = _declared(manifests or [], known)
+    flat = PurePosixPath(path).name in _FLAT
+    reached = _production(entries, declared if manifests else None, flat=flat)
+    found = [entry for entry in reached if not entry.provided]
+    return found + _unresolved(path, entries, (declared, known))
+
+
+def _declared(manifests: list[str], known: _Known) -> list[Dependency]:
+    """What a lockfile's manifests declare."""
+    return [entry for manifest in manifests for entry in known.parsed[manifest]]
 
 
 def _unresolved(
