@@ -11,6 +11,7 @@ import posixpath
 import re
 from collections import defaultdict
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 
 from tree_sitter import Node
 
@@ -56,36 +57,66 @@ def parse(source: str) -> ModuleSyntax:
     """Read the package, imports, top-level declarations and references of a Go file."""
     root = parser("go").parse(source.encode("utf-8")).root_node
     found = captures("go", _QUERY, root)
-    package = text(found["package"][0]) if found.get("package") else ""
-    imports = [_import(node) for node in found.get("import", [])]
     definitions = _declarations(root)
-    # Names bound inside functions shadow package names and package-level declarations alike.
-    shadowed = {text(node) for node in found.get("local", [])} | {
-        text(node) for node in found.get("spec", []) if not _top_level(node)
-    }
-    uses = [
-        Use(operand, (text(node.children[-1]),), line(node))
-        for node in found.get("selector", [])
-        if (operand := text(node.children[0])) not in shadowed and operand not in definitions
-    ]
-    uses += [
-        Use(name, (PACKAGE_SELF,), line(node))
-        for node in found.get("call", [])
-        if (name := text(node)) not in shadowed
-    ]
-    uses += [
-        Use(name, (PACKAGE_SELF,), line(node))
-        for node in found.get("type", [])
-        if (node.parent is None or node.parent.type not in ("qualified_type", "type_spec"))
-        and (name := text(node)) not in shadowed
-    ]
+    shadowed = _shadowed(found)
     return ModuleSyntax(
-        package=package,
-        imports=tuple(imports),
+        package=text(found["package"][0]) if found.get("package") else "",
+        imports=tuple(_import(node) for node in found.get("import", [])),
         definitions=definitions,
-        uses=tuple(uses),
+        uses=tuple(_uses(found, _Bound(shadowed, definitions))),
         shadowed=frozenset(shadowed),
     )
+
+
+Captured = dict[str, list[Node]]
+
+
+@dataclass(frozen=True)
+class _Bound:
+    """Names that refer to nothing in another package: bound inside a function, or declared at the
+    top level of the file."""
+
+    shadowed: set[str]
+    definitions: dict[str, int]
+
+    def free(self, operand: str) -> bool:
+        return operand not in self.shadowed and operand not in self.definitions
+
+
+def _shadowed(found: Captured) -> set[str]:
+    """Names bound inside functions: they shadow package names and package-level declarations."""
+    local = {text(node) for node in found.get("local", [])}
+    return local | {text(node) for node in found.get("spec", []) if not _top_level(node)}
+
+
+def _uses(found: Captured, bound: _Bound) -> list[Use]:
+    """Selectors on other packages, then calls and types within the package, in that order."""
+    return [
+        *_selector_uses(found.get("selector", []), bound),
+        *_package_uses(found.get("call", []), bound.shadowed),
+        *_package_uses([node for node in found.get("type", []) if _bare(node)], bound.shadowed),
+    ]
+
+
+def _selector_uses(nodes: list[Node], bound: _Bound) -> list[Use]:
+    return [
+        Use(operand, (text(node.children[-1]),), line(node))
+        for node in nodes
+        if bound.free(operand := text(node.children[0]))
+    ]
+
+
+def _package_uses(nodes: list[Node], shadowed: set[str]) -> list[Use]:
+    return [
+        Use(name, (PACKAGE_SELF,), line(node))
+        for node in nodes
+        if (name := text(node)) not in shadowed
+    ]
+
+
+def _bare(node: Node) -> bool:
+    """A type name on its own: not the name in a qualified type or a type declaration."""
+    return node.parent is None or node.parent.type not in ("qualified_type", "type_spec")
 
 
 def _top_level(spec: Node) -> bool:
@@ -189,29 +220,27 @@ class GoResolver:
 
     def references(self, path: str) -> Iterator[Reference]:
         syntax = self.modules[path]
+        own = self.declared.get((posixpath.dirname(path), syntax.package), {})
+        lookup = _Lookup(path, syntax, self._imported(syntax), own)
+        for use in syntax.uses:
+            found = lookup.resolve(use)
+            if found is not None and len(found[0]) == 1:
+                target = next(iter(found[0]))
+                yield Reference(use.line, target, self.modules[target].definitions.get(found[1]))
+
+    def _imported(self, syntax: ModuleSyntax) -> dict[str, dict[str, set[str]]]:
+        """The repository's packages that a file imports, by the name it uses for each."""
         imported: dict[str, dict[str, set[str]]] = {}
         for item in syntax.imports:
-            directory = self.directory(item.source) if item.kind == "import" else None
-            found = self._package(directory) if directory is not None else None
+            found = self._imported_package(item)
             if found is not None:
                 package, names = found
                 imported[item.local or package] = names
-        own = self.declared.get((posixpath.dirname(path), syntax.package), {})
-        for use in syntax.uses:
-            member = use.members[0] if use.members else None
-            if member == PACKAGE_SELF:
-                if use.name in syntax.definitions or use.name in syntax.shadowed:
-                    continue
-                paths = own.get(use.name, set()) - {path}
-                name = use.name
-            elif use.name in imported and member is not None:
-                paths = imported[use.name].get(member, set())
-                name = member
-            else:
-                continue
-            if len(paths) == 1:
-                target = next(iter(paths))
-                yield Reference(use.line, target, self.modules[target].definitions.get(name))
+        return imported
+
+    def _imported_package(self, item: Import) -> tuple[str, dict[str, set[str]]] | None:
+        directory = self.directory(item.source) if item.kind == "import" else None
+        return self._package(directory) if directory is not None else None
 
     def externals(self, path: str) -> set[str]:
         """Imported modules from outside the repository and the standard library."""
@@ -236,3 +265,26 @@ class GoResolver:
         if import_path.startswith(_KNOWN_HOSTS):
             return "/".join(import_path.split("/")[:3])
         return import_path
+
+
+@dataclass(frozen=True)
+class _Lookup:
+    """Where the uses in one file lead: the files that declare each name, and the name."""
+
+    path: str
+    syntax: ModuleSyntax
+    imported: Mapping[str, Mapping[str, set[str]]]
+    own: Mapping[str, set[str]]
+
+    def resolve(self, use: Use) -> tuple[set[str], str] | None:
+        member = use.members[0] if use.members else None
+        if member == PACKAGE_SELF:
+            return self._in_package(use)
+        if use.name in self.imported and member is not None:
+            return self.imported[use.name].get(member, set()), member
+        return None
+
+    def _in_package(self, use: Use) -> tuple[set[str], str] | None:
+        if use.name in self.syntax.definitions or use.name in self.syntax.shadowed:
+            return None
+        return self.own.get(use.name, set()) - {self.path}, use.name
