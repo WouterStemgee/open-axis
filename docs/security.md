@@ -133,8 +133,34 @@ ancestors.
 | `reliability-top10` (default for reliability) | Open Axis's own categories, mapped from CWE |
 | `iso-5055-reliability` | CWE view 1305, CISQ reliability measures |
 
-`pci-dss-4`, `owasp-asvs-5` and `owasp-lcnc-top10` follow once a published CWE mapping exists to
-build them from. The `owasp-asvs-4` data file is derived from OWASP ASVS, which is licensed
+Open Axis ships no model for PCI DSS 4.0.1, OWASP ASVS 5.0 or the OWASP Low-Code/No-Code Top 10:
+none of them has a published CWE mapping to build one from ([ADR 0019](adr/0019-team-security-models.md)).
+If your team holds one, for example from your scanner vendor, put it in the repository and point
+`security.model_file` at it:
+
+```json
+{
+  "model": "pci-dss-4-team",
+  "source": "Our scanner vendor's PCI DSS 4.0.1 mapping, 2026 edition",
+  "categories": {
+    "6.2.4-injection": "Injection attacks",
+    "6.2.4-crypto": "Attacks on cryptography usage"
+  },
+  "cwe": { "89": ["6.2.4-injection"], "78": ["6.2.4-injection"], "327": ["6.2.4-crypto"] }
+}
+```
+
+```toml
+[security]
+model_file = "compliance/pci-dss-4.json"
+```
+
+A CWE that the file does not list takes the categories of its nearest listed ancestor, as in the
+shipped models, so CWE-564 (SQL injection through Hibernate) counts as injection here. A file with a
+problem stops the run with an error that says what is wrong. Its source and category titles appear
+in reports and agent output quoted, as text from the repository.
+
+The `owasp-asvs-4` data file is derived from OWASP ASVS, which is licensed
 CC BY-SA 4.0, and is distributed under that licence (NOTICE, `LICENSES/CC-BY-SA-4.0.txt`); the
 rest of Open Axis stays Apache-2.0.
 

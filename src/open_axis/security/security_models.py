@@ -16,7 +16,7 @@ from importlib import resources
 from typing import Any
 
 from open_axis.core.findings import Finding, Measure
-from open_axis.security.cwe_ancestry import inherited, research_parents
+from open_axis.security.cwe_ancestry import Ancestry, research_parents
 from open_axis.security.security import severity_from_score
 
 
@@ -33,9 +33,12 @@ class CategoryModel:
 
     def categories_of(self, cwe: int) -> tuple[str, ...]:
         listed = self.cwe.get(str(cwe))
-        if listed is not None or not self.inherits:
-            return listed or ()
-        found = inherited([research_parents()], str(cwe), self.cwe)
+        if listed is None and self.inherits:
+            return self._inherited(str(cwe))
+        return listed or ()
+
+    def _inherited(self, cwe: str) -> tuple[str, ...]:
+        found = Ancestry(self.cwe, [research_parents()]).inherited(cwe)
         return tuple(identifier for identifier in self.categories if identifier in found)
 
 

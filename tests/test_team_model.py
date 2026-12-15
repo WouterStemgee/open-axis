@@ -14,7 +14,7 @@ from open_axis.assessment.system import working_snapshot
 from open_axis.core.config import ConfigError, load_config
 from open_axis.core.findings import Finding, Location
 from open_axis.core.model import load_model
-from open_axis.security.cwe_ancestry import inherited
+from open_axis.security.cwe_ancestry import Ancestry
 from open_axis.security.findings_models import analyse
 from open_axis.security.security_models import categorize
 from open_axis.security.team_model import load, model_for
@@ -98,6 +98,8 @@ def test_mcp_uses_the_team_model_unless_a_shipped_one_is_named(git_repo: GitRepo
         ({**MODEL, "categories": {"bad id!": "x"}}, "needs an identifier and a title"),
         ({**MODEL, "cwe": {"sql": ["6.2.4-a"]}}, "'sql' is not a CWE number"),
         ({**MODEL, "cwe": {"89": ["6.2.4-z"]}}, "must list categories the file defines"),
+        ({**MODEL, "cwe": {"89": [{"nested": 1}]}}, "must list categories the file defines"),
+        ({**MODEL, "categories": {"A": 7}}, "needs an identifier and a title"),
         ({**MODEL, "cwe": {}}, "cwe must map 1 to"),
     ],
 )
@@ -136,7 +138,8 @@ def test_inheritance_prefers_primary_parents_then_the_lowest_cwe() -> None:
     parents = {"9": [("5", False), ("7", True)], "7": [("3", True)], "5": [("2", True)]}
     listed = {"3": ["primary line"], "5": ["other"], "2": ["far"], "4": ["unrelated"]}
 
-    assert inherited([parents], "9", listed) == {"primary line"}
-    assert inherited([parents], "9", {"5": ["other"], "6": ["x"]}) == {"other"}
-    assert inherited([{"9": [("6", True), ("5", True)]}], "9", {"5": ["a"], "6": ["b"]}) == {"a"}
-    assert inherited([parents], "1", listed) == set()
+    assert Ancestry(listed, [parents]).inherited("9") == {"primary line"}
+    assert Ancestry({"5": ["other"], "6": ["x"]}, [parents]).inherited("9") == {"other"}
+    level = {"9": [("6", True), ("5", True)]}
+    assert Ancestry({"5": ["a"], "6": ["b"]}, [level]).inherited("9") == {"a"}
+    assert Ancestry(listed, [parents]).inherited("1") == set()

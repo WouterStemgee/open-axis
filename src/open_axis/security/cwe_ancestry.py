@@ -12,48 +12,61 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import cache
 from importlib import resources
+from itertools import product
 from typing import Any
 
 MAX_ANCESTRY = 6  # generations searched upwards
 Parents = Mapping[str, Sequence[tuple[str, bool]]]  # CWE -> (parent CWE, is the primary parent)
 
 
-def inherited(
-    hierarchies: Iterable[Parents], cwe: str, listed: Mapping[str, Iterable[str]]
-) -> set[str]:
-    """The categories of the nearest ancestor of `cwe` that `listed` names, or none."""
-    for parents in hierarchies:
-        for primary_only in (True, False):
-            found = _nearest(parents, cwe, listed, primary_only=primary_only)
+@dataclass(frozen=True)
+class Ancestry:
+    """The CWEs a model lists with their categories, and the hierarchies searched upwards."""
+
+    listed: Mapping[str, Iterable[str]]
+    hierarchies: Sequence[Parents]
+
+    def inherited(self, cwe: str) -> set[str]:
+        """The categories of the nearest listed ancestor of `cwe`, or none."""
+        for parents, primary_only in product(self.hierarchies, (True, False)):
+            found = self._nearest(_Lines(parents, primary_only), cwe)
             if found:
                 return found
-    return set()
+        return set()
+
+    def _nearest(self, lines: _Lines, cwe: str) -> set[str]:
+        frontier, seen = {cwe}, {cwe}
+        for _ in range(MAX_ANCESTRY):
+            frontier = lines.up(frontier) - seen
+            seen |= frontier
+            if named := self._first_listed(frontier):
+                return set(self.listed[named])
+            if not frontier:
+                break
+        return set()
+
+    def _first_listed(self, nodes: set[str]) -> str | None:
+        """The listed CWE with the lowest number among `nodes`."""
+        return min((node for node in nodes if self.listed.get(node)), key=int, default=None)
 
 
-def _nearest(
-    parents: Parents, cwe: str, listed: Mapping[str, Iterable[str]], *, primary_only: bool
-) -> set[str]:
-    frontier, seen = {cwe}, {cwe}
-    for _ in range(MAX_ANCESTRY):
-        frontier = _up(parents, frontier, primary_only=primary_only) - seen
-        seen |= frontier
-        named = sorted((node for node in frontier if listed.get(node)), key=int)
-        if named:
-            return set(listed[named[0]])
-        if not frontier:
-            return set()
-    return set()
+@dataclass(frozen=True)
+class _Lines:
+    """One hierarchy's ChildOf relations, all of them or only the primary ones."""
 
+    parents: Parents
+    primary_only: bool
 
-def _up(parents: Parents, nodes: set[str], *, primary_only: bool) -> set[str]:
-    return {
-        parent
-        for node in nodes
-        for parent, primary in parents.get(node, ())
-        if primary or not primary_only
-    }
+    def up(self, nodes: set[str]) -> set[str]:
+        return {
+            parent
+            for node in nodes
+            for parent, primary in self.parents.get(node, ())
+            if primary or not self.primary_only
+        }
 
 
 @cache

@@ -16,8 +16,11 @@ Usage (needs network access once, to download the catalog and ASVS):
     python scripts/build_security_models.py --download
     python scripts/build_security_models.py --catalog path/to/cwec_v5.0.xml --asvs path/to/asvs.json
 
-The output in `src/open_axis/data/security_models/` is committed; Open Axis never downloads it at
-run time.
+It also writes the Research Concepts view's ChildOf relations to
+`src/open_axis/data/cwe-research-parents.json`, along which team models (`security.model_file`)
+inherit at run time; both use `open_axis.security.cwe_ancestry`.
+
+The output in `src/open_axis/data/` is committed; Open Axis never downloads it at run time.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from open_axis.security.cwe_ancestry import inherited
+from open_axis.security.cwe_ancestry import Ancestry
 
 CATALOG_URL = "https://cwe.mitre.org/data/xml/cwec_latest.xml.zip"
 OUTPUT = Path(__file__).resolve().parent.parent / "src" / "open_axis" / "data" / "security_models"
@@ -224,9 +227,10 @@ def _from_weaknesses(catalog: Catalog, view: str, how: str) -> Built:
 
 
 def _inherited(catalog: Catalog, cwe: str, direct: dict[str, set[str]], view: str) -> set[str]:
-    """The categories of the nearest ancestor that the view lists (open_axis.security.cwe_ancestry)."""
+    """The categories of the nearest ancestor that the view lists (`cwe_ancestry`)."""
     own = [view] if view and view != RESEARCH_VIEW and view in catalog.parents else []
-    return inherited([catalog.parents[hierarchy] for hierarchy in [*own, RESEARCH_VIEW]], cwe, direct)
+    hierarchies = [catalog.parents[hierarchy] for hierarchy in [*own, RESEARCH_VIEW]]
+    return Ancestry(direct, hierarchies).inherited(cwe)
 
 
 def research_parents(catalog: Catalog) -> dict[str, object]:

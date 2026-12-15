@@ -8,6 +8,19 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- Team security models: `security.model_file` names a team's own CWE-to-category file in the
+  repository, for standards with no published CWE mapping such as PCI DSS 4.0.1 or OWASP ASVS 5.0.
+  CWEs it does not list inherit along the Research Concepts view, as in the shipped models; its
+  source and category titles appear only quoted (SPEC §9.3.2, ADR 0019).
+
+### Removed
+
+- The planned security models `pci-dss-4`, `owasp-asvs-5` and `owasp-lcnc-top10` are no longer
+  in the specification: none has a published CWE mapping to build it from. Use a team model
+  instead (ADR 0019).
+
 ## [0.10.0] - 2026-12-14
 
 ### Added

@@ -48,10 +48,10 @@ def _loaded(target: str, _modified: int) -> CategoryModel:
     data = _read(Path(target))
     categories = _categories(data["categories"])
     return CategoryModel(
-        _text(data, "model", _NAME),
-        quoted(_text(data, "source")) or "",
+        _name(data["model"]),
+        quoted(_text("source", data["source"])) or "",
         {identifier: quoted(title) or "" for identifier, title in categories.items()},
-        _mapping(data["cwe"], categories),
+        _Mapping(categories).of(data["cwe"]),
         inherits=True,
     )
 
@@ -74,6 +74,11 @@ def _read(target: Path) -> dict[str, Any]:  # Any: JSON, checked field by field 
         data = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError) as error:
         raise ConfigError(f"{KEY}: not a JSON file ({type(error).__name__})") from error
+    return _shaped(data)
+
+
+def _shaped(data: Any) -> dict[str, Any]:  # Any: JSON
+    """An object with the required fields and no others."""
     if not isinstance(data, dict) or not {"model", "source", "categories", "cwe"} <= set(data):
         raise ConfigError(f"{KEY}: expected an object with model, source, categories and cwe")
     if unknown := sorted(set(data) - _FIELDS):
@@ -81,30 +86,55 @@ def _read(target: Path) -> dict[str, Any]:  # Any: JSON, checked field by field 
     return data
 
 
-def _text(data: dict[str, Any], field: str, pattern: re.Pattern[str] | None = None) -> str:
-    value = data[field]
+def _text(field: str, value: Any) -> str:  # Any: JSON
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{KEY}: {field} must be a non-empty string")
-    if pattern is not None and not pattern.fullmatch(value):
-        raise ConfigError(f"{KEY}: {field} must match {pattern.pattern}")
     return value
+
+
+def _name(value: Any) -> str:  # Any: JSON
+    if not _NAME.fullmatch(_text("model", value)):
+        raise ConfigError(f"{KEY}: model must match {_NAME.pattern}")
+    return str(value)
 
 
 def _categories(value: Any) -> dict[str, str]:  # Any: JSON
     if not isinstance(value, dict) or not 0 < len(value) <= MAX_CATEGORIES:
         raise ConfigError(f"{KEY}: categories must map 1 to {MAX_CATEGORIES} identifiers to titles")
-    for identifier, title in value.items():
-        if not _CATEGORY.fullmatch(identifier) or not isinstance(title, str) or not title:
-            raise ConfigError(
-                f"{KEY}: category {identifier[:40]!r} needs an identifier and a title"
-            )
-    return dict(value)
+    return {_category(identifier): _title(identifier, title) for identifier, title in value.items()}
 
 
-def _mapping(value: Any, categories: dict[str, str]) -> dict[str, tuple[str, ...]]:  # Any: JSON
-    if not isinstance(value, dict) or not 0 < len(value) <= MAX_CWES:
-        raise ConfigError(f"{KEY}: cwe must map 1 to {MAX_CWES} CWE numbers to categories")
-    return {_cwe(key): _named(key, listed, categories) for key, listed in value.items()}
+def _category(identifier: str) -> str:
+    if not _CATEGORY.fullmatch(identifier):
+        raise ConfigError(f"{KEY}: category {identifier[:40]!r} needs an identifier and a title")
+    return identifier
+
+
+def _title(identifier: str, title: Any) -> str:  # Any: JSON
+    if not isinstance(title, str) or not title.strip():
+        raise ConfigError(f"{KEY}: category {identifier[:40]!r} needs an identifier and a title")
+    return title
+
+
+class _Mapping:
+    """CWE numbers and the categories of the file they belong to."""
+
+    def __init__(self, categories: dict[str, str]) -> None:
+        self._categories = categories
+
+    def of(self, value: Any) -> dict[str, tuple[str, ...]]:  # Any: JSON
+        if not isinstance(value, dict) or not 0 < len(value) <= MAX_CWES:
+            raise ConfigError(f"{KEY}: cwe must map 1 to {MAX_CWES} CWE numbers to categories")
+        return {_cwe(key): self._named(key, listed) for key, listed in value.items()}
+
+    def _named(self, key: str, listed: Any) -> tuple[str, ...]:  # Any: JSON
+        if not _is_names(listed) or not set(listed) <= set(self._categories):
+            raise ConfigError(f"{KEY}: cwe {key[:40]!r} must list categories the file defines")
+        return tuple(identifier for identifier in self._categories if identifier in listed)
+
+
+def _is_names(value: Any) -> bool:  # Any: JSON
+    return isinstance(value, list) and bool(value) and all(isinstance(item, str) for item in value)
 
 
 def _cwe(key: str) -> str:
@@ -112,9 +142,3 @@ def _cwe(key: str) -> str:
     if not _CWE.fullmatch(number):
         raise ConfigError(f"{KEY}: {key[:40]!r} is not a CWE number")
     return number
-
-
-def _named(key: str, listed: Any, categories: dict[str, str]) -> tuple[str, ...]:  # Any: JSON
-    if not isinstance(listed, list) or not listed or not all(item in categories for item in listed):
-        raise ConfigError(f"{KEY}: cwe {key[:40]!r} must list categories the file defines")
-    return tuple(identifier for identifier in categories if identifier in listed)
