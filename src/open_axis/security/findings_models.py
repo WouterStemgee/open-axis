@@ -33,7 +33,8 @@ from open_axis.security.security import (
     masked,
     rating,
 )
-from open_axis.security.security_models import categories_of, categorize, scored, source_of
+from open_axis.security.security_models import categorize, scored
+from open_axis.security.team_model import model_for
 from open_axis.sources.globs import matches_any
 from open_axis.sources.scope import Category
 from open_axis.triage import triage
@@ -171,12 +172,12 @@ def _settle(run: _Run, ordered: list[Finding], result: ModelFindings) -> None:
     """Categories, triage and, for security, deadlines; and which model categorised them."""
     config, model = run.config, run.model
     result.analysed.append(f"{model}/manual")
-    result.findings = triage.apply(_classified(ordered, config, model), triage.read(run.repo))
+    result.findings = triage.apply(_classified(ordered, run), triage.read(run.repo))
     if model == "security":
         result.deadlines = deadlines(run.repo, result.findings, config.get("security", "sla_days"))
-    result.model_name = str(config.get(model, "model"))
-    result.model_source = source_of(result.model_name)
-    result.categories = categories_of(result.model_name)
+    chosen = model_for(config, model, run.repo)
+    result.model_name, result.model_source = chosen.name, chosen.source
+    result.categories = dict(chosen.categories)
 
 
 def _imported_in_scope(snapshot: Snapshot, config: Config, finding: Finding) -> bool:
@@ -325,7 +326,7 @@ def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     introduced = _introduced(scan, change, (base, work))
     introduced += _committed(scan, committed, {finding.fingerprint for finding in introduced})
     fixed = _fixed(scan, (base, work))
-    return _classified(introduced, config, model), _classified(fixed, config, model)
+    return _classified(introduced, scan), _classified(fixed, scan)
 
 
 def _scanned(scan: _ChangeScan, snapshot: Snapshot, *, use_base: bool) -> _Side:
@@ -388,12 +389,12 @@ def _fixed(scan: _ChangeScan, sides: tuple[_Side, _Side]) -> list[Finding]:
     ]
 
 
-def _classified(found: list[Finding], config: Config, model: str) -> list[Finding]:
+def _classified(found: list[Finding], scope: _Run | _ChangeScan) -> list[Finding]:
     """Categories from the configured model; for security, the CWE benchmark severity."""
-    categorized = categorize(found, str(config.get(model, "model")))
-    if model != "security":
+    categorized = categorize(found, model_for(scope.config, scope.model, scope.repo))
+    if scope.model != "security":
         return categorized
-    return scored(categorized, str(config.get("project", "deployment")))
+    return scored(categorized, str(scope.config.get("project", "deployment")))
 
 
 def _content_lines(content_of: Callable[[str], bytes | None]) -> scanners.LinesOf:

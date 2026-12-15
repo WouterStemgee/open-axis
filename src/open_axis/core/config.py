@@ -9,7 +9,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from open_axis.core.rating import BEST, WORST
@@ -77,6 +77,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "security": {
         "model": "owasp-top10-2021",
+        "model_file": "",  # a team's own CWE-to-category file in the repository (SPEC §9.3.2)
         "scanners": [],
         "rules": [],
         "include": [],
@@ -196,6 +197,7 @@ def load_config(repo: Path, environ: Mapping[str, str] | None = None) -> Config:
     _check_architecture(merged["architecture"])
     _check_sla(merged["security"]["sla_days"])
     _check_open_source(merged["open_source"])
+    _check_model_file(merged["security"]["model_file"])
     return Config(merged, source)
 
 
@@ -308,6 +310,13 @@ OPEN_SOURCE_DIMENSIONS = (
     "management",
 )
 _EXCLUDE_SELECTORS = ("purl", "path", "advisory", "license", "dimension")
+
+
+def _check_model_file(path: str) -> None:
+    """A team model file is a path inside the repository; its content is checked when it is read."""
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    if path and (path.startswith(("/", "\\")) or ":" in path or ".." in parts):
+        raise ConfigError("security.model_file: expected a path inside the repository")
 
 
 def _check_open_source(section: Mapping[str, Any]) -> None:

@@ -1,49 +1,60 @@
 """Security and reliability models: categories for findings by their CWE (SPEC §9.3.2, §9.4).
 
 The mappings are data files built by `scripts/build_security_models.py` from views MITRE publishes
-in the CWE catalog (reliability-top10 is Open Axis's own). A finding's categories are those of
-its CWEs; findings without a mapped CWE form one more category in the rating.
+in the CWE catalog (reliability-top10 is Open Axis's own), or a team's own file (`team_model`). A
+finding's categories are those of its CWEs; findings without a mapped CWE form one more category in
+the rating.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
-from dataclasses import replace
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from functools import cache
 from importlib import resources
 from typing import Any
 
 from open_axis.core.findings import Finding, Measure
+from open_axis.security.cwe_ancestry import inherited, research_parents
 from open_axis.security.security import severity_from_score
 
 
+@dataclass(frozen=True)
+class CategoryModel:
+    """A model's categories and the categories of each CWE it lists. A team model's unlisted CWEs
+    inherit along the Research Concepts view; the shipped files list their inherited CWEs."""
+
+    name: str
+    source: str
+    categories: Mapping[str, str]
+    cwe: Mapping[str, tuple[str, ...]]
+    inherits: bool = False
+
+    def categories_of(self, cwe: int) -> tuple[str, ...]:
+        listed = self.cwe.get(str(cwe))
+        if listed is not None or not self.inherits:
+            return listed or ()
+        found = inherited([research_parents()], str(cwe), self.cwe)
+        return tuple(identifier for identifier in self.categories if identifier in found)
+
+
 @cache
-def _data(name: str) -> dict[str, Any]:
+def shipped(name: str) -> CategoryModel:
+    """A model that ships with Open Axis, by name."""
     resource = resources.files("open_axis").joinpath("data", "security_models", f"{name}.json")
     data: dict[str, Any] = json.loads(resource.read_text(encoding="utf-8"))
-    return data
+    mapping = {cwe: tuple(found) for cwe, found in data["cwe"].items()}
+    return CategoryModel(name, data["source"], data["categories"], mapping)
 
 
-def categories_of(name: str) -> dict[str, str]:
-    """A model's categories: identifier and title."""
-    categories: dict[str, str] = _data(name)["categories"]
-    return categories
-
-
-def source_of(name: str) -> str:
-    source: str = _data(name)["source"]
-    return source
-
-
-def categorize(findings: Iterable[Finding], name: str) -> list[Finding]:
+def categorize(findings: Iterable[Finding], model: CategoryModel) -> list[Finding]:
     """Give findings the categories their CWEs have in a model."""
-    mapping: dict[str, list[str]] = _data(name)["cwe"]
     return [
         replace(
             finding,
             categories=tuple(
-                sorted({category for cwe in finding.cwe for category in mapping.get(str(cwe), ())})
+                sorted({category for cwe in finding.cwe for category in model.categories_of(cwe)})
             ),
         )
         for finding in findings
