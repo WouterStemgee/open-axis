@@ -16,8 +16,11 @@ Usage (needs network access once, to download the catalog and ASVS):
     python scripts/build_security_models.py --download
     python scripts/build_security_models.py --catalog path/to/cwec_v5.0.xml --asvs path/to/asvs.json
 
-The output in `src/open_axis/data/security_models/` is committed; Open Axis never downloads it at
-run time.
+It also writes the Research Concepts view's ChildOf relations to
+`src/open_axis/data/cwe-research-parents.json`, along which team models (`security.model_file`)
+inherit at run time; both use `open_axis.security.cwe_ancestry`.
+
+The output in `src/open_axis/data/` is committed; Open Axis never downloads it at run time.
 """
 
 from __future__ import annotations
@@ -34,10 +37,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from open_axis.security.cwe_ancestry import Ancestry
+
 CATALOG_URL = "https://cwe.mitre.org/data/xml/cwec_latest.xml.zip"
 OUTPUT = Path(__file__).resolve().parent.parent / "src" / "open_axis" / "data" / "security_models"
 RESEARCH_VIEW = "1000"
-MAX_ANCESTRY = 6
 
 # model name -> (view ID, how categories are formed)
 #   "groupings": each grouping member of the view is a category ("A01:2021 - ...")
@@ -223,38 +227,26 @@ def _from_weaknesses(catalog: Catalog, view: str, how: str) -> Built:
 
 
 def _inherited(catalog: Catalog, cwe: str, direct: dict[str, set[str]], view: str) -> set[str]:
-    """The categories of the nearest ancestor that the view lists."""
-    hierarchies = [view] if view and view != RESEARCH_VIEW and view in catalog.parents else []
-    for hierarchy in [*hierarchies, RESEARCH_VIEW]:
-        for primary_only in (True, False):
-            found = _nearest(catalog.parents[hierarchy], cwe, direct, primary_only=primary_only)
-            if found:
-                return found
-    return set()
+    """The categories of the nearest ancestor that the view lists (`cwe_ancestry`)."""
+    own = [view] if view and view != RESEARCH_VIEW and view in catalog.parents else []
+    hierarchies = [catalog.parents[hierarchy] for hierarchy in [*own, RESEARCH_VIEW]]
+    return Ancestry(direct, hierarchies).inherited(cwe)
 
 
-def _nearest(
-    parents: dict[str, list[tuple[str, bool]]],
-    cwe: str,
-    direct: dict[str, set[str]],
-    *,
-    primary_only: bool,
-) -> set[str]:
-    frontier, seen = {cwe}, {cwe}
-    for _ in range(MAX_ANCESTRY):
-        frontier = {
-            parent
-            for node in frontier
-            for parent, primary in parents.get(node, ())
-            if primary or not primary_only
-        } - seen
-        seen |= frontier
-        listed = sorted((node for node in frontier if direct.get(node)), key=int)
-        if listed:
-            return set(direct[listed[0]])
-        if not frontier:
-            return set()
-    return set()
+def research_parents(catalog: Catalog) -> dict[str, object]:
+    """The Research Concepts view's ChildOf relations, for team models loaded at run time."""
+    parents = catalog.parents[RESEARCH_VIEW]
+    return {
+        "source": f"MITRE CWE {catalog.version} ({catalog.date}), view {RESEARCH_VIEW}: ChildOf",
+        "parents": {
+            cwe: [[parent, primary] for parent, primary in sorted(links, key=_link_order)]
+            for cwe, links in sorted(parents.items(), key=lambda item: int(item[0]))
+        },
+    }
+
+
+def _link_order(link: tuple[str, bool]) -> tuple[bool, int]:
+    return (not link[1], int(link[0]))
 
 
 def _load_asvs(path: Path | None) -> dict[str, Any]:
@@ -281,6 +273,10 @@ def main() -> int:
         target = OUTPUT / f"{model}.json"
         target.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"{target.name}: {len(data['categories'])} categories, {len(data['cwe'])} CWEs")
+    hierarchy = research_parents(catalog)
+    target = OUTPUT.parent / "cwe-research-parents.json"
+    target.write_text(json.dumps(hierarchy, indent=1) + "\n", encoding="utf-8")
+    print(f"{target.name}: {len(hierarchy['parents'])} CWEs with parents")  # type: ignore[arg-type]
     return 0
 
 

@@ -37,6 +37,7 @@ from open_axis.security.deadlines import summary
 from open_axis.security.findings_models import ModelFindings, enabled
 from open_axis.security.security import FINDINGS_MODELS, OPEN_STATUSES
 from open_axis.security.security_models import categorize
+from open_axis.security.team_model import model_for
 from open_axis.sources.scope import Category
 from open_axis.triage import triage
 
@@ -189,7 +190,7 @@ def _add_vulnerabilities(
     their categories and triage status."""
     found = categorize(
         enabled(config, "security", open_source.vulnerability_findings(health.assessments)),
-        str(config.get("security", "model")),
+        model_for(config, "security", repo),
     )
     security.findings = sorted(
         [*security.findings, *triage.apply(found, triage.read(repo))],

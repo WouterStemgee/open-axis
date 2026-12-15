@@ -29,7 +29,8 @@ from open_axis.core.model import Model, load_model
 from open_axis.reports.report import render_json
 from open_axis.security.deadlines import deadlines
 from open_axis.security.security import FINDINGS_MODELS, OPEN_STATUSES
-from open_axis.security.security_models import categorize
+from open_axis.security.security_models import CategoryModel, categorize, shipped
+from open_axis.security.team_model import model_for
 from open_axis.sources.languages import language_for
 from open_axis.triage.triage import (
     Decision,
@@ -299,22 +300,31 @@ class _FindingsQuery:
     """The validated arguments of a findings-model tool."""
 
     minimum: str
-    chosen: str  # the security or reliability model whose categories are shown
+    chosen: CategoryModel  # the security or reliability model whose categories are shown
     statuses: Collection[str]  # as given, like before
     prefix: str | None
     limit: int
 
 
+def _chosen_model(
+    context: _Context, model: tuple[str, tuple[str, ...]], requested: str | None
+) -> CategoryModel:
+    """A shipped model the caller names, else the configured one (perhaps a team model)."""
+    name, choices = model
+    if not requested:
+        return model_for(context.config(), name, context.repo)
+    if requested not in choices:
+        raise ToolError(f"model must be one of {', '.join(choices)}")
+    return shipped(requested)
+
+
 def _findings_query(
     context: _Context, model: tuple[str, tuple[str, ...]], arguments: dict[str, Any]
 ) -> _FindingsQuery:
-    name, choices = model
     minimum = arguments.get("severity_min") or "low"
     if minimum not in SEVERITY_LEVELS:
         raise ToolError(f"severity_min must be one of {', '.join(SEVERITY_LEVELS)}")
-    chosen = arguments.get("model") or str(context.config().get(name, "model"))
-    if chosen not in choices:
-        raise ToolError(f"model must be one of {', '.join(choices)}")
+    chosen = _chosen_model(context, model, arguments.get("model"))
     limit = arguments.get("limit") or 25
     if not isinstance(limit, int) or not 1 <= limit <= FINDINGS_LIMIT:
         raise ToolError(f"limit must be between 1 and {FINDINGS_LIMIT}")
@@ -369,7 +379,7 @@ def _findings_model_tool(context: _Context, model: str) -> Tool:
             _add_deadlines(context, listed, findings)
         return {
             "model": model,
-            "categories_from": query.chosen,
+            "categories_from": query.chosen.name,
             "total": len(findings),
             "truncated": len(findings) > query.limit,
             "findings": listed,

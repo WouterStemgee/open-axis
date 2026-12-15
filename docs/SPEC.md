@@ -874,11 +874,24 @@ the configured **security model**:
 | `cwe-top25` | the current CWE Top 25 Most Dangerous Software Weaknesses |
 | `iso-5055-security` | ISO/IEC 5055 security weaknesses |
 | `owasp-asvs-4` | OWASP ASVS 4.0 chapters (V1–V14), from the CWEs of ASVS 4.0.3's requirements |
-| `pci-dss-4` (planned) | PCI DSS 4.0.1 requirement 6 secure-coding topics |
-| `owasp-asvs-5` (planned) | OWASP ASVS 5.0 chapters |
-| `owasp-lcnc-top10` (planned) | OWASP Low-Code/No-Code Top 10 |
+| a team model (`security.model_file`) | the team's own categories, from its own CWE mapping |
 
-The planned models follow once a published CWE mapping exists to build them from. Mappings are data
+Open Axis ships a model only when a published CWE mapping exists to build it from. PCI DSS 4.0.1,
+OWASP ASVS 5.0 and the OWASP Low-Code/No-Code Top 10 have none: ASVS 5.0 dropped the CWEs of its
+requirements, OpenCRE links ASVS 4.0.3 only and links PCI DSS requirement 6.2.4 to no CWE, and the
+Low-Code/No-Code Top 10 names none ([ADR 0019](adr/0019-team-security-models.md)). A team that
+holds such a mapping, for example from its scanner vendor, uses it as a **team model**:
+`security.model_file` names a JSON file in the repository with `model` (a name of lowercase
+letters, digits, `.`, `_` and `-`), `source` (where the mapping comes from), `categories` (1–200
+identifiers of letters, digits, `.`, `_` and `-`, each with a title), `cwe` (1–5,000 CWE numbers,
+`89` or `CWE-89`, each with the categories it belongs to) and optionally `license`. It replaces
+`security.model`, is at most 1 MB, must lie inside the repository, and is checked when it is read:
+a problem is a configuration error that names `security.model_file`. A CWE the file does not list
+takes the categories of its nearest listed ancestor along the Research Concepts view, as below; the
+view's ChildOf relations ship with Open Axis (`src/open_axis/data/cwe-research-parents.json`). Its
+source and category titles are repository text and appear only quoted ([§16](#16-security-and-privacy)).
+
+Mappings are data
 files under `src/open_axis/data/security_models/`, built from MITRE's CWE views (and, for
 `owasp-asvs-4`, from the CWEs that OWASP ASVS 4.0.3's machine-readable release lists per
 requirement) by `scripts/build_security_models.py`, each citing its source. The `owasp-asvs-4`
@@ -1649,6 +1662,7 @@ process_metrics = true
 
 [security]
 model = "owasp-top10-2021"
+model_file = ""                  # a team model in the repository, instead of model (§9.3.2)
 scanners = []                    # empty: every supported scanner found
 rules = []                       # extra Opengrep/Semgrep rule files or directories
 include = []
@@ -1747,7 +1761,8 @@ using model `custom` in every output.
    It includes identifiers (file, unit and component names) but no other text from the repository,
    with these explicit exceptions, each quoted and limited to 1,000 characters: the behaviour
    guidance in `.open-axis/profile.md` (the `profile` nudge), triage remarks and evidence (returned
-   by `get_finding`), and rule messages of scanner rules. Rule messages are taken from the rule
+   by `get_finding`), rule messages of scanner rules, and the source and category titles of a team
+   security model (`security.model_file`). Rule messages are taken from the rule
    definition without metavariable substitution, so matched source code never appears in them.
 6. **Secrets.** Secret findings show the rule, file and line, never the secret. Scanner output that
    contains secrets is redacted before it is stored or rendered: an imported SARIF file is stored
@@ -1985,7 +2000,8 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 | CVSS-based severity from a CWE benchmark with deployment type | Yes ([§9.3.3](#933-severity)) | M4 |
 | Severity bands information to critical | Yes | M4 |
 | Impact and Exploitability labels | Yes | M4 |
-| OWASP Top 10, CWE Top 25, ISO 5055, PCI DSS 4, OWASP ASVS, OWASP LC/NC Top 10 categorisation | Yes, as mapping data files | M4 onwards |
+| OWASP Top 10, CWE Top 25, ISO 5055, OWASP ASVS 4.0 categorisation | Yes, as mapping data files ([§9.3.2](#932-classification-and-security-models)) | M4 onwards |
+| PCI DSS 4, OWASP ASVS 5.0, OWASP LC/NC Top 10 categorisation | Equivalent: a team model from the team's own CWE mapping; none is published to ship ([ADR 0019](adr/0019-team-security-models.md)) | 0.11.0 |
 | Vendor-specific security model | Not planned: not publicly defined | — |
 | Security rating from per-category maximum severity | Equivalent: own table ([§9.3.4](#934-security-rating)) | M4 |
 | Statuses raw, refined, will fix, risk accepted, false positive, fixed | Yes ([§10.4](#104-statuses-and-triage)) | M2 (ledger), M4 |

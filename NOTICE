@@ -5,7 +5,8 @@ This product includes software developed by The Open Axis Authors
 (https://github.com/WouterStemgee/open-axis).
 
 This product includes data derived from the CWE List (https://cwe.mitre.org/): the files in
-src/open_axis/data/security_models/ and src/open_axis/data/benchmark/. Copyright © 2006–2026,
+src/open_axis/data/security_models/, src/open_axis/data/benchmark/ and
+src/open_axis/data/cwe-research-parents.json. Copyright © 2006–2026,
 The MITRE Corporation. CWE is a trademark of The MITRE Corporation. Used under the CWE Terms of
 Use (https://cwe.mitre.org/about/termsofuse.html):
 

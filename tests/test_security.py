@@ -319,7 +319,7 @@ def test_unknown_or_unavailable_models_are_configuration_errors(
 def test_every_shipped_model_maps_the_built_in_rules() -> None:
     from open_axis.core.config import SECURITY_MODELS  # noqa: PLC0415
     from open_axis.security.builtin_rules import RULES  # noqa: PLC0415
-    from open_axis.security.security_models import categorize  # noqa: PLC0415
+    from open_axis.security.security_models import categorize, shipped  # noqa: PLC0415
 
     # CWE-489 (active debug code) is not in MITRE's OWASP Top Ten 2021 view: uncategorised there.
     unmapped = {
@@ -333,7 +333,7 @@ def test_every_shipped_model_maps_the_built_in_rules() -> None:
             finding = Finding(
                 "x", rule.rule_id, "security", None, "low", Location("a", 1, 1), "m", cwe=rule.cwe
             )
-            assert categorize([finding], model)[0].categories, (model, rule.rule_id)
+            assert categorize([finding], shipped(model))[0].categories, (model, rule.rule_id)
     assert "owasp-top10-2021" in SECURITY_MODELS
 
 
@@ -393,9 +393,9 @@ def test_inherited_cwes_have_one_category() -> None:
     ],
 )
 def test_categories_follow_mitre_hierarchies(model: str, cwe: int, expected: tuple[str]) -> None:
-    from open_axis.security.security_models import categorize  # noqa: PLC0415
+    from open_axis.security.security_models import categorize, shipped  # noqa: PLC0415
 
-    [finding] = categorize([_security_finding("security/x/y", (cwe,))], model)
+    [finding] = categorize([_security_finding("security/x/y", (cwe,))], shipped(model))
     assert finding.categories == expected
 
 
@@ -476,11 +476,12 @@ def test_benchmark_means_never_round_up_into_a_higher_band() -> None:
 
 
 def test_asvs_4_categorises_by_chapter_and_carries_its_licence() -> None:
-    from open_axis.security.security_models import categories_of, categorize, source_of  # noqa: PLC0415
+    from open_axis.security.security_models import categorize, shipped  # noqa: PLC0415
 
-    sql = categorize([_security_finding("security/x/sqli", (89,))], "owasp-asvs-4")[0]
-    secret = categorize([_security_finding("security/x/key", (798,))], "owasp-asvs-4")[0]
+    asvs = shipped("owasp-asvs-4")
+    sql = categorize([_security_finding("security/x/sqli", (89,))], asvs)[0]
+    secret = categorize([_security_finding("security/x/key", (798,))], asvs)[0]
     assert list(sql.categories) == ["V5"]
     assert set(secret.categories) == {"V2", "V3", "V6"}
-    assert categories_of("owasp-asvs-4")["V5"] == "Validation, Sanitization and Encoding"
-    assert "CC BY-SA 4.0" in source_of("owasp-asvs-4")
+    assert asvs.categories["V5"] == "Validation, Sanitization and Encoding"
+    assert "CC BY-SA 4.0" in asvs.source
