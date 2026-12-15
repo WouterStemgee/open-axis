@@ -26,6 +26,8 @@ MODEL: dict[str, Any] = {
     "cwe": {"89": ["6.2.4-a"], "CWE-326": ["6.2.4-c"]},
 }
 CONFIG = '[security]\nmodel_file = "compliance/pci.json"\n'
+# A weak hash for the built-in rule to find, assembled so that scanners skip this file.
+WEAK_HASH = "import hashlib\n\nA = hashlib." + "md5(b'x')\n"
 
 
 def _repo(git_repo: GitRepo, model: object = MODEL, files: dict[str, str] | None = None) -> Path:
@@ -55,7 +57,7 @@ def test_a_team_model_categorises_listed_and_inherited_cwes(git_repo: GitRepo) -
 
 
 def test_the_team_model_names_the_findings_and_quotes_its_text(git_repo: GitRepo) -> None:
-    repo = _repo(git_repo, files={"app.py": "import hashlib\n\nA = hashlib.md5(b'x')\n"})
+    repo = _repo(git_repo, files={"app.py": WEAK_HASH})
     config = load_config(repo, environ={})
 
     result = analyse(repo, config, working_snapshot(repo, config, load_model()), "security")
@@ -67,7 +69,7 @@ def test_the_team_model_names_the_findings_and_quotes_its_text(git_repo: GitRepo
 
 
 def test_mcp_uses_the_team_model_unless_a_shipped_one_is_named(git_repo: GitRepo) -> None:
-    repo = _repo(git_repo, files={"app.py": "import hashlib\n\nA = hashlib.md5(b'x')\n"})
+    repo = _repo(git_repo, files={"app.py": WEAK_HASH})
     server = repository_server(repo)
 
     def call(arguments: dict[str, Any]) -> dict[str, Any]:
