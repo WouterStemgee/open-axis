@@ -120,24 +120,41 @@ def version_catalog(text: str) -> dict[str, list[tuple[str, str | None]]]:
     return libraries
 
 
-def _catalog_entry(spec: Any, versions: Mapping[str, str]) -> tuple[str, str | None] | None:
+def _catalog_entry(
+    spec: Any, versions: Mapping[str, str]
+) -> tuple[str, str | None] | None:  # Any: TOML
+    """A version catalog library: its module and version, from the notation or a table."""
     if isinstance(spec, str):
-        group, _, rest = spec.partition(":")
-        name, _, version = rest.partition(":")
-        return (f"{group}:{name}", version or None) if group and name else None
+        return _notation(spec)
     if not isinstance(spec, dict):
         return None
-    module = spec.get("module") or (
-        f"{spec['group']}:{spec['name']}" if "group" in spec and "name" in spec else None
-    )
-    declared = spec.get("version")
-    if isinstance(declared, dict):
-        declared = (
-            versions.get(str(declared.get("ref")))
-            or declared.get("strictly")
-            or declared.get("require")
-        )
+    module = _catalog_module(spec)
+    declared = _catalog_version(spec.get("version"), versions)
     return (str(module), str(declared) if declared else None) if module else None
+
+
+def _notation(spec: str) -> tuple[str, str | None] | None:
+    """`group:name:version`; the version is optional."""
+    group, _, rest = spec.partition(":")
+    name, _, version = rest.partition(":")
+    return (f"{group}:{name}", version or None) if group and name else None
+
+
+def _catalog_module(spec: dict[str, Any]) -> Any:  # Any: TOML values
+    if spec.get("module"):
+        return spec["module"]
+    return f"{spec['group']}:{spec['name']}" if "group" in spec and "name" in spec else None
+
+
+def _catalog_version(declared: Any, versions: Mapping[str, str]) -> Any:  # Any: TOML values
+    """A version, or a table that refers to `[versions]` or gives a strict or required one."""
+    if not isinstance(declared, dict):
+        return declared
+    return (
+        versions.get(str(declared.get("ref")))
+        or declared.get("strictly")
+        or declared.get("require")
+    )
 
 
 def gradle_lockfile(path: str, text: str) -> Iterator[Dependency]:
