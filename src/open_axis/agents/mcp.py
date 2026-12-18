@@ -253,7 +253,8 @@ def repository_server(repo: Path | None, allowed: set[str] | None = None) -> Ser
         return Server(
             [],
             "Open Axis: the working directory is not a git repository, so there is nothing "
-            "to measure.",
+            "to measure. Start the server with --roots to serve the repositories below "
+            "chosen folders.",
         )
 
     instructions = (

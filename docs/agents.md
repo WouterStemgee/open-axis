@@ -60,6 +60,44 @@ command = "open-axis"
 args = ["mcp"]
 ```
 
+## Chat apps: Claude Desktop, Cowork and the ChatGPT desktop app
+
+Chat apps start one MCP server for every conversation rather than one per project, so Open Axis
+serves every git repository below folders you choose (workspace mode, engine 0.11.0 or later). The
+agent calls `list_repositories` and passes `repository` to the other tools. Chats get the tools but
+no hooks: ask for a check when you want one.
+
+**Claude Desktop.** Install the extension `open-axis-<version>.mcpb` from the
+[latest release](https://github.com/WouterStemgee/open-axis/releases/latest) and pick your project
+folders; see [its README](../plugins/open-axis-desktop/README.md).
+
+**Cowork.** Add the marketplace in the desktop app (**Customize > Browse plugins > + > Add
+marketplace from GitHub**, `WouterStemgee/open-axis`) and install `open-axis`. Cowork runs the
+plugin's MCP server when the task runs on your computer. If the folder Cowork starts it in is not a
+git repository, the server serves the repositories below that folder.
+
+**ChatGPT desktop app.** It reads its local MCP servers from `~/.codex/config.toml`, like Codex.
+Print a configuration for your project folders and add it to that file (or open it from the app's
+**Settings > Configuration**):
+
+```bash
+open-axis mcp --roots ~/Projects --print-config codex
+```
+
+```toml
+[mcp_servers.open-axis]
+command = "/Users/you/.local/bin/open-axis"
+args = ["mcp", "--roots", "/Users/you/Projects"]
+```
+
+The command is an absolute path because desktop apps do not start servers with your shell's
+`PATH`. `--print-config json` prints the same server as an `mcpServers` entry, for
+`claude_desktop_config.json` or other clients.
+
+The web versions of Claude and ChatGPT reach only remote servers. Open Axis has no remote server:
+it would expose your machine and send results through a third party
+([ADR 0020](adr/0020-one-mcp-server-for-several-repositories.md)).
+
 ## Other agents (MCP)
 
 Every recipe starts the same command, `open-axis mcp`, in the repository the agent works in.

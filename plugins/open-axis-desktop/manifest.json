@@ -1,0 +1,61 @@
+{
+  "manifest_version": "0.3",
+  "name": "open-axis",
+  "display_name": "Open Axis",
+  "version": "0.10.0",
+  "description": "Local, open code quality checks for the projects on your computer.",
+  "long_description": "Open Axis measures maintainability, architecture, security, reliability and open-source health of the git repositories in the folders you choose, on your machine. It runs the Open Axis engine you installed, never downloads one, and sends nothing anywhere. Install the engine first with `uv tool install git+https://github.com/WouterStemgee/open-axis`.",
+  "author": { "name": "The Open Axis Authors", "url": "https://github.com/WouterStemgee/open-axis" },
+  "repository": { "type": "git", "url": "https://github.com/WouterStemgee/open-axis" },
+  "homepage": "https://github.com/WouterStemgee/open-axis",
+  "documentation": "https://github.com/WouterStemgee/open-axis/blob/main/docs/agents.md",
+  "support": "https://github.com/WouterStemgee/open-axis/issues",
+  "icon": "icon.png",
+  "license": "Apache-2.0",
+  "keywords": ["code-quality", "maintainability", "architecture", "security", "local"],
+  "server": {
+    "type": "binary",
+    "entry_point": "open-axis",
+    "mcp_config": {
+      "command": "${user_config.engine}",
+      "args": ["mcp", "--roots", "${user_config.roots}"]
+    }
+  },
+  "tools": [
+    { "name": "list_repositories", "description": "The git repositories below the chosen folders." },
+    { "name": "guardrails_quality_check", "description": "Check a file's proposed content against the base revision." },
+    { "name": "check_changes", "description": "The change check: what the current change made worse, per model." },
+    { "name": "maintainability_get_ratings", "description": "Maintainability ratings per property, component and language." },
+    { "name": "maintainability_get_findings", "description": "Refactoring candidates for one maintainability property." },
+    { "name": "security_get_findings", "description": "Open security findings ranked by severity." },
+    { "name": "reliability_get_findings", "description": "Open reliability findings ranked by severity." },
+    { "name": "opensource_get_risks", "description": "Dependencies with their risk per dimension." },
+    { "name": "opensource_get_vulnerabilities", "description": "Vulnerable dependencies ranked by CVSS." },
+    { "name": "get_finding", "description": "One finding with its triage history." },
+    { "name": "update_finding", "description": "Record a triage decision in the repository's ledger." },
+    { "name": "architecture_get_internal", "description": "Components and the dependencies among them." },
+    { "name": "architecture_get_external_deps", "description": "Dependencies across the boundary of a path." },
+    { "name": "architecture_get_worst_dirs", "description": "Components ranked by structure rating." },
+    { "name": "architecture_get_findings", "description": "Undesirable and cyclic dependencies." },
+    { "name": "architecture_get_split_proposal", "description": "Group a directory's loose files into subdirectories." }
+  ],
+  "user_config": {
+    "roots": {
+      "type": "directory",
+      "title": "Project folders",
+      "description": "Folders that hold your git repositories. Open Axis serves the repositories up to four folders below them, and nothing outside them.",
+      "multiple": true,
+      "required": true
+    },
+    "engine": {
+      "type": "file",
+      "title": "Open Axis engine",
+      "description": "The open-axis command. uv installs it in .local/bin in your home folder; `which open-axis` (macOS) or `where open-axis` (Windows) shows where it is.",
+      "required": true,
+      "default": "${HOME}/.local/bin/open-axis"
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32"]
+  }
+}

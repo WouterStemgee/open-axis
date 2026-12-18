@@ -10,8 +10,9 @@ nothing is published from a laptop.
    - sets the version in `pyproject.toml` (for example `0.2.0`) and runs `uv lock`,
    - moves the `Unreleased` entries to a new section `## [0.2.0] - YYYY-MM-DD`,
    - updates the plugin to the same version: the `version` fields of
-     `plugins/open-axis/.claude-plugin/plugin.json`, `plugins/open-axis/.codex-plugin/plugin.json`
-     and `.claude-plugin/marketplace.json`, `OPEN_AXIS_PLUGIN_VERSION` in
+     `plugins/open-axis/.claude-plugin/plugin.json`, `plugins/open-axis/.codex-plugin/plugin.json`,
+     `plugins/open-axis-desktop/manifest.json` and `.claude-plugin/marketplace.json`,
+     `OPEN_AXIS_PLUGIN_VERSION` in
      `plugins/open-axis/bin/open-axis-run`, and the `@v<version>` install commands in the
      READMEs and `docs/agents.md`. Between releases the plugin keeps the latest released version,
      so its install commands always name a tag that exists.
@@ -24,8 +25,9 @@ nothing is published from a laptop.
    ```
 
 4. The [release workflow](.github/workflows/release.yml) checks that the tag matches the package
-   version, runs the tests, builds the wheel and sdist, attests their provenance, and creates the
-   GitHub release with the files attached.
+   version, runs the tests, builds the wheel and sdist and packs the Claude Desktop extension
+   (`open-axis-<version>.mcpb`), attests their provenance, and creates the GitHub release with the
+   files attached.
 5. After the release, open a pull request that sets the version to the next development version
    (for example `0.3.0.dev0`).
 

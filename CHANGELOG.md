@@ -10,6 +10,16 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- Workspace mode for the MCP server, for chat apps that start one server for every conversation:
+  `open-axis mcp --roots DIR [DIR ...]` serves every git repository below the given folders. Tools
+  then take a `repository` argument, and the new tool `list_repositories` lists the choices.
+  Started outside a git repository, the server serves the folder it was started in (not the home
+  directory). `--print-config codex|json` prints a client configuration with the engine's absolute
+  path (SPEC §12.6, ADR 0020).
+- A Claude Desktop extension (`open-axis-<version>.mcpb`, attached to each release) that runs the
+  installed engine in workspace mode with the folders you pick, and setup instructions for Cowork
+  and the ChatGPT desktop app (docs/agents.md).
+
 - Team security models: `security.model_file` names a team's own CWE-to-category file in the
   repository, for standards with no published CWE mapping such as PCI DSS 4.0.1 or OWASP ASVS 5.0.
   CWEs it does not list inherit along the Research Concepts view, as in the shipped models; its
