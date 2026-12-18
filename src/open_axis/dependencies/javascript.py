@@ -431,26 +431,22 @@ class JavaScriptResolver:
         return None
 
     def _options(self, path: str, depth: int) -> _Options:
+        """A config's directory, `baseUrl` and `paths`, with what it inherits from the config it
+        extends (followed up to `MAX_DEPTH` levels)."""
         config = self.configs.get(path, {})
-        directory = posixpath.dirname(path)
-        options = config.get("compilerOptions")
-        options = options if isinstance(options, dict) else {}
-        base_url = str(options["baseUrl"]) if isinstance(options.get("baseUrl"), str) else ""
-        paths: dict[str, Any] = options["paths"] if isinstance(options.get("paths"), dict) else {}
-        extends = config.get("extends")
-        if isinstance(extends, str) and extends.startswith(".") and depth < MAX_DEPTH:
-            parent = posixpath.normpath(posixpath.join(directory, extends))
-            if not parent.endswith(".json"):
-                parent += ".json"
-            if parent in self.configs:
-                parent_dir, parent_base, parent_paths = self._options(parent, depth + 1)
-                if not base_url and not paths:  # both inherited: relative to the parent
-                    return (parent_dir, parent_base, parent_paths)
-                if not base_url and parent_base:
-                    return (parent_dir, parent_base, paths)
-                if not paths:
-                    paths = parent_paths
-        return (directory, base_url, paths)
+        own = (posixpath.dirname(path), *_own_options(config))
+        parent = self._extended(config, (own[0], depth))
+        return own if parent is None else _inherit(own, self._options(parent, depth + 1))
+
+    def _extended(self, config: dict[str, Any], where: tuple[str, int]) -> str | None:
+        """The config that a config extends, when it is a relative path to one we read."""
+        directory, depth = where
+        extends = _relative_extends(config) if depth < MAX_DEPTH else None
+        if extends is None:
+            return None
+        parent = posixpath.normpath(posixpath.join(directory, extends))
+        parent = parent if parent.endswith(".json") else parent + ".json"
+        return parent if parent in self.configs else None
 
     def _workspace(self, specifier: str) -> str | None:
         for name, (directory, manifest) in self.packages.items():
@@ -617,3 +613,37 @@ def _json(data: bytes) -> dict[str, Any]:
     except ValueError:
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _own_options(config: dict[str, Any]) -> tuple[str, dict[str, Any]]:  # Any: tsconfig JSON
+    """A config's own `baseUrl` and `paths`, empty when it sets none."""
+    options = config.get("compilerOptions")
+    options = options if isinstance(options, dict) else {}
+    base_url = str(options["baseUrl"]) if isinstance(options.get("baseUrl"), str) else ""
+    paths: dict[str, Any] = options["paths"] if isinstance(options.get("paths"), dict) else {}
+    return base_url, paths
+
+
+def _relative_extends(config: dict[str, Any]) -> str | None:  # Any: tsconfig JSON
+    extends = config.get("extends")
+    return extends if isinstance(extends, str) and extends.startswith(".") else None
+
+
+def _inherit(own: _Options, parent: _Options) -> _Options:
+    """A config's options over those it extends: its own `paths`, else the parent's."""
+    directory, base_url, paths = own
+    if not base_url:
+        return _inherit_base(own, parent)
+    return (directory, base_url, paths or parent[2])
+
+
+def _inherit_base(own: _Options, parent: _Options) -> _Options:
+    """A config without its own `baseUrl`: with no `paths` either, both come from the parent,
+    relative to the parent's directory; else the parent's `baseUrl`, when it has one."""
+    directory, base_url, paths = own
+    parent_dir, parent_base, _ = parent
+    if not paths:
+        return parent
+    if parent_base:
+        return (parent_dir, parent_base, paths)
+    return (directory, base_url, paths)
