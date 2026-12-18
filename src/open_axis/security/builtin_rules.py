@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from open_axis.core.findings import Finding, Location, register
 from open_axis.core.findings import Rule as RuleDocumentation
@@ -48,19 +49,37 @@ class Rule:
         return f"{self.model}/open-axis/{self.name}"
 
     def matches(self, language: str, line: str) -> bool:
+        hit = self._hit(language, line)
+        if hit is None or not self._kept(line):
+            return False
+        return _credible(hit.groupdict())
+
+    def applies(self, source: SourceFile, line: str) -> bool:
+        """Whether the rule reports this line of the file."""
+        return (self.files is None or bool(self.files.search(source.path))) and self.matches(
+            source.language, line
+        )
+
+    def _hit(self, language: str, line: str) -> re.Match[str] | None:
+        """The first match of the language's patterns on the line."""
         patterns = next(
             (found for languages, found in self.patterns.items() if language in languages), ()
         )
-        hit = next((match for pattern in patterns if (match := pattern.search(line))), None)
-        if hit is None or any(pattern.search(line) for pattern in self.unless):
-            return False
-        if not all(pattern.search(line) for pattern in self.requires):
-            return False
-        groups = hit.groupdict()
-        if _REFERENCE_NAME.search(groups.get("suffix") or ""):
-            return False
-        secret = groups.get("value")
-        return secret is None or _looks_secret(secret)
+        return next((match for pattern in patterns if (match := pattern.search(line))), None)
+
+    def _kept(self, line: str) -> bool:
+        """No `unless` pattern clears the line, and every `requires` pattern is on it."""
+        return not any(pattern.search(line) for pattern in self.unless) and all(
+            pattern.search(line) for pattern in self.requires
+        )
+
+
+def _credible(groups: dict[str, str | Any]) -> bool:  # Any: a match's groups
+    """A credential match names the credential itself, and its value looks like one."""
+    if _REFERENCE_NAME.search(groups.get("suffix") or ""):
+        return False
+    secret = groups.get("value")
+    return secret is None or _looks_secret(secret)
 
 
 # Names that hold where a credential lives or how it is used, not the credential itself.
@@ -321,32 +340,42 @@ def scan(
     files: Iterable[SourceFile], model: str, disabled: frozenset[str] = frozenset()
 ) -> list[Finding]:
     """Findings of the built-in rules of one model in the given files."""
-    rules = [rule for rule in RULES if rule.model == model and rule.rule_id not in disabled]
-    hits: list[tuple[Rule, SourceFile, int]] = []
-    sources = list(files)
-    for source in sources:
-        for number in sorted(source.code_lines):
-            text = source.lines[number - 1] if number <= len(source.lines) else ""
-            hits += [
-                (rule, source, number)
-                for rule in rules
-                if (rule.files is None or rule.files.search(source.path))
-                and rule.matches(source.language, text)
-            ]
+    sources, rules = list(files), _rules(model, disabled)
+    hits = [hit for source in sources for hit in _hits(source, rules)]
+    prints = _fingerprints(hits, sources)
+    return [_finding(hit, digest, model) for hit, digest in zip(hits, prints, strict=True)]
+
+
+Hit = tuple[Rule, SourceFile, int]
+
+
+def _rules(model: str, disabled: frozenset[str]) -> list[Rule]:
+    return [rule for rule in RULES if rule.model == model and rule.rule_id not in disabled]
+
+
+def _hits(source: SourceFile, rules: list[Rule]) -> list[Hit]:
+    """Each rule that reports a code line of the file, line by line."""
+    found: list[Hit] = []
+    for number in sorted(source.code_lines):
+        text = source.lines[number - 1] if number <= len(source.lines) else ""
+        found += [(rule, source, number) for rule in rules if rule.applies(source, text)]
+    return found
+
+
+def _fingerprints(hits: list[Hit], sources: list[SourceFile]) -> list[str]:
     texts = {source.path: source.lines for source in sources}
-    prints = fingerprints(
-        (Located(rule.rule_id, src.path, line) for rule, src, line in hits), texts
+    return fingerprints((Located(rule.rule_id, src.path, line) for rule, src, line in hits), texts)
+
+
+def _finding(hit: Hit, digest: str, model: str) -> Finding:
+    rule, source, line = hit
+    return Finding(
+        fingerprint=digest,
+        rule=rule.rule_id,
+        model=model,
+        prop=None,
+        severity=rule.severity,
+        location=Location(source.path, line, line),
+        message=rule.title,
+        cwe=rule.cwe,
     )
-    return [
-        Finding(
-            fingerprint=digest,
-            rule=rule.rule_id,
-            model=model,
-            prop=None,
-            severity=rule.severity,
-            location=Location(source.path, line, line),
-            message=rule.title,
-            cwe=rule.cwe,
-        )
-        for (rule, source, line), digest in zip(hits, prints, strict=True)
-    ]
