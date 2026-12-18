@@ -8,6 +8,13 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Claude Desktop extension no longer fails to start with "No executable file at
+  ${HOME}/.local/bin/open-axis": Claude Desktop does not expand variables in a setting's default,
+  so the engine setting has no default and you pick the installed `open-axis` when you install
+  the extension.
+
 ## [0.11.0] - 2026-12-18
 
 ### Added

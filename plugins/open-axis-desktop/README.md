@@ -15,9 +15,11 @@ you installed and never downloads one.
    [latest release](https://github.com/WouterStemgee/open-axis/releases/latest) and open it, or
    drag it onto Claude Desktop's **Settings > Extensions** page.
 3. Pick the folders that hold your projects. Open Axis serves the repositories up to four folders
-   below them and nothing outside them. The engine field points at `~/.local/bin/open-axis`, where
-   uv installs it; change it if `which open-axis` (macOS) or `where open-axis` (Windows) says
-   otherwise.
+   below them and nothing outside them.
+4. Pick the engine: `~/.local/bin/open-axis` on macOS, where uv installs it, or
+   `%USERPROFILE%\.local\bin\open-axis.exe` on Windows. The folder is hidden, so in the file
+   picker press Cmd+Shift+G (macOS) and paste the path. `which open-axis` (macOS) or
+   `where open-axis` (Windows) shows where it is if you installed it some other way.
 
 Then ask Claude about a project, for example "use Open Axis to find the worst maintainability
 problems in my api repository". Claude calls `list_repositories` first and passes the repository
