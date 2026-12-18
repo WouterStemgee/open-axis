@@ -711,8 +711,10 @@ files). Its **internal** rating is the mean of its children's ratings weighted b
 its own rating weighted by the LOC of its loose files: no child describes those files, so a few
 small, tidy subcomponents cannot outweigh a large mass of files next to them. Its rating is the
 mean of its own and its internal rating; for a component without subcomponents both are its own
-rating. This is applied per property, bottom-up ([ADR 0013](adr/0013-loose-files.md)), and gives
-for each component:
+rating. A **pass-through** component, with no files of its own and exactly one subcomponent (such
+as `src/main/java` or `com/acme` above a Java package), holds the same code as that subcomponent and
+takes its ratings as they are ([ADR 0021](adr/0021-pass-through-components.md)). This is applied
+per property, bottom-up ([ADR 0013](adr/0013-loose-files.md)), and gives for each component:
 
 - each **sub-characteristic rating**: the arithmetic mean of its available properties, aggregated
   over children as above;
