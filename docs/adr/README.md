@@ -38,3 +38,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0017](0017-loose-files-in-the-change-check.md) | Report loose files in the change check | Accepted |
 | [0018](0018-code-breakdown-in-the-stop-hook.md) | The stop hook warns about files added to flat directories | Accepted |
 | [0019](0019-team-security-models.md) | Team security models instead of the planned ones | Accepted |
+| [0020](0020-one-mcp-server-for-several-repositories.md) | Serve several repositories from one MCP server | Accepted |

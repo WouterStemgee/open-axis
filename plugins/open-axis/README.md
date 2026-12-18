@@ -1,4 +1,4 @@
-# Open Axis plugin for Claude Code and Codex
+# Open Axis plugin for Claude Code, Cowork and Codex
 
 This plugin connects your coding agent to [Open Axis](../../README.md), which runs locally:
 
@@ -53,6 +53,15 @@ codex plugin add open-axis@open-axis
 
 Codex asks you to review and trust the plugin's hooks: open `/hooks` and approve them. On Windows,
 the Codex hooks call `open-axis` directly.
+
+## Cowork, Claude Desktop and the ChatGPT desktop app
+
+In Cowork, add the marketplace from **Customize > Browse plugins > + > Add marketplace from
+GitHub** (`WouterStemgee/open-axis`) and install `open-axis`. For Claude Desktop chats, install the
+[desktop extension](../open-axis-desktop/README.md) instead. For the ChatGPT desktop app, see
+[docs/agents.md](../../docs/agents.md#chat-apps-claude-desktop-cowork-and-the-chatgpt-desktop-app).
+Started outside a git repository, the MCP server serves every repository below the folder it was
+started in, and its tools then take a `repository` argument.
 
 ## Configuration
 

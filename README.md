@@ -31,8 +31,9 @@ tells the agent exactly what *its own change* made worse, at the moment it can s
   committed, reviewable ledger.
 - **Architecture awareness.** A local dependency graph lets agents explore structure and catch
   architecture drift in a change.
-- **Works where your agent works.** A Claude Code and Codex plugin (hooks, skills, agents), an MCP
-  server for any MCP-capable agent, a CLI, git hooks and SARIF for CI.
+- **Works where your agent works.** A Claude Code, Cowork and Codex plugin (hooks, skills, agents),
+  a Claude Desktop extension, an MCP server for any MCP-capable agent or chat app (including the
+  ChatGPT desktop app), a CLI, git hooks and SARIF for CI.
 - **Private by design.** No account, no telemetry, no network unless you turn it on, and it never
   executes the code it analyses.
 
@@ -60,7 +61,7 @@ quality between revisions, trends and multi-repository overviews
 ([docs/reports.md](docs/reports.md)).
 
 For your agent, install the plugin (Claude Code shown; see [docs/agents.md](docs/agents.md) for
-Codex and MCP recipes for other agents):
+Codex, Cowork, Claude Desktop, the ChatGPT desktop app and other agents):
 
 ```text
 /plugin marketplace add WouterStemgee/open-axis

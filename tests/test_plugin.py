@@ -15,9 +15,11 @@ from open_axis.agents.hooks import EVENTS, RUNTIMES
 
 ROOT = Path(__file__).parent.parent
 PLUGIN = ROOT / "plugins" / "open-axis"
+DESKTOP = ROOT / "plugins" / "open-axis-desktop"
 JSON_FILES = sorted(
     [
         *PLUGIN.rglob("*.json"),
+        *DESKTOP.glob("*.json"),
         *(ROOT / ".claude-plugin").glob("*.json"),
         *(ROOT / ".agents").rglob("*.json"),
     ]
@@ -49,10 +51,16 @@ def test_versions_agree() -> None:
     marketplace = json.loads(
         (ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8")
     )
+    desktop = json.loads((DESKTOP / "manifest.json").read_text(encoding="utf-8"))
     launcher = (PLUGIN / "bin" / "open-axis-run").read_text(encoding="utf-8")
     pinned = re.search(r'OPEN_AXIS_PLUGIN_VERSION="([^"]+)"', launcher)
     assert pinned is not None
-    plugin = {manifest["version"], marketplace["plugins"][0]["version"], pinned.group(1)}
+    plugin = {
+        manifest["version"],
+        marketplace["plugins"][0]["version"],
+        desktop["version"],
+        pinned.group(1),
+    }
     assert len(plugin) == 1, plugin
     package = _package_version()
     if ".dev" in package:  # between releases the plugin points at the latest release
@@ -104,6 +112,27 @@ def test_mcp_servers_run_the_installed_engine_without_downloading() -> None:
         server = json.loads((PLUGIN / name).read_text(encoding="utf-8"))["mcpServers"]["open-axis"]
         assert server["command"] == "open-axis"
         assert server["args"][-1] == "mcp"
+
+
+def test_the_desktop_extension_serves_the_chosen_folders_with_the_installed_engine() -> None:
+    """Claude Desktop starts the engine the user installed, in workspace mode (ADR 0020)."""
+    manifest = json.loads((DESKTOP / "manifest.json").read_text(encoding="utf-8"))
+    server = manifest["server"]
+    assert server["type"] == "binary"
+    assert server["mcp_config"]["command"] == "${user_config.engine}"
+    assert server["mcp_config"]["args"] == ["mcp", "--roots", "${user_config.roots}"]
+    roots = manifest["user_config"]["roots"]
+    assert (roots["type"], roots["multiple"], roots["required"]) == ("directory", True, True)
+    assert manifest["user_config"]["engine"]["default"] == "${HOME}/.local/bin/open-axis"
+    assert (DESKTOP / manifest["icon"]).read_bytes().startswith(b"\x89PNG")
+
+
+def test_the_desktop_extension_lists_every_workspace_tool(tmp_path: Path) -> None:
+    from open_axis.agents.mcp_workspace import workspace_server  # noqa: PLC0415
+
+    manifest = json.loads((DESKTOP / "manifest.json").read_text(encoding="utf-8"))
+    listed = [tool["name"] for tool in manifest["tools"]]
+    assert sorted(listed) == sorted(workspace_server([tmp_path]).tools)
 
 
 def test_the_launcher_downloads_only_with_consent() -> None:

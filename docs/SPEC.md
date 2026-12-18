@@ -1488,6 +1488,27 @@ Tools read the repository the server was started in. Unlike platform tools that 
 published analysis, Open Axis's tools describe the **working tree**, analysed on demand and cached;
 every result says which revision and whether uncommitted changes were included.
 
+**Workspace mode** ([ADR 0020](adr/0020-one-mcp-server-for-several-repositories.md)). Chat apps
+start one server for every conversation, not one per project. `open-axis mcp --roots DIR [DIR ...]`
+serves every git repository below the given folders; started outside a git repository without
+`--roots`, the server does the same for the folder it was started in, unless that is the user's
+home directory or a filesystem root, where it starts without tools. In workspace mode:
+
+- every tool below takes an extra optional parameter, `repository`: a repository's absolute path,
+  or its path relative to a root. It may be left out when the roots hold exactly one repository;
+- `list_repositories` (no parameters) returns `roots`, the `repositories` below them (each with its
+  `name`, its path relative to the innermost root, and its absolute path as `repository`), and
+  `truncated`. It looks up to 4 folders below each root, follows no symbolic links, skips hidden
+  folders and `node_modules`, `vendor`, `venv`, `site-packages` and `__pycache__`, does not look
+  inside a repository it found, and lists at most 500;
+- a repository is served only when both the folder named and its git top level lie inside a root
+  after symbolic links are resolved; anything else is a tool error;
+- every result also has `repository`, the absolute path of the repository it describes.
+
+`open-axis mcp --roots DIR --print-config codex|json` prints the client configuration that starts
+this server with the engine's absolute path: a `~/.codex/config.toml` table (Codex and the ChatGPT
+desktop app) or an `mcpServers` entry, and exits.
+
 | Tool | Parameters | Returns |
 |---|---|---|
 | `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass. No rating. |
@@ -1509,7 +1530,10 @@ every result says which revision and whether uncommitted changes were included.
 ### 12.7 Plugin: skills and agents
 
 The repository ships one plugin directory that installs as a Claude Code plugin and as a Codex
-plugin, and as plain skills for other agents (`npx skills add`). It contains the hooks
+plugin, and as plain skills for other agents (`npx skills add`). The Claude Code plugin also loads in
+Cowork. A second directory, `plugins/open-axis-desktop`, is a Claude Desktop extension (an MCP
+bundle, attached to each release) that runs the installed engine in workspace mode
+([§12.6](#126-mcp-server)) with the folders the user picks when installing it. It contains the hooks
 ([§12.2](#122-events-and-behaviour)), the MCP server definition, and the skills and agents below.
 The plugin runs an installed engine and never downloads one by itself: installing the engine is an
 explicit step, and its hooks fall back only to an engine already in uv's cache unless the user opts
@@ -1597,7 +1621,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis report` | Render an HTML or Markdown report from the last analysis and given snapshots, or a multi-repository overview. |
 | `open-axis explain <rule>` | A rule's definition, thresholds and fix guidance. |
 | `open-axis hook <event>` | Hook contract ([§12.1](#121-hook-contract)) and git hooks ([§12.10](#1210-git-hooks-and-pre-commit)). |
-| `open-axis mcp` | MCP server ([§12.6](#126-mcp-server)); `--tools` restricts the exposed tools. |
+| `open-axis mcp` | MCP server ([§12.6](#126-mcp-server)); `--tools` restricts the exposed tools, `--roots` serves every repository below the given folders, `--print-config` prints a client configuration. |
 | `open-axis doctor` | Configuration, detected languages, available scanners, and what each missing one would add. |
 
 Global options: `-C <path>` (the repository), `--network` (allow network access for this run,
@@ -1756,7 +1780,8 @@ using model `custom` in every output.
    ([§9.3.1](#931-sources)), on explicit file lists.
 4. **Untrusted input.** Repository content is untrusted. Parsers have size and time limits;
    pathological input yields `not run: file too complex`, never a crash or a hang. Paths are
-   normalised and confined to the repository.
+   normalised and confined to the repository, and in the MCP server's workspace mode repositories
+   are confined to the roots ([§12.6](#126-mcp-server)).
 5. **Prompt-injection resistance.** Agent-facing output is built from templates and measured values.
    It includes identifiers (file, unit and component names) but no other text from the repository,
    with these explicit exceptions, each quoted and limited to 1,000 characters: the behaviour
@@ -2057,6 +2082,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 |---|---|---|
 | MCP server | Yes, local stdio, no token ([§12.6](#126-mcp-server)) | M2 |
 | Restricting the exposed tools | Yes (`open-axis mcp --tools`) | M2 |
+| One server for several repositories, for chat apps | Yes (`open-axis mcp --roots`, `list_repositories`, a Claude Desktop extension) | 0.11.0 |
 | `guardrails_quality_check`, `check_changes`, `get_finding`, `update_finding` | Yes | M2 |
 | `maintainability_get_ratings`, `maintainability_get_findings` | Yes | M2 |
 | `architecture_get_internal`, `architecture_get_external_deps`, `architecture_get_worst_dirs`, `architecture_get_findings` | Yes | M3 |
