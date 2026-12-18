@@ -343,7 +343,7 @@ def scan(
     sources, rules = list(files), _rules(model, disabled)
     hits = [hit for source in sources for hit in _hits(source, rules)]
     prints = _fingerprints(hits, sources)
-    return [_finding(hit, digest, model) for hit, digest in zip(hits, prints, strict=True)]
+    return [_finding(hit, digest) for hit, digest in zip(hits, prints, strict=True)]
 
 
 Hit = tuple[Rule, SourceFile, int]
@@ -367,12 +367,12 @@ def _fingerprints(hits: list[Hit], sources: list[SourceFile]) -> list[str]:
     return fingerprints((Located(rule.rule_id, src.path, line) for rule, src, line in hits), texts)
 
 
-def _finding(hit: Hit, digest: str, model: str) -> Finding:
+def _finding(hit: Hit, digest: str) -> Finding:
     rule, source, line = hit
     return Finding(
         fingerprint=digest,
         rule=rule.rule_id,
-        model=model,
+        model=rule.model,
         prop=None,
         severity=rule.severity,
         location=Location(source.path, line, line),
