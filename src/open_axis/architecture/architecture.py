@@ -494,20 +494,25 @@ def _children_at(result: ArchitectureResult, path: str) -> list[Component]:
     above the source roots), the outermost components below it."""
     parent = component_at(result, path)
     if parent is not None:
-        return [result.components[child] for child in sorted(parent.children)] or [parent]
-    prefix = _normalised(path)
-    found = {
-        next(
-            name
-            for name in result.chains[module]
-            if name == prefix or name.startswith(f"{prefix}/")
-        )
-        for module in modules_under(result, prefix)
-        if any(name == prefix or name.startswith(f"{prefix}/") for name in result.chains[module])
-    }
+        return _children_or_itself(result, parent)
+    found = _outermost_below(result, _normalised(path))
     if not found:
         raise PathNotFoundError(_not_found(result, path))
     return [result.components[name] for name in sorted(found)]
+
+
+def _children_or_itself(result: ArchitectureResult, parent: Component) -> list[Component]:
+    return [result.components[child] for child in sorted(parent.children)] or [parent]
+
+
+def _outermost_below(result: ArchitectureResult, prefix: str) -> set[str]:
+    """For each module below a directory, the outermost of its components within it."""
+    found = (_outermost(result.chains[module], prefix) for module in modules_under(result, prefix))
+    return {name for name in found if name is not None}
+
+
+def _outermost(chain: list[str], prefix: str) -> str | None:
+    return next((name for name in chain if name == prefix or name.startswith(f"{prefix}/")), None)
 
 
 def _not_found(result: ArchitectureResult, path: str) -> str:
@@ -520,16 +525,8 @@ def internal_view(
     result: ArchitectureResult, graph: DependencyGraph, path: str | None
 ) -> dict[str, Any]:
     """The children of a component, their LOC, and the dependencies among them (SPEC §12.6)."""
-    children = (
-        _children_at(result, path) if path and _normalised(path) != ROOT else result.top_level()
-    )
-    names = {child.path for child in children}
-    lines: dict[tuple[str, str], int] = defaultdict(int)
-    for (source, target), weight in module_weights(graph).items():
-        source_child = next((c for c in result.chains[source] if c in names), None)
-        target_child = next((c for c in result.chains[target] if c in names), None)
-        if source_child and target_child and source_child != target_child:
-            lines[(source_child, target_child)] += weight
+    children = _view_children(result, path)
+    lines = _Between(result.chains, {child.path for child in children}).lines(graph)
     return {
         "components": [
             {"path": child.path, "kind": child.kind, "loc": child.loc, "utility": child.utility}
@@ -540,6 +537,31 @@ def internal_view(
             for (source, target), count in sorted(lines.items())
         ],
     }
+
+
+def _view_children(result: ArchitectureResult, path: str | None) -> list[Component]:
+    """The components an internal view shows: the top level, or the children at a path."""
+    return _children_at(result, path) if path and _normalised(path) != ROOT else result.top_level()
+
+
+@dataclass(frozen=True)
+class _Between:
+    """Module chains, and the sibling components whose dependency lines a view counts."""
+
+    chains: Mapping[str, list[str]]
+    names: set[str]
+
+    def lines(self, graph: DependencyGraph) -> dict[tuple[str, str], int]:
+        """The weight of the dependencies from each of the components to each other one."""
+        lines: dict[tuple[str, str], int] = defaultdict(int)
+        for (source, target), weight in module_weights(graph).items():
+            pair = (self._child(source), self._child(target))
+            if pair[0] and pair[1] and pair[0] != pair[1]:
+                lines[(pair[0], pair[1])] += weight
+        return lines
+
+    def _child(self, module: str) -> str | None:
+        return next((name for name in self.chains[module] if name in self.names), None)
 
 
 EXTERNAL_LIMIT = 50
