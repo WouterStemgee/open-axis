@@ -68,8 +68,8 @@ agent calls `list_repositories` and passes `repository` to the other tools. Chat
 no hooks: ask for a check when you want one.
 
 **Claude Desktop.** Install the extension `open-axis-<version>.mcpb` from the
-[latest release](https://github.com/WouterStemgee/open-axis/releases/latest) and pick your project
-folders; see [its README](../plugins/open-axis-desktop/README.md).
+[latest release](https://github.com/WouterStemgee/open-axis/releases/latest), pick your project
+folders and the installed `open-axis` command; see [its README](../plugins/open-axis-desktop/README.md).
 
 **Cowork.** Add the marketplace in the desktop app (**Customize > Browse plugins > + > Add
 marketplace from GitHub**, `WouterStemgee/open-axis`) and install `open-axis`. Cowork runs the

@@ -50,9 +50,8 @@
     "engine": {
       "type": "file",
       "title": "Open Axis engine",
-      "description": "The open-axis command. uv installs it in .local/bin in your home folder; `which open-axis` (macOS) or `where open-axis` (Windows) shows where it is.",
-      "required": true,
-      "default": "${HOME}/.local/bin/open-axis"
+      "description": "The open-axis command that uv installed: ~/.local/bin/open-axis on macOS (in the file picker, press Cmd+Shift+G and paste that path), or %USERPROFILE%\\.local\\bin\\open-axis.exe on Windows. `which open-axis` or `where open-axis` shows where it is.",
+      "required": true
     }
   },
   "compatibility": {

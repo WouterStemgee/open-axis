@@ -123,7 +123,11 @@ def test_the_desktop_extension_serves_the_chosen_folders_with_the_installed_engi
     assert server["mcp_config"]["args"] == ["mcp", "--roots", "${user_config.roots}"]
     roots = manifest["user_config"]["roots"]
     assert (roots["type"], roots["multiple"], roots["required"]) == ("directory", True, True)
-    assert manifest["user_config"]["engine"]["default"] == "${HOME}/.local/bin/open-axis"
+    engine = manifest["user_config"]["engine"]
+    assert (engine["type"], engine["required"]) == ("file", True)
+    # Claude Desktop does not expand variables in defaults: one would name a file "${HOME}/...".
+    defaults = [str(option.get("default", "")) for option in manifest["user_config"].values()]
+    assert not any("${" in default for default in defaults)
     assert (DESKTOP / manifest["icon"]).read_bytes().startswith(b"\x89PNG")
 
 
