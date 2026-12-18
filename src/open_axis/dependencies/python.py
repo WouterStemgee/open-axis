@@ -53,6 +53,12 @@ _PARAMETER_PARENTS = frozenset(
     }
 )
 _DEFINITION_PARENTS = frozenset({"function_definition", "class_definition"})
+# The field of a parent that holds a name it declares rather than uses.
+_NAME_FIELDS = {
+    "attribute": "attribute",
+    "keyword_argument": "name",
+    **dict.fromkeys(_DEFINITION_PARENTS, "name"),
+}
 _BLOCKS = frozenset({"if_statement", "try_statement", "with_statement"})
 _NOT_BOUND = frozenset({"attribute", "subscript", "call", "keyword_argument", "type"})
 
@@ -204,18 +210,28 @@ def _assigned_names(node: Node, definitions: dict[str, int]) -> None:
 
 
 def _use(node: Node, spans: list[tuple[int, int]]) -> Use | None:
+    if _in_import(node, spans) or _not_a_use(node):
+        return None
+    return Use(text(node), tuple(_members(node)), line(node))
+
+
+def _in_import(node: Node, spans: list[tuple[int, int]]) -> bool:
+    """Whether a name is part of an import statement (`spans` are the statements, sorted)."""
     index = bisect_right(spans, (node.start_byte, sys.maxsize)) - 1
-    if index >= 0 and spans[index][0] <= node.start_byte < spans[index][1]:
-        return None  # the import statement itself
+    return index >= 0 and spans[index][0] <= node.start_byte < spans[index][1]
+
+
+def _not_a_use(node: Node) -> bool:
+    """A parameter, or the name an attribute, keyword argument or definition declares."""
     parent = node.parent
     if parent is None or parent.type in _PARAMETER_PARENTS:
-        return None
-    if (
-        (parent.type == "attribute" and is_field(node, parent, "attribute"))
-        or (parent.type == "keyword_argument" and is_field(node, parent, "name"))
-        or (parent.type in _DEFINITION_PARENTS and is_field(node, parent, "name"))
-    ):
-        return None
+        return True
+    field = _NAME_FIELDS.get(parent.type)
+    return field is not None and is_field(node, parent, field)
+
+
+def _members(node: Node) -> list[str]:
+    """The attributes read on a name in turn (`name.first.second`)."""
     members: list[str] = []
     current = node
     while (
@@ -225,7 +241,7 @@ def _use(node: Node, spans: list[tuple[int, int]]) -> Use | None:
     ):
         members.append(text(current.parent.child_by_field_name("attribute")))
         current = current.parent
-    return Use(text(node), tuple(members), line(node))
+    return members
 
 
 # -- resolution --------------------------------------------------------------------------------
