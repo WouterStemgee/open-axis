@@ -15,10 +15,11 @@ from typing import Any
 
 import lizard
 from lizard_languages import CLikeReader, get_reader_for
+from lizard_languages.kotlin import KotlinReader
 
 from open_axis import __version__
 from open_axis.core.cache import cache_dir
-from open_axis.maintainability import unit_corrections
+from open_axis.maintainability import kotlin_reader, unit_corrections
 
 _RECEIVERS = frozenset({"self", "cls", "this"})
 
@@ -88,7 +89,7 @@ def extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts
     """
     recorder = _CodeLineRecorder()
     builder = _Builder(path)
-    reader = (get_reader_for(reader_path or path) or CLikeReader)(builder)
+    reader = _reader_for(reader_path or path)(builder)
     tokens = reader.generate_tokens(text)
     for processor in lizard.get_extensions([recorder]):
         tokens = processor(tokens, reader)
@@ -106,6 +107,12 @@ def extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts
     return SourceFacts(
         loc=len(lines), code_lines=lines, units=tuple(sorted(units, key=_unit_order))
     )
+
+
+def _reader_for(path: str) -> Any:
+    """The reference extractor's reader for a file, with Open Axis's own Kotlin reader."""
+    reader = get_reader_for(path) or CLikeReader
+    return kotlin_reader.Reader if reader is KotlinReader else reader
 
 
 def _unit_order(unit: Unit) -> tuple[int, str]:

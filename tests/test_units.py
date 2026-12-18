@@ -144,3 +144,39 @@ def test_scala_expression_bodies_end_before_the_next_definition() -> None:
     ends = {unit.name: (unit.start_line, unit.end_line) for unit in extract("A.scala", code).units}
 
     assert ends == {"f": (2, 6), "p": (8, 10), "m": (11, 14), "h": (15, 17)}
+
+
+def test_kotlin_expression_bodies_continue_on_lines_that_continue_them() -> None:
+    code = (
+        "class A {\n"
+        "    fun elvis(x: String?) = x\n"
+        "        ?.trim()\n"
+        '        ?: "none"\n'
+        '    @Deprecated("old")\n'
+        "    fun both(a: Boolean, b: Boolean) = a &&\n"
+        "        b\n"
+        "    private val size = 1\n"
+        "    fun local(): Int {\n"
+        "        class Box(val v: Int) {\n"
+        '            override fun toString() = "Box"\n'
+        "            fun twice() = v * 2\n"
+        "        }\n"
+        "        return Box(size).twice()\n"
+        "    }\n"
+        "    fun guarded(x: Int) = try {\n"
+        "        x / size\n"
+        "    } catch (e: ArithmeticException) {\n"
+        "        0\n"
+        "    }\n"
+        "}\n"
+    )
+    ends = {unit.name: (unit.start_line, unit.end_line) for unit in extract("A.kt", code).units}
+
+    assert ends == {
+        "elvis": (2, 4),
+        "both": (6, 7),
+        "local": (9, 15),
+        "toString": (11, 11),
+        "twice": (12, 12),
+        "guarded": (16, 20),
+    }
