@@ -39,3 +39,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0018](0018-code-breakdown-in-the-stop-hook.md) | The stop hook warns about files added to flat directories | Accepted |
 | [0019](0019-team-security-models.md) | Team security models instead of the planned ones | Accepted |
 | [0020](0020-one-mcp-server-for-several-repositories.md) | Serve several repositories from one MCP server | Accepted |
+| [0021](0021-pass-through-components.md) | A pass-through directory takes its subdirectory's ratings | Accepted |

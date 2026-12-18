@@ -117,6 +117,31 @@ def test_loose_files_weigh_in_with_their_lines_of_code() -> None:
     assert pkg.ratings["code_breakdown"] == pytest.approx(3.65)
 
 
+def test_pass_through_directories_take_their_subcomponents_ratings() -> None:
+    # A Java-style package path: be/acme/app holds twelve loose files and nothing else does.
+    # Before, be/acme and be rated themselves 5.5 for having no loose files and averaged that
+    # with the directory below, halving the gap on every level: 3.1, then 4.3, then 4.9.
+    files = {f"src/be/acme/app/m{index:02}.py": "x = 1\n" for index in range(12)}
+    result = analyse(_graph(files), _loc(files), load_model(), SETTINGS)
+    app = result.components["src/be/acme/app"]
+    assert app.ratings["code_breakdown"] == pytest.approx(3.1)
+    for path in ("src/be/acme", "src/be", "src"):
+        component = result.components[path]
+        assert component.own["code_breakdown"] == pytest.approx(5.5)  # no loose files
+        assert component.ratings == app.ratings
+        assert component.architecture == pytest.approx(app.architecture)
+    assert result.system == pytest.approx(app.architecture)
+
+
+def test_a_directory_with_two_subcomponents_still_takes_in_its_own_rating() -> None:
+    # be holds no files but two subcomponents: it is not a pass-through, so its own rating for
+    # having no loose files counts: (5.5 + (3.1 * 12 + 5.5 * 1) / 13) / 2 = 4.39.
+    files = {f"src/be/app/m{index:02}.py": "x = 1\n" for index in range(12)}
+    files["src/be/lib/one.py"] = "x = 1\n"
+    result = analyse(_graph(files), _loc(files), load_model(), SETTINGS)
+    assert result.components["src/be"].ratings["code_breakdown"] == pytest.approx(4.39, abs=0.01)
+
+
 def test_ratings_take_in_subcomponents_and_the_system_rating_exists() -> None:
     result = analyse(_graph(), _loc(), load_model(), SETTINGS)
     root = result.components["src"]

@@ -5,8 +5,9 @@ components nest; configuration can flatten directories, define components and gr
 (`layout`). A component's own properties are measured on the component as a whole. Its rating per
 property is the mean of its own rating and its internal rating, applied bottom-up: the internal
 rating weighs each subcomponent's rating by its LOC, and the component's own rating by the LOC of
-the files directly in it, which no subcomponent describes. Sub-characteristic, architecture and
-structure ratings follow from those.
+the files directly in it, which no subcomponent describes. A pass-through component, with no
+files of its own and one subcomponent, takes that subcomponent's ratings. Sub-characteristic,
+architecture and structure ratings follow from those.
 """
 
 from __future__ import annotations
@@ -314,7 +315,12 @@ def _own_ratings(component: Component, model: Model) -> dict[str, float]:
 
 
 def _take_in(component: Component, children: list[Component]) -> None:
-    """Per property, the mean of the component's own rating and its internal rating."""
+    """Per property, the mean of the component's own rating and its internal rating. A
+    pass-through component, with no files of its own and one subcomponent, holds the same code
+    as that subcomponent and takes its ratings as they are (ADR 0021)."""
+    if not component.files and len(children) == 1:
+        component.ratings.update(children[0].ratings)
+        return
     loose = component.loc - sum(child.loc for child in children)
     for prop in PROPERTIES:
         own = component.own.get(prop)

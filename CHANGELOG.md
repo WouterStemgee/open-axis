@@ -8,6 +8,14 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Architecture ratings change for deep package paths.** A directory with no files of its own and
+  a single subdirectory, such as `src/main/java` or `com/acme` above a Java or Kotlin package, now
+  takes its subdirectory's ratings. Before, each such directory averaged in a perfect rating for
+  having no loose files, so a chain of them hid a flat package: one with 92 loose files rated 0.6
+  on code breakdown but 5.2 six directories up (SPEC §9.2.6, ADR 0021).
+
 ## [0.11.1] - 2026-12-18
 
 ### Fixed
