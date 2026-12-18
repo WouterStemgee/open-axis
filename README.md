@@ -86,7 +86,7 @@ sequenceDiagram
   A->>A: edits code
   A-->>S: Stop hook: about to report done
   S->>S: measure changed files vs base revision
-  S-->>A: 2 findings: apply_discount complexity 6 → 14; new clone of 9 lines
+  S-->>A: 2 findings: apply_discount complexity 6 → 14, new clone of 9 lines
   A->>A: extracts validation, reuses the existing helper
   A-->>S: Stop hook again
   S-->>A: clean
