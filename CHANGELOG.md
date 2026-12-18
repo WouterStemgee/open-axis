@@ -8,6 +8,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-18
+
 ### Added
 
 - Workspace mode for the MCP server, for chat apps that start one server for every conversation:
@@ -19,7 +21,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - A Claude Desktop extension (`open-axis-<version>.mcpb`, attached to each release) that runs the
   installed engine in workspace mode with the folders you pick, and setup instructions for Cowork
   and the ChatGPT desktop app (docs/agents.md).
-
 - Team security models: `security.model_file` names a team's own CWE-to-category file in the
   repository, for standards with no published CWE mapping such as PCI DSS 4.0.1 or OWASP ASVS 5.0.
   CWEs it does not list inherit along the Research Concepts view, as in the shipped models; its
@@ -342,7 +343,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `open-axis` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/WouterStemgee/open-axis/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/WouterStemgee/open-axis/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/WouterStemgee/open-axis/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/WouterStemgee/open-axis/compare/v0.7.0...v0.8.0
