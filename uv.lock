@@ -384,7 +384,7 @@ wheels = [
 
 [[package]]
 name = "open-axis"
-version = "0.12.0.dev0"
+version = "0.11.1"
 source = { editable = "." }
 dependencies = [
     { name = "lizard" },
