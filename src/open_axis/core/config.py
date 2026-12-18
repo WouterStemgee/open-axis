@@ -329,23 +329,55 @@ def _check_open_source(section: Mapping[str, Any]) -> None:
         _check_exclusion(f"open_source.exclude[{index}]", entry)
 
 
-def _check_exclusion(where: str, entry: Any) -> None:
+def _check_exclusion(where: str, entry: Any) -> None:  # Any: a value read from TOML
+    """An open-source exclusion: known keys, a reason, and at least one non-empty selector."""
     if not isinstance(entry, dict):
         raise ConfigError(f"{where}: expected a table such as {{ purl = ..., reason = ... }}")
+    for check in _EXCLUSION_CHECKS:
+        check(where, entry)
+
+
+def _exclusion_keys(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     unknown = set(entry) - {*_EXCLUDE_SELECTORS, "reason"}
     if unknown:
         raise ConfigError(f"{where}: unknown key {sorted(unknown)[0]!r}")
+
+
+def _exclusion_reason(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     if not isinstance(entry.get("reason"), str) or not entry["reason"].strip():
         raise ConfigError(f"{where}.reason: every exclusion needs a reason")
+
+
+def _exclusion_selected(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     if not any(key in entry for key in _EXCLUDE_SELECTORS):
         raise ConfigError(f"{where}: name a purl, path, advisory, license or dimension")
+
+
+def _exclusion_strings(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     if not all(isinstance(entry.get(key, ""), str) for key in _EXCLUDE_SELECTORS):
         raise ConfigError(f"{where}: selectors are strings")
+
+
+def _exclusion_not_empty(where: str, entry: dict[str, Any]) -> None:  # Any: values from TOML
     empty = [key for key in _EXCLUDE_SELECTORS if key in entry and not entry[key].strip()]
     if empty:
         raise ConfigError(f"{where}.{empty[0]}: an empty selector would match everything")
+
+
+def _exclusion_dimension(where: str, entry: dict[str, Any]) -> None:  # Any: values from TOML
     if entry.get("dimension", "vulnerability") not in OPEN_SOURCE_DIMENSIONS:
         raise ConfigError(f"{where}.dimension: one of {', '.join(OPEN_SOURCE_DIMENSIONS)}")
+
+
+# In this order: the first check that fails names the problem.
+_EXCLUSION_CHECKS = (
+    _exclusion_keys,
+    _exclusion_reason,
+    _exclusion_selected,
+    _exclusion_strings,
+    _exclusion_not_empty,
+    _exclusion_dimension,
+)
 
 
 def _check_rule(where: str, rule: Mapping[str, Any]) -> None:
