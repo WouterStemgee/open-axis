@@ -15,6 +15,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   takes its subdirectory's ratings. Before, each such directory averaged in a perfect rating for
   having no loose files, so a chain of them hid a flat package: one with 92 loose files rated 0.6
   on code breakdown but 5.2 six directories up (SPEC §9.2.6, ADR 0021).
+- **Gradle Kotlin build scripts are no longer production code.** `build.gradle.kts`,
+  `settings.gradle.kts` and other `*.gradle.kts` files are now non-code, like the Groovy
+  `build.gradle` they stand in for. They no longer count towards ratings or give the directories
+  that hold them loose files of their own; their dependencies are still read (SPEC §6.2).
 
 ### Fixed
 

@@ -60,6 +60,10 @@ DEFAULT_GENERATED: tuple[str, ...] = (
     "*.freezed.dart",
 )
 
+# Build scripts written in a measured language configure the build; they hold none of the program's
+# code, so they are non-code like the Groovy `build.gradle` they stand in for (SPEC §6.2).
+BUILD_SCRIPTS: tuple[str, ...] = ("*.gradle.kts",)
+
 _GENERATED_MARKERS: tuple[str, ...] = (
     "@generated",
     "code generated",
@@ -112,7 +116,7 @@ def classify(path: str, head: bytes, rules: ScopeRules) -> ClassifiedFile:
 
 
 def _language(path: str, rules: ScopeRules) -> Language | None:
-    language = language_for(path)
+    language = None if matches_any(path, BUILD_SCRIPTS) else language_for(path)
     if language is None or not rules.languages:
         return language
     allowed = {language_named(name) for name in rules.languages}
