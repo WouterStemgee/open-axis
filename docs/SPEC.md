@@ -217,7 +217,8 @@ Each file gets one category, decided in this order; the first match wins:
 4. `test`: matches `scope.test` or a default test pattern for its language (for example
    `test_*.py`, `*_test.py`, `*_test.go`, `*.test.ts`, `*.spec.ts`, `*Test.java`, `*Tests.cs`,
    files under `test/`, `tests/`, `__tests__/`, `spec/`, `src/test/`).
-5. `non-code`: no unit extractor exists for its language ([§8](#8-language-support)).
+5. `non-code`: no unit extractor exists for its language ([§8](#8-language-support)), or it is a
+   build script (`*.gradle.kts`), which configures the build rather than holding the program's code.
 6. `production`: everything else.
 
 Scope patterns are gitignore-style globs relative to the repository root. A pattern without a slash
