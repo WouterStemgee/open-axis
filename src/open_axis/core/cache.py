@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
+from functools import cache
 from pathlib import Path
 
 
@@ -32,3 +34,17 @@ def state_dir() -> Path:
     """The user state directory, overridable with ``OPEN_AXIS_STATE_DIR``."""
     override = os.environ.get("OPEN_AXIS_STATE_DIR")
     return Path(override) if override else _platform_dir("state")
+
+
+@cache
+def source_fingerprint(directory: Path) -> str:
+    """A hash of the Python source under ``directory``, names included.
+
+    Cache keys carry it beside the version, because every development build has the same version:
+    without it, a fix to an extractor would read back facts that the code before the fix cached.
+    """
+    digest = hashlib.sha256()
+    for path in sorted(directory.rglob("*.py"), key=lambda p: p.relative_to(directory).as_posix()):
+        digest.update(f"{path.relative_to(directory).as_posix()}\0".encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:16]

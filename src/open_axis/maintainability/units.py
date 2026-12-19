@@ -9,6 +9,7 @@ import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import cache
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from lizard_languages import CLikeReader, get_reader_for
 from lizard_languages.kotlin import KotlinReader
 
 from open_axis import __version__
-from open_axis.core.cache import cache_dir
+from open_axis.core.cache import cache_dir, source_fingerprint
 from open_axis.maintainability import kotlin_reader, unit_corrections
 
 _RECEIVERS = frozenset({"self", "cls", "this"})
@@ -183,13 +184,17 @@ def _parameter_count(names: list[str], count: int) -> int:
     return count - 1 if first in _RECEIVERS else count
 
 
-_EXTRACTOR = f"open-axis-{__version__}/lizard-{version('lizard')}"
+@cache
+def _extractor() -> str:
+    # The extractor is this subpackage's code: a change to it, released or not, starts a new cache.
+    code = source_fingerprint(Path(__file__).parent)
+    return f"open-axis-{__version__}/{code}/lizard-{version('lizard')}"
 
 
 def cached_extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts:
     """Extract facts, reusing an earlier result for identical content and file type."""
     suffix = Path(reader_path or path).suffix.lower()
-    key = hashlib.sha256(f"{_EXTRACTOR}\0{suffix}\0{text}".encode()).hexdigest()
+    key = hashlib.sha256(f"{_extractor()}\0{suffix}\0{text}".encode()).hexdigest()
     entry = cache_dir() / "facts" / key[:2] / f"{key}.json"
     cached = _load(entry)
     if cached is not None:

@@ -22,7 +22,7 @@ from typing import Any
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
 from open_axis import __version__
-from open_axis.core.cache import cache_dir
+from open_axis.core.cache import cache_dir, source_fingerprint
 
 
 @dataclass(frozen=True)
@@ -170,10 +170,6 @@ def is_field(node: Node, parent: Node | None, name: str) -> bool:
 # -- cache -------------------------------------------------------------------------------------
 
 
-# Bump whenever what a parser extracts changes, so cached results from before are not reused.
-SYNTAX_SCHEMA = 2
-
-
 @cache
 def _extractor() -> str:
     grammars = ",".join(
@@ -192,7 +188,9 @@ def _extractor() -> str:
             "tree-sitter-ruby",
         )
     )
-    return f"open-axis-{__version__}/syntax-{SYNTAX_SCHEMA}/{grammars}"
+    # The parsers are this subpackage's code: a change to one, released or not, starts a new cache.
+    code = source_fingerprint(Path(__file__).parent)
+    return f"open-axis-{__version__}/{code}/{grammars}"
 
 
 def cached_syntax(dialect: str, source: str, read: Callable[[str], ModuleSyntax]) -> ModuleSyntax:
