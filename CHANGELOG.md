@@ -22,6 +22,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **Improved findings show the value after the change.** In `check` and `check_changes`, an
+  `improved` unit or module coupling finding reported the base value as both `value` and
+  `base_value`. It now reports the value after the change, with its risk and location in the
+  working tree; `fixed` findings still describe what was fixed.
 - **Kotlin unit measurements.** A function with an expression body (`fun name() = …`) no longer
   takes in the code after it. Followed by a `companion object`, an `override` or another modifier,
   an annotation, or a statement after a local function, it took in those lines and branches up to
