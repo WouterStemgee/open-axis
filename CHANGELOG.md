@@ -24,6 +24,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   the end of the class or function, and the functions in a companion object were not measured at
   all. It now ends where Kotlin ends it: at a line break after a complete expression. Kotlin unit
   size, complexity and the ratings built on them change.
+- `open-axis doctor` no longer says that architecture, security, reliability and open-source
+  "arrive in a later release": all five models are available. For security and reliability it
+  lists which scanners run, which are not installed, and which are installed but have no rule
+  files to run.
 
 ## [0.11.1] - 2026-12-18
 

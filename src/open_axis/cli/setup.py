@@ -12,6 +12,8 @@ from open_axis.core import git
 from open_axis.core.config import Config
 from open_axis.core.model import load_model
 from open_axis.maintainability.analysis import scope_rules
+from open_axis.security import scanners
+from open_axis.security.security import FINDINGS_MODELS
 from open_axis.sources.scope import ScopeRules, classify
 
 GITIGNORE_ENTRIES = (
@@ -121,12 +123,25 @@ def diagnose(repo: Path, config: Config) -> list[str]:
         "files by category:",
     ]
     lines += [f"  {name:<11} {count}" for name, count in _categories(repo, scope_rules(config))]
-    lines += ["", "capabilities:", "  maintainability  available"]
-    lines += [
-        f"  {name:<16} arrives in a later release"
-        for name in ("architecture", "security", "reliability", "open-source")
-    ]
-    return lines
+    return [*lines, "", "capabilities:", *_capabilities(repo, config)]
+
+
+def _capabilities(repo: Path, config: Config) -> list[str]:
+    """Every model is available; the findings models say which of their scanners are installed."""
+    lines = [f"  {name:<16} available" for name in ("maintainability", "architecture")]
+    lines += [f"  {name:<16} {_scanners(repo, config, name)}" for name in FINDINGS_MODELS]
+    network = "enabled" if config.get("network", "enabled") else "disabled"
+    return [*lines, f"  {'open-source':<16} available (network {network})"]
+
+
+def _scanners(repo: Path, config: Config, model: str) -> str:
+    found = scanners.readiness(config, repo, model)
+    parts = ["available"]
+    for status in (scanners.READY, scanners.MISSING, scanners.NO_RULES):
+        names = ", ".join(name for name, state in found.items() if state == status)
+        if names:
+            parts.append(f"{status}: {names}")
+    return "; ".join(parts)
 
 
 def _categories(repo: Path, rules: ScopeRules) -> list[tuple[str, int]]:
