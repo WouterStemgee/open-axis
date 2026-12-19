@@ -1822,6 +1822,10 @@ Extraction results are cached by content hash in the user cache directory, so ba
 unchanged files are parsed once. A benchmark job tracks these numbers on pinned open-source
 repositories and blocks a release when a budget regresses by more than 20%.
 
+A cache key holds, besides the content, the engine's version, the extractor's library versions and
+a hash of the extractor's own source, so a development build never reads facts that other code of
+the same version cached.
+
 ## 18. Compatibility and versioning
 
 Open Axis follows [Semantic Versioning](https://semver.org/). Public API:

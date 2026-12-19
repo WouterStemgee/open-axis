@@ -24,6 +24,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   the end of the class or function, and the functions in a companion object were not measured at
   all. It now ends where Kotlin ends it: at a line break after a complete expression. Kotlin unit
   size, complexity and the ratings built on them change.
+- **Stale measurements in development builds.** The unit and syntax caches were keyed on the
+  version, which every development build shares, so a build with a fixed extractor read back what
+  the code before the fix had measured: the Kotlin fix above showed no change until the cache was
+  emptied. The keys now also hold a hash of the extractor's own source (SPEC §17).
 - `open-axis doctor` no longer says that architecture, security, reliability and open-source
   "arrive in a later release": all five models are available. For security and reliability it
   lists which scanners run, which are not installed, and which are installed but have no rule
