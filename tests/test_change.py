@@ -102,6 +102,22 @@ def test_simplifying_a_unit_is_reported_as_fixed(git_repo: GitRepo) -> None:
     ]
 
 
+def test_an_improved_unit_reports_its_new_value(git_repo: GitRepo) -> None:
+    repo = git_repo({"app.py": "def shrink(a, b, c, d, e, f, g):\n    return a\n"})
+    write(repo, {"app.py": "def shrink(a, b, c):\n    return a\n"})
+
+    result = _check(repo)
+
+    [improved] = result.resolved
+    assert (improved.rule, improved.change, improved.risk) == (
+        "maintainability/unit-interfacing",
+        "improved",
+        "moderate",
+    )
+    assert improved.measure is not None
+    assert (improved.measure.value, improved.measure.base_value) == (3, 7)
+
+
 def test_copying_a_block_introduces_duplication(git_repo: GitRepo) -> None:
     repo = git_repo({"a.py": f"def first():\n{BLOCK}    return 1\n"})
     write(repo, {"b.py": f"def second():\n{BLOCK}    return 2\n"})

@@ -1223,7 +1223,7 @@ Every model reports findings in one schema. The JSON form (schema version `1`) i
 | `risk` | For unit and module findings: the risk category of the measured value. |
 | `weight` | For maintainability findings: the share of the system carrying the candidate's risk, as defined per rule in [§10.2](#102-rules). |
 | `change` | In change checks: `introduced`, `worsened`, `unchanged` (existing, in changed code), `improved` or `fixed`. |
-| `measure.base_value` | The value at the base revision, when the unit or module existed there. |
+| `measure.base_value` | The value at the base revision, when the unit or module existed there. `measure.value` is the value after the change, except in a `fixed` finding, which describes what was fixed and so keeps the base value. |
 | `classification` | CWE identifiers, the categories of the configured security or reliability model, and `references`: links for each CWE to the CWE website and to OWASP OpenCRE. |
 | `remark` | The latest triage remark, if any. |
 

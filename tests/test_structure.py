@@ -170,3 +170,26 @@ def test_deleting_a_highly_coupled_module_fixes_its_finding(git_repo: GitRepo) -
 
     fixed = [f for f in result.resolved if f.rule == "maintainability/module-coupling"]
     assert [(f.location.path, f.change) for f in fixed] == [("src/core/util.py", "fixed")]
+
+
+def test_lowering_fan_in_a_category_is_improved_with_the_new_value(git_repo: GitRepo) -> None:
+    repo = git_repo(
+        {**CORE, **_callers(25), "open-axis.toml": '[project]\nsource_roots = ["src"]\n'}
+    )
+    from conftest import git  # noqa: PLC0415
+
+    git(repo, "rm", "-q", *(f"src/api/caller_{index}.py" for index in range(15, 25)))
+
+    config = load_config(repo, environ={})
+    result = run_check(repo, config, load_model(), detect_change(repo, "main", staged=False))
+
+    improved = [f for f in result.resolved if f.rule == "maintainability/module-coupling"]
+    assert [
+        (
+            f.change,
+            f.risk,
+            f.measure.value if f.measure else None,
+            f.measure.base_value if f.measure else None,
+        )
+        for f in improved
+    ] == [("improved", "moderate", 15, 25)]

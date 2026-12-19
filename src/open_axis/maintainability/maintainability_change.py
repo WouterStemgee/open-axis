@@ -140,7 +140,7 @@ def _compare_coupling(change: Change, base: Snapshot, work: Snapshot, result: _C
         base_path = renamed.get(path, path)
         module = _Module(path, base_path, base_fan_in.get(base_path), value, edges)
         result.worse += _coupling_worse(module, work)
-        result.better += _coupling_better(module, base)
+        result.better += _coupling_better(module, (base, work))
 
 
 @dataclass(frozen=True)
@@ -166,12 +166,16 @@ def _coupling_worse(module: _Module, work: Snapshot) -> list[Finding]:
     return _changed(finding, kind, module.before)
 
 
-def _coupling_better(module: _Module, base: Snapshot) -> list[Finding]:
+def _coupling_better(module: _Module, sides: tuple[Snapshot, Snapshot]) -> list[Finding]:
+    """Fixed: the module's finding as it was. Improved: its finding as it is now."""
     before, after = module.risks
     if after >= before or module.before is None:
         return []
-    finding = module_finding(base, module.base_path, module.before)
-    return _changed(finding, "fixed" if after is Risk.LOW else "improved", module.before)
+    if after is Risk.LOW:
+        return _changed(
+            module_finding(sides[0], module.base_path, module.before), "fixed", module.before
+        )
+    return _changed(module_finding(sides[1], module.path, module.after), "improved", module.before)
 
 
 def _changed(finding: Finding | None, change: str, base_value: float | None) -> list[Finding]:
@@ -417,7 +421,7 @@ def _classify(pair: _UnitPair, prop: str, result: _Comparison) -> None:
         return
     measured = _Measured.of(pair, pair.partner, prop)
     if measured.risk < measured.base_risk:
-        result.better += _improved(measured, fixed=finding is None)
+        result.better += _improved(measured, finding)
     elif finding is not None and pair.changed:
         _record_changed(measured, finding, result)
 
@@ -461,11 +465,13 @@ class _Measured:
         return self.risk > self.base_risk or self.value > self.base_value * GROWTH
 
 
-def _improved(measured: _Measured, *, fixed: bool) -> list[Finding]:
-    """The partner's finding, improved or (when the unit has none) fixed."""
+def _improved(measured: _Measured, finding: Finding | None) -> list[Finding]:
+    """The unit's finding as it is now, improved, or (when it has none) its partner's, fixed."""
+    if finding is not None:
+        return [_with_change(finding, "improved", measured.base_value)]
     before = measured.pair.before
     found = unit_finding(before.snapshot, before.path, measured.partner, measured.prop)
-    return _changed(found, "fixed" if fixed else "improved", measured.base_value)
+    return _changed(found, "fixed", measured.base_value)
 
 
 def _record_removed(before: _Side, unit: Unit, result: _Comparison) -> None:
