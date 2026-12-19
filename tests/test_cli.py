@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -140,7 +141,11 @@ def test_doctor_and_explain(git_repo: GitRepo, capsys: pytest.CaptureFixture[str
     repo = git_repo({"app.py": "x = 1\n"})
 
     assert main(["-C", str(repo), "doctor"]) == EXIT_OK
-    assert "production (python) 1" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "production (python) 1" in out
+    assert "later release" not in out
+    for model in ("maintainability", "architecture", "security", "reliability", "open-source"):
+        assert re.search(rf"^  {model} +available", out, re.MULTILINE)
     assert main(["explain", "maintainability/unit-size"]) == EXIT_OK
     assert "15 lines of code" in capsys.readouterr().out
 

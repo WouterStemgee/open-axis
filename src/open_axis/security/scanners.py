@@ -73,6 +73,25 @@ def _enabled(config: Config, model: str, name: str) -> bool:
     return not chosen or name in chosen
 
 
+READY, MISSING, NO_RULES = "runs", "not installed", "installed, but no rule files configured"
+
+
+def readiness(config: Config, repo: Path, model: str) -> dict[str, str]:
+    """The enabled scanners of a model and whether each runs (`open-axis doctor`)."""
+    adapters = _SECURITY if model == "security" else _RELIABILITY
+    return {
+        name: _readiness(config, repo, model, name)
+        for name, _ in adapters
+        if _enabled(config, model, name)
+    }
+
+
+def _readiness(config: Config, repo: Path, model: str, name: str) -> str:
+    if _tool(config, name, repo) is None:
+        return MISSING
+    return READY if _applicable(config, model, name) else NO_RULES
+
+
 def _run(arguments: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     environment = {key: value for key, value in os.environ.items() if not _tool_setting(key)}
     environment |= git.OFFLINE  # a scanner that reads git history never fetches either
