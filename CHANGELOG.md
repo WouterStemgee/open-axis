@@ -16,6 +16,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   having no loose files, so a chain of them hid a flat package: one with 92 loose files rated 0.6
   on code breakdown but 5.2 six directories up (SPEC §9.2.6, ADR 0021).
 
+### Fixed
+
+- **Kotlin unit measurements.** A function with an expression body (`fun name() = …`) no longer
+  takes in the code after it. Followed by a `companion object`, an `override` or another modifier,
+  an annotation, or a statement after a local function, it took in those lines and branches up to
+  the end of the class or function, and the functions in a companion object were not measured at
+  all. It now ends where Kotlin ends it: at a line break after a complete expression. Kotlin unit
+  size, complexity and the ratings built on them change.
+
 ## [0.11.1] - 2026-12-18
 
 ### Fixed

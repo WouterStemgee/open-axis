@@ -9,6 +9,9 @@ to the fixtures in `tests/fixtures/units/`:
   closing brace; an expression body (`= if (c) {...} else {...}`, `= x match {...}`) on the last
   code line before the next definition. A nested method's lines leave the enclosing method's LOC,
   except the line it starts on.
+- **Kotlin expression bodies.** Lizard ends one only at a few keywords, so a body followed by a
+  `companion object`, a modifier or a statement swallowed what came after it. Open Axis reads
+  Kotlin with its own reader, `kotlin_reader`, which ends the body where Kotlin does.
 """
 
 from __future__ import annotations
