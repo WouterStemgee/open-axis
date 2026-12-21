@@ -317,8 +317,10 @@ Definitions that depend on the language:
   (`{...props}`), a string or number literal (`{" "}`) or a comment. Every other line counts: a
   line with code outside JSX, or with a container that holds more (a call, an operator, a
   ternary, `&&`, an arrow function, `.map(`), or with the punctuation that closes one (`))}`).
-  The reference extractor's JSX tokenizer decides what is markup, whichever reader counted the
-  file's lines ([ADR 0029](adr/0029-tsx-unit-size-counts-logic-lines.md)). Only the unit size
+  The reference extractor's JSX tokenizer decides what is markup
+  ([ADR 0029](adr/0029-tsx-unit-size-counts-logic-lines.md)). `.tsx` and `.jsx` files are read
+  with the extractor's JSX reader, as their suffix asks; other TypeScript and JavaScript files
+  (`.mts`, `.cjs`, …) with the reader of `.ts` or `.js`. Only the unit size
   changes: the unit's LOC, the file's LOC, volume and duplication stay as above, and a unit's
   weight in every risk profile and finding stays its LOC. The fixtures `markup.tsx` and
   `logic.tsx` give each unit's LOC and `markup`, the lines that unit size leaves out.

@@ -9,6 +9,7 @@ from pathlib import Path
 import lizard
 import pytest
 
+from conftest import GitRepo
 from open_axis.maintainability.maintainability import LocatedUnit, risk_profile
 from open_axis.maintainability.units import Unit, extract
 
@@ -281,3 +282,19 @@ def test_markup_moves_a_unit_into_a_lower_size_category_but_keeps_its_weight() -
 
     assert size == {"moderate": 0.0, "high": 0.0, "very_high": 0.0}
     assert complexity == {"moderate": 0.0, "high": 50.0, "very_high": 0.0}
+
+
+def test_the_analysis_reads_tsx_and_jsx_with_their_own_reader(git_repo: GitRepo) -> None:
+    from open_axis.assessment.system import working_snapshot  # noqa: PLC0415
+    from open_axis.core.config import load_config  # noqa: PLC0415
+    from open_axis.core.model import load_model  # noqa: PLC0415
+
+    sample = (FIXTURES / "sample.tsx").read_text(encoding="utf-8")
+    repo = git_repo({"src/sample.tsx": sample, "src/sample.jsx": sample})
+    config = load_config(repo, environ={})
+    snapshot = working_snapshot(repo, config, load_model())
+
+    for path in ("src/sample.tsx", "src/sample.jsx"):
+        facts = snapshot.files[path].facts
+        assert facts is not None
+        assert facts == extract(path, sample)
