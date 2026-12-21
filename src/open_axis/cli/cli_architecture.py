@@ -77,6 +77,21 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         action="store_true",
         help="list who changed each component, with git author identities (SPEC §16.7)",
     )
+    _add_split(views)
+    roles = views.add_parser(
+        "roles", help="the role of each file, by directory, and the directories that mix roles"
+    )
+    roles.add_argument("path", nargs="?", help="only directories at or below this one")
+    roles.add_argument("--format", choices=("text", "json"), default="text")
+    findings = views.add_parser(
+        "findings", help="undesirable and cyclic dependencies, flat directories and mixed roles"
+    )
+    findings.add_argument("--path", help="only dependencies with an end in this path")
+    findings.add_argument("--limit", type=int, default=25)
+
+
+def _add_split(views: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register `architecture split`: a proposal, a checked grouping or a seeded proposal."""
     split = views.add_parser(
         "split", help="a proposal to group a directory's loose files into subdirectories"
     )
@@ -97,16 +112,6 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         help="start the proposal from these groups (a TOML file of group = [files]; "
         "top = [files] stay) and place the other files around them",
     )
-    roles = views.add_parser(
-        "roles", help="the role of each file, by directory, and the directories that mix roles"
-    )
-    roles.add_argument("path", nargs="?", help="only directories at or below this one")
-    roles.add_argument("--format", choices=("text", "json"), default="text")
-    findings = views.add_parser(
-        "findings", help="undesirable and cyclic dependencies, flat directories and mixed roles"
-    )
-    findings.add_argument("--path", help="only dependencies with an end in this path")
-    findings.add_argument("--limit", type=int, default=25)
 
 
 def run(args: argparse.Namespace) -> int:
