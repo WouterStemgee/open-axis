@@ -19,7 +19,7 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   only its first (ADR 0024).
 - **Seed a split proposal.** `open-axis architecture split <dir> --seed groups.toml` (MCP:
   `seed`) starts the proposal from the groups you name, in the `--check` format; the proposal keeps
-  their names and places the other files around them, and `top` lists files that stay (ADR 0025).
+  their names and places the other files around them, and `top` lists files that stay (ADR 0026).
 - **Snapshot an earlier commit.** `open-axis snapshot --revision REV` analyses a commit in a
   temporary worktree, with the current configuration and without running git hooks, and writes
   its snapshot next to the others, so `report` can show progress from a baseline that nobody
@@ -54,7 +54,7 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   go to a `model` group and styles and widely used views to a `ui` group, named as the repository
   already names such folders, and the other views group by the views they render. On the split
   benchmark, cycles between proposed groups fall from 24 to 3 and groups without references from
-  12 to 2, for a mean F1 of 0.427 instead of 0.437 (ADR 0025).
+  12 to 2, for a mean F1 of 0.427 instead of 0.437 (ADR 0026).
 - **Severe candidates first.** `analyze` heads its candidates with the open findings per severity
   (`Top refactoring candidates: 45 high, 820 medium, 3076 low (3941 in all)`) and lists them most
   severe first; triaged findings no longer count. `maintainability_get_findings` lists the most

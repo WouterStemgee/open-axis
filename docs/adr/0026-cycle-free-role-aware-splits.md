@@ -1,4 +1,4 @@
-# 0025. Propose splits without new cycles, by role, and from the user's seeds
+# 0026. Propose splits without new cycles, by role, and from the user's seeds
 
 - **Status**: Accepted
 - **Date**: 2026-12-21

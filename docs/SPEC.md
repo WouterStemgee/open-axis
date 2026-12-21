@@ -789,7 +789,7 @@ Architecture feedback never fails a check unless `--fail-on` explicitly names `a
 A component with many loose files rates low on code breakdown. `open-axis architecture split
 [path]` and the MCP tool `architecture_get_split_proposal` propose how to group a directory
 component's loose files into new subdirectories ([ADR 0014](adr/0014-split-proposals.md),
-[ADR 0015](adr/0015-split-benchmark.md), [ADR 0025](adr/0025-cycle-free-role-aware-splits.md));
+[ADR 0015](adr/0015-split-benchmark.md), [ADR 0026](adr/0026-cycle-free-role-aware-splits.md));
 without a path, for the directory with the most loose files. A defined component or a group has no loose files of its own to split. The proposal is
 advice: nothing is moved, and it is read from source text and the dependency graph only.
 

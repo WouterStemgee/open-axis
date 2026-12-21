@@ -126,10 +126,10 @@ reference inside.
 |---|---|---|---|---|---|
 | ADR 0014 (first version) | 0.49 | 0.77 | 0.21 | | |
 | ADR 0015 | 0.49 | 0.77 | 0.44 | 24 | 12 |
-| ADR 0025 | 0.42 | 0.77 | 0.43 | 3 | 2 |
+| ADR 0026 | 0.42 | 0.77 | 0.43 | 3 | 2 |
 
 Proposals are well below people on Open Axis's own package: people group by what each module is
-for, which references and words only partly show. Since ADR 0025 proposals add no cycles between
+for, which references and words only partly show. Since ADR 0026 proposals add no cycles between
 their groups, which the hand groupings have (7 to 14 each), so they cannot agree with those there. Treat a proposal as a first draft, and check the
 grouping you make with `--check`.
 

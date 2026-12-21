@@ -1,4 +1,4 @@
-"""Role groups for split proposals: logic apart from views (SPEC §9.2.8, ADR 0025).
+"""Role groups for split proposals: logic apart from views (SPEC §9.2.8, ADR 0026).
 
 A directory of a user interface mixes **views** (components in `.tsx`, `.jsx`, `.vue` or `.svelte`
 files) with the **logic** they share (plain scripts and hooks) and the **ui** pieces every view uses
