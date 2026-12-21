@@ -488,6 +488,12 @@ improves in exactly two ways: a metric value crosses a category edge, or the LOC
 category shrinks. Both are legitimate; splitting code arbitrarily to cross an edge is not
 ([§12.5](#125-agent-facing-report)).
 
+The number of candidates is not a measure of progress: splitting one very-high-risk unit removes a
+`high` finding and can add several `low` ones. So summaries lead with the open candidates per
+severity, most severe first, and list them most severe first, by weight within a severity:
+`analyze` prints `Top refactoring candidates: 45 high, 820 medium, 3076 low (3941 in all)`, and
+`maintainability_get_findings` gives `by_severity` next to `total`.
+
 #### 9.1.11 Delta quality
 
 `open-axis delta <from> <to>` rates the code that changed between two revisions, in four views:
@@ -1542,7 +1548,7 @@ desktop app) or an `mcpServers` entry, and exits.
 | `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass. No rating. |
 | `check_changes` | `models`, `base` | the change check ([§11](#11-change-check)) |
 | `maintainability_get_ratings` | `component` (bool), `technology` (bool) | ratings per property, sub-characteristic and overall, optionally per top-level component and per language, with the model name and calibration status |
-| `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates ranked by weight, each with its fingerprint as `id` |
+| `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates, most severe first and by weight within a severity, each with its fingerprint as `id`; `total` and `by_severity` |
 | `security_get_findings` | `severity_min` (default `low`), `model`, `path_prefix`, `limit` (≤ 100, default 25), `status` (default `RAW`, `REFINED`, `WILL_FIX`) | findings ranked by severity, then exploitability, with CWE, categories and location |
 | `reliability_get_findings` | as `security_get_findings` | reliability findings |
 | `opensource_get_risks` | `risk_dimension`, `risk_min` (default `medium`), `limit` | dependencies with their risk per dimension |

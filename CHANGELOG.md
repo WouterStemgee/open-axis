@@ -24,6 +24,11 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Changed
 
+- **Severe candidates first.** `analyze` heads its candidates with the open findings per severity
+  (`Top refactoring candidates: 45 high, 820 medium, 3076 low (3941 in all)`) and lists them most
+  severe first; triaged findings no longer count. `maintainability_get_findings` lists the most
+  severe first and adds `by_severity`. Splitting a unit adds smaller findings, so the total rose
+  while the severe ones fell: 2971 to 3941 findings as high ones went from 353 to 45.
 - **Code-breakdown severity.** A directory at one star (24 or more loose files with the default
   model) is now `high`, in the change check too; two stars stay `medium`, three `low`.
 - **`architecture worst` says when it stops.** Its text ends with how many components it showed

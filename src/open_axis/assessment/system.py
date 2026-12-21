@@ -13,7 +13,7 @@ from open_axis.architecture import architecture, architecture_rules, breakdown, 
 from open_axis.architecture.architecture import ArchitectureResult, Evidence, Settings
 from open_axis.core import git
 from open_axis.core.config import Config
-from open_axis.core.findings import SCHEMA_VERSION, SEVERITIES, Finding
+from open_axis.core.findings import SCHEMA_VERSION, SEVERITIES, Finding, severity_rank
 from open_axis.core.layout import layout_of
 from open_axis.core.model import Model
 from open_axis.core.rating import PERCENT, star_text
@@ -425,16 +425,33 @@ def _profile_text(profile: dict[str, float]) -> str:
 
 
 def render_system_text(result: SystemResult, limit: int) -> str:
-    """Ratings followed by the top refactoring candidates."""
+    """Ratings followed by the open refactoring candidates, most severe first: splitting a unit
+    adds smaller findings, so the total says little and the severe ones say most."""
+    open_findings = [finding for finding in result.findings if finding.status in OPEN_STATUSES]
+    ranked = sorted(open_findings, key=lambda finding: -severity_rank(finding.severity))
     lines = [
         render_ratings_text(result).rstrip("\n"),
         "",
-        f"Top refactoring candidates ({len(result.findings)} total):",
+        f"Top refactoring candidates: {_severity_counts(open_findings)}",
     ]
-    for finding in result.findings[:limit]:
+    for finding in ranked[:limit]:
         where = f"{finding.location.path}:{finding.location.start_line}"
         lines.append(f"  {finding.severity:<7} {where}  {finding.message}")
     return "\n".join(lines) + "\n"
+
+
+def severity_counts(findings: list[Finding]) -> dict[str, int]:
+    """Findings per severity, most severe first, leaving out severities without any."""
+    counts = dict.fromkeys(reversed(SEVERITIES), 0)
+    for finding in findings:
+        counts[finding.severity] += 1
+    return {severity: count for severity, count in counts.items() if count}
+
+
+def _severity_counts(findings: list[Finding]) -> str:
+    counts = severity_counts(findings)
+    shown = ", ".join(f"{count} {severity}" for severity, count in counts.items())
+    return f"{shown} ({len(findings)} in all)" if shown else "none"
 
 
 def system_json(result: SystemResult) -> str:

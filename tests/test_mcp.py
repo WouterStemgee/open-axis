@@ -149,7 +149,9 @@ def test_ratings_findings_and_triage_round_trip(git_repo: GitRepo) -> None:
     assert "python" in ratings["structuredContent"]["technologies"]
 
     findings = _call(repo, "maintainability_get_findings", {"system_property": "unit_complexity"})
-    finding_id = findings["structuredContent"]["findings"][0]["id"]
+    content = findings["structuredContent"]
+    assert sum(content["by_severity"].values()) == content["total"]
+    finding_id = content["findings"][0]["id"]
     refused = _call(repo, "update_finding", {"finding_id": finding_id, "status": "ACCEPTED"})
     assert refused["isError"] is True
 
