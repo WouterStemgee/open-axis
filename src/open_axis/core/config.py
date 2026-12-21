@@ -37,6 +37,17 @@ SEVERITY_OBJECTIVES = (
     "open_source_max_license_risk",
     "open_source_max_freshness_risk",
 )
+# Imports that make a module do I/O (SPEC §9.2.9): the file system and network of Node, HTTP
+# clients, database drivers and clients, cloud SDKs, and a module named as an API client or a
+# database (`../lib/api`, `@acme/db`). ORMs whose imports mostly declare a schema are not on it.
+ROLE_IO_MODULES = (
+    r"^(node:)?(fs|fs/promises|http|https|http2|net|dgram|tls|dns|child_process)$",
+    r"^(axios|ky|got|node-fetch|cross-fetch|isomorphic-fetch|undici|superagent|ofetch)$",
+    r"^(pg|postgres|mysql2?|sqlite3|better-sqlite3|mongodb|redis|ioredis|knex)$",
+    r"^(@prisma/client|@supabase/supabase-js|firebase|@aws-sdk|@google-cloud)(/|$)",
+    r"(^|/)(api|api-client|apiClient|http|http-client|httpClient|db|database)(/index)?"
+    r"(\.[cm]?[jt]sx?)?$",
+)
 _LEVELS = ("none", "information", "low", "medium", "high", "critical")
 
 DEFAULTS: dict[str, Any] = {
@@ -74,6 +85,13 @@ DEFAULTS: dict[str, Any] = {
         "merge_data_stores": [],
         "history_months": 12,
         "process_metrics": True,
+    },
+    "roles": {
+        "min_files": 6,
+        "min_minority": 2,
+        "neutral": ["types", "test", "story", "i18n"],
+        "io_modules": list(ROLE_IO_MODULES),
+        "define": [],
     },
     "security": {
         "model": "owasp-top10-2021",
@@ -138,6 +156,7 @@ _TABLE_LISTS = {
     ("architecture", "remove_dependencies"),
     ("architecture", "merge_data_stores"),
     ("open_source", "exclude"),
+    ("roles", "define"),
 }
 # Lists of gitignore-style globs (SPEC §14, "Pattern syntax").
 _GLOB_LISTS = {
@@ -195,6 +214,7 @@ def load_config(repo: Path, environ: Mapping[str, str] | None = None) -> Config:
     merged = _merge(copy.deepcopy(DEFAULTS), repository)
     _apply_environment(merged, os.environ if environ is None else environ)
     _check_architecture(merged["architecture"])
+    _check_roles(merged["roles"])
     _check_sla(merged["security"]["sla_days"])
     _check_open_source(merged["open_source"])
     _check_model_file(merged["security"]["model_file"])
@@ -219,6 +239,41 @@ def _check_architecture(section: Mapping[str, Any]) -> None:
     months = section["history_months"]
     if isinstance(months, bool) or not isinstance(months, int) or months < 1:
         raise ConfigError("architecture.history_months: expected a whole number of at least 1")
+
+
+def _check_roles(section: Mapping[str, Any]) -> None:
+    """Sizes are whole numbers, I/O patterns compile and defined roles are well formed
+    (SPEC §9.2.9)."""
+    for key in ("min_files", "min_minority"):
+        _at_least_one(f"roles.{key}", section[key])
+    for index, pattern in enumerate(section["io_modules"]):
+        _regex(f"roles.io_modules[{index}]", pattern)
+    for index, entry in enumerate(section["define"]):
+        _check_role(f"roles.define[{index}]", entry)
+
+
+def _at_least_one(where: str, value: Any) -> None:  # Any: a value read from TOML
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ConfigError(f"{where}: expected a whole number of at least 1")
+
+
+_ROLE_KEYS = {"name", "include", "exclude", "side"}
+_ROLE_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
+ROLE_SIDES = ("view", "model", "neutral")
+
+
+def _check_role(where: str, entry: Mapping[str, Any]) -> None:  # Any: values read from TOML
+    unknown = set(entry) - _ROLE_KEYS
+    if unknown:
+        raise ConfigError(f"{where}: unknown key {sorted(unknown)[0]!r}")
+    name = entry.get("name")
+    if not isinstance(name, str) or not _ROLE_NAME.match(name):
+        raise ConfigError(f"{where}.name: expected a lower-case name, such as model or page")
+    if entry.get("side", "view") not in ROLE_SIDES:
+        raise ConfigError(f"{where}.side: expected one of {', '.join(ROLE_SIDES)}")
+    _check_globs(f"{where}.include", entry.get("include"))
+    if entry.get("exclude", []) != []:
+        _check_globs(f"{where}.exclude", entry["exclude"])
 
 
 _DEFINED_KEYS = {"name", "include", "exclude"}

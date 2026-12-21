@@ -1,3 +1,5 @@
 [default.extend-words]
 # "ND" as in the CC-BY-NC-ND license identifier.
 nd = "nd"
+# "styl", the file extension of Stylus stylesheets (SPEC §9.2.9).
+styl = "styl"

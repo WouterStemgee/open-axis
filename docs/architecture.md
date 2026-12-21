@@ -163,6 +163,50 @@ you move files, and keep import paths that others rely on. The MCP tool
 `architecture_get_split_proposal` does both for agents (pass `grouping` to check). SPEC §9.2.8 has
 the details.
 
+## Keep views and model code apart
+
+Open Axis gives every file a role. In JavaScript and TypeScript it reads them from the exports: a
+component renders JSX, a hook is named `use…` or uses React, an adapter does I/O (`fetch`, an API
+client, a database driver), logic is the rest. Stylesheets, tests, stories and message catalogues
+come from their paths. See what it decided:
+
+```text
+$ open-axis architecture roles apps/web/src/components/taxes
+apps/web/src/components/taxes  mixed roles
+  component  CapitalGainsReport.tsx
+  ...
+  style      Taxes.module.css
+  test       declaration.test.ts
+  logic      declaration.ts
+  hook       model.ts  (adapter 1, hook 3, logic 14)
+  style      styles.ts
+  component  tob-declaration.tsx
+```
+
+Components and styles are the view side; hooks, logic and adapters the model side; types, tests,
+stories and catalogues are neutral. A directory with at least 6 code files and at least 2 files on
+each of two sides gets an `architecture/mixed-roles` finding, which names the files to move and a
+subdirectory name the repository already uses. A module that exports two or more declarations of
+another family than its own (React code, pure logic, I/O) gets `maintainability/mixed-role-file`;
+a file named in another casing than three or more siblings of the same role gets
+`maintainability/file-name-casing`.
+
+Teach Open Axis your own conventions in `open-axis.toml`:
+
+```toml
+[roles]
+min_files = 6                                    # smaller directories are not checked
+min_minority = 2                                 # one model file next to the views is fine
+neutral = ["types", "test", "story", "i18n"]     # remove "test" to keep tests apart too
+io_modules = ["^@acme/http$", "(^|/)api$"]       # replaces the defaults (SPEC §9.2.9)
+define = [
+  { name = "page", include = ["app/**/page.tsx"], side = "view" },
+  { name = "model", include = ["**/model/**"], side = "model" },
+]
+```
+
+A defined role wins over what the source text says. SPEC §9.2.9 has the full rules.
+
 ## Seeing the result
 
 `open-axis architecture internal` lists the top-level components, and

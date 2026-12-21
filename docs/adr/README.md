@@ -43,3 +43,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0022](0022-flat-directories-in-every-analysis.md) | Report flat directories in every analysis | Accepted |
 | [0023](0023-security-findings-in-test-code.md) | Security findings in test code, test vectors, and the deadline clock | Accepted |
 | [0024](0024-runtime-references-in-module-coupling.md) | Module coupling counts runtime references; intended hubs are accepted | Accepted |
+| [0025](0025-file-roles.md) | Give every file a role, and report directories and modules that mix roles | Accepted |

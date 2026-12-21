@@ -1,0 +1,66 @@
+{
+  "roots": [
+    "src"
+  ],
+  "roles": {
+    "src/components/plan/model/schedule.ts": "logic",
+    "src/components/plan/model/useSchedule.ts": "hook",
+    "src/components/taxes/Deadlines.tsx": "component",
+    "src/components/taxes/Export.tsx": "component",
+    "src/components/taxes/GainsBlock.tsx": "component",
+    "src/components/taxes/Overview.tsx": "component",
+    "src/components/taxes/Taxes.module.css": "style",
+    "src/components/taxes/TobBlock.tsx": "component",
+    "src/components/taxes/YearControl.tsx": "component",
+    "src/components/taxes/export-lines.test.ts": "test",
+    "src/components/taxes/export-lines.ts": "logic",
+    "src/components/taxes/model.test.ts": "test",
+    "src/components/taxes/model.ts": "hook",
+    "src/components/taxes/styles.ts": "style",
+    "src/components/taxes/tob-declaration.tsx": "component",
+    "src/components/taxes/types.ts": "types",
+    "src/lib/api.ts": "adapter"
+  },
+  "exports": {
+    "src/components/taxes/model.ts": {
+      "usePerson": "hook",
+      "useTaxData": "hook",
+      "markDeclared": "adapter",
+      "monthName": "logic",
+      "moneyOr": "logic",
+      "share": "logic"
+    }
+  },
+  "findings": [
+    {
+      "rule": "architecture/mixed-roles",
+      "severity": "medium",
+      "path": "src/components/taxes/export-lines.ts",
+      "line": 1,
+      "related": [
+        "src/components/taxes/model.ts"
+      ],
+      "value": 2
+    },
+    {
+      "rule": "maintainability/mixed-role-file",
+      "severity": "medium",
+      "path": "src/components/taxes/model.ts",
+      "line": 18,
+      "related": [
+        "monthName",
+        "moneyOr",
+        "share"
+      ],
+      "value": 3
+    },
+    {
+      "rule": "maintainability/file-name-casing",
+      "severity": "low",
+      "path": "src/components/taxes/tob-declaration.tsx",
+      "line": 1,
+      "related": [],
+      "value": 6
+    }
+  ]
+}
