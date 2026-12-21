@@ -40,6 +40,19 @@ SEVERITY_OBJECTIVES = (
 # Imports that make a module do I/O (SPEC §9.2.9): the file system and network of Node, HTTP
 # clients, database drivers and clients, cloud SDKs, and a module named as an API client or a
 # database (`../lib/api`, `@acme/db`). ORMs whose imports mostly declare a schema are not on it.
+# The roles Open Axis gives files itself (SPEC §9.2.9); `roles.define` adds more. An architecture
+# rule may name these and the defined ones.
+BUILTIN_ROLES = (
+    "component",
+    "hook",
+    "style",
+    "logic",
+    "types",
+    "adapter",
+    "test",
+    "story",
+    "i18n",
+)
 ROLE_IO_MODULES = (
     r"^(node:)?(fs|fs/promises|http|https|http2|net|dgram|tls|dns|child_process)$",
     r"^(axios|ky|got|node-fetch|cross-fetch|isomorphic-fetch|undici|superagent|ofetch)$",
@@ -215,18 +228,29 @@ def load_config(repo: Path, environ: Mapping[str, str] | None = None) -> Config:
         )
     merged = _merge(copy.deepcopy(DEFAULTS), repository)
     _apply_environment(merged, os.environ if environ is None else environ)
-    _check_architecture(merged["architecture"])
     _check_roles(merged["roles"])
+    defined = (entry["name"] for entry in merged["roles"]["define"])
+    _check_architecture(merged["architecture"], (*BUILTIN_ROLES, *defined))
     _check_sla(merged["security"]["sla_days"])
     _check_open_source(merged["open_source"])
     _check_model_file(merged["security"]["model_file"])
     return Config(merged, source)
 
 
-_RULE_KEYS = {"from", "to", "type", "bidirectional", "reason"}
+_RULE_KEYS = {
+    "from",
+    "to",
+    "from_role",
+    "to_role",
+    "to_package",
+    "type",
+    "bidirectional",
+    "reason",
+}
+_RULE_PATTERNS = {"from", "to", "to_package"}
 
 
-def _check_architecture(section: Mapping[str, Any]) -> None:
+def _check_architecture(section: Mapping[str, Any], roles: tuple[str, ...]) -> None:
     """Regular expressions compile, rules are well formed and the history period is positive,
     so a mistake fails as a configuration error with the key named, not later (SPEC §14)."""
     for index, pattern in enumerate(section["utility"]):
@@ -235,6 +259,7 @@ def _check_architecture(section: Mapping[str, Any]) -> None:
         _regex(f"architecture.layers[{index}]", pattern)
     for index, rule in enumerate(section["rules"]):
         _check_rule(f"architecture.rules[{index}]", rule)
+        _check_rule_roles(f"architecture.rules[{index}]", rule, roles)
     _check_defined(section)
     for index, merge in enumerate(section["merge_data_stores"]):
         _check_merge(f"architecture.merge_data_stores[{index}]", merge)
@@ -441,12 +466,35 @@ def _check_rule(where: str, rule: Mapping[str, Any]) -> None:
     unknown = set(rule) - _RULE_KEYS
     if unknown:
         raise ConfigError(f"{where}: unknown key {sorted(unknown)[0]!r}")
-    for key in ("from", "to"):
-        _regex(f"{where}.{key}", rule.get(key))
+    for key in sorted(_RULE_PATTERNS & set(rule)):
+        _regex(f"{where}.{key}", rule[key])
+    _check_rule_ends(where, rule)
     if rule.get("type", "CODE_CALL") != "CODE_CALL":
         raise ConfigError(f"{where}.type: only CODE_CALL dependencies are measured yet")
     if not isinstance(rule.get("bidirectional", False), bool):
         raise ConfigError(f"{where}.bidirectional: expected true or false")
+
+
+def _check_rule_ends(where: str, rule: Mapping[str, Any]) -> None:  # Any: values read from TOML
+    """A rule names where a dependency starts and one kind of end: modules or a package."""
+    starts = bool({"from", "from_role"} & set(rule))
+    on_modules, on_package = bool({"to", "to_role"} & set(rule)), "to_package" in rule
+    if not starts or on_modules == on_package:
+        raise ConfigError(
+            f"{where}: needs `from` or `from_role`, and either `to` or `to_role` or `to_package`"
+        )
+    if on_package and rule.get("bidirectional") is True:
+        raise ConfigError(f"{where}.bidirectional: a rule on a package goes one way")
+
+
+def _check_rule_roles(where: str, rule: Mapping[str, Any], roles: tuple[str, ...]) -> None:
+    """The roles a rule names exist: built in, or defined in `roles.define`."""
+    for key in ("from_role", "to_role"):
+        if key in rule and rule[key] not in roles:
+            expected = ", ".join(sorted(roles))
+            raise ConfigError(
+                f"{where}.{key}: unknown role {rule[key]!r}; expected one of {expected}"
+            )
 
 
 def _regex(where: str, pattern: Any) -> None:

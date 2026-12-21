@@ -32,7 +32,9 @@ from open_axis.maintainability.analysis import (
 from open_axis.maintainability.maintainability import MaintainabilityRatings
 from open_axis.open_source import open_source
 from open_axis.open_source.open_source import OpenSourceResult
+from open_axis.roles.classify import Settings as RoleSettings
 from open_axis.roles.classify import settings_of as role_settings
+from open_axis.roles.placed import file_roles
 from open_axis.security import findings_models as findings_models_module
 from open_axis.security.deadlines import summary
 from open_axis.security.findings_models import ModelFindings, enabled
@@ -84,11 +86,27 @@ def working_snapshot(repo: Path, config: Config, model: Model) -> Snapshot:
     )
 
 
-def architecture_rules_of(config: Config) -> list[architecture_rules.Rule]:
-    """The configured architecture rules and layers."""
-    return architecture_rules.rules_from(
+def architecture_rules_of(
+    config: Config, snapshot: Snapshot | None = None
+) -> list[architecture_rules.Rule]:
+    """The configured architecture rules and layers; with a snapshot, bound to its file roles,
+    which rules on roles read (SPEC §9.2.7)."""
+    rules = architecture_rules.rules_from(
         config.get("architecture", "rules"), config.get("architecture", "layers")
     )
+    if snapshot is None:
+        return rules
+    return architecture_rules.bind(rules, role_lookup(snapshot, role_settings(config)))
+
+
+def role_lookup(snapshot: Snapshot, settings: RoleSettings) -> architecture_rules.RoleOf:
+    """The role of a snapshot's file, classified on the first question."""
+
+    def role_of(path: str) -> str | None:
+        found = file_roles(snapshot, settings).get(path)
+        return None if found is None else found.role
+
+    return role_of
 
 
 def analyse_repository(
@@ -108,7 +126,7 @@ def analyse_repository(
     health = open_source.analyse(snapshot, open_source.settings_of(config, repo))
     if "security" in models:
         _add_vulnerabilities(repo, config, models["security"], health)
-    rules = architecture_rules_of(config)
+    rules = architecture_rules_of(config, snapshot)
     findings = [
         *unit_findings(snapshot),
         *duplication_findings(snapshot),

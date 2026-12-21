@@ -19,6 +19,14 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   type, give no edge. Imports of modules outside the repository and Apple's SDKs are external
   dependencies. The reader works on tokens with comments and strings blanked: no Swift grammar
   ships as a wheel.
+- **Rules on external packages and file roles.** An `architecture.rules` entry can now say
+  `to_package = "^(react|next|@nestjs/.*)$"` to forbid modules to import an external package, and
+  `from_role` / `to_role` to match file roles instead of, or as well as, paths:
+  `{ from = "^packages/core/", to_package = "^(react|drizzle-orm)$" }` keeps the domain
+  framework-free, `{ from_role = "component", to_role = "adapter" }` keeps I/O out of views.
+  Violations are `architecture/undesirable-dependency` findings, in `architecture findings`
+  (with `external: true` for a package) and in the change check. Malformed rules and unknown role
+  names fail at load, naming the rule (ADR 0030).
 - **File roles in the change check.** `open-axis check`, `check_changes` and the stop hook now
   report what a change did to the file-role rules, in the directories and files it touched:
   `architecture/mixed-roles` when it makes a directory mix view and model files, or mix more

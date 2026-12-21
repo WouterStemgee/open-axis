@@ -11,6 +11,9 @@ CODE_CALL = "CODE_CALL"
 INTERFACE_CALL = "INTERFACE_CALL"
 DATA_ACCESS = "DATA_ACCESS"
 GRAPH_EDGE_TYPES = (CODE_CALL, INTERFACE_CALL)
+# A module's import of an external package, which only architecture rules read (SPEC §9.2.7): the
+# edge's target is the package name, its weight 1. It is never part of `edges`.
+PACKAGE = "PACKAGE"
 
 
 @dataclass(frozen=True)
@@ -88,11 +91,14 @@ class DependencyGraph:
 
     `modules` holds every production module whose language has a dependency resolver; `partial`
     holds the production modules whose language has none, which are measured as `partial`.
+    `external_lines` gives, per module, the first line of an import of each external package that
+    an import statement names (a package rule's finding points at it).
     """
 
     modules: dict[str, str] = field(default_factory=dict)
     edges: dict[tuple[str, str, str], Edge] = field(default_factory=dict)
     external: dict[str, set[str]] = field(default_factory=dict)
+    external_lines: dict[str, dict[str, int]] = field(default_factory=dict)
     partial: dict[str, str] = field(default_factory=dict)
 
     def add(self, source: str, reference: Reference, kind: str = CODE_CALL) -> None:
@@ -128,6 +134,15 @@ class DependencyGraph:
         for edge in self.graph_edges():
             result[edge.source].append(edge)
         return result
+
+    def package_edges(self) -> list[Edge]:
+        """Every module's import of an external package, as an edge of kind `PACKAGE` to the
+        package's name, at the first line that imports it (line 1 when no import names it)."""
+        return [
+            Edge(path, package, PACKAGE, {(self.external_lines.get(path, {}).get(package, 1), 0)})
+            for path, packages in sorted(self.external.items())
+            for package in sorted(packages)
+        ]
 
     def to_dict(self) -> dict[str, Any]:
         return {

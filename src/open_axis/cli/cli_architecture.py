@@ -130,7 +130,7 @@ def _run(args: argparse.Namespace) -> int:
         sys.stdout.write(graph_export.export(snapshot, args.format, args.level))
         return EXIT_OK
     if args.view == "findings":
-        rules = architecture_rules_of(config)
+        rules = architecture_rules_of(config, snapshot)
         view = findings_view(
             snapshot.graph(), rules, snapshot.component_of, path=args.path, limit=args.limit
         )

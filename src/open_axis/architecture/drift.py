@@ -11,7 +11,9 @@ the weight of each qualification at the base revision and in the working version
 weight grew is `introduced` (from nothing) or `worsened`; one whose weight shrank is `fixed` (to
 nothing) or `improved`. Each qualification and pair gives one finding, so a fingerprint (rule,
 source component, target component) never appears twice. Components are taken from each version's
-own paths, so moving a file between components shows as drift.
+own paths, so moving a file between components shows as drift. A module's import of an external
+package that a `to_package` rule forbids is `UNDESIRABLE` on the pair of its component and the
+package, weighing one per importing module.
 """
 
 from __future__ import annotations
@@ -21,9 +23,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 
-from open_axis.architecture.architecture_rules import Rule
+from open_axis.architecture.architecture_rules import RoleOf, Rule, bind
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
-from open_axis.dependencies.graph import Edge
+from open_axis.dependencies.graph import PACKAGE, Edge
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.maintainability.components import communication_lines, lines_on_cycles
 
@@ -54,11 +56,13 @@ Pair = tuple[str, str]
 
 @dataclass(frozen=True)
 class Sides:
-    """The base and working analyses of a change, with the architecture rules."""
+    """The base and working analyses of a change, with the architecture rules and the file roles
+    of each version (base, work), which rules on roles read."""
 
     base: Snapshot
     work: Snapshot
     rules: list[Rule]
+    roles: tuple[RoleOf, RoleOf] | None = None
 
 
 @dataclass
@@ -73,15 +77,49 @@ class Drift:
     entries: tuple[str, ...] = ()  # for a bypassed gateway: the modules to go through
 
 
+def _bound(sides: Sides) -> dict[str, list[Rule]]:
+    """The rules of each version, with that version's file roles."""
+    if sides.roles is None:
+        return {BASE: sides.rules, WORK: sides.rules}
+    return {BASE: bind(sides.rules, sides.roles[0]), WORK: bind(sides.rules, sides.roles[1])}
+
+
+def _between(snapshot: Snapshot, rules: list[Rule]) -> dict[Pair, list[Edge]]:
+    grouped = {pair: list(edges) for pair, edges in snapshot.edges_between().items()}
+    if any(rule.package is not None for rule in rules):
+        for edge in snapshot.graph().package_edges():
+            grouped.setdefault((snapshot.component_of(edge.source), edge.target), []).append(edge)
+    return grouped
+
+
 class _Context:
     """What drift needs about both versions, computed once per check."""
 
     def __init__(self, sides: Sides, renames: Mapping[str, str]) -> None:
         self.sides = sides
         self.to_work = {old: new for new, old in renames.items()}
+        self.rules = _bound(sides)
+        self._between: dict[str, dict[Pair, list[Edge]]] = {}
 
     def snapshot(self, side: str) -> Snapshot:
         return self.sides.base if side == BASE else self.sides.work
+
+    def between(self, side: str) -> dict[Pair, list[Edge]]:
+        """Module dependencies by pair of components, and, when a rule is on packages, package
+        imports by component and package."""
+        if side not in self._between:
+            self._between[side] = _between(self.snapshot(side), self.sides.rules)
+        return self._between[side]
+
+    def pairs(self, changed: set[str]) -> set[Pair]:
+        """Pairs that changed modules depend across in either version; within a component, only
+        rules apply."""
+        return {
+            pair
+            for side in (BASE, WORK)
+            for pair, edges in self.between(side).items()
+            if any(edge.source in changed for edge in edges)
+        }
 
     @cached_property
     def base_lines(self) -> dict[Pair, int]:
@@ -115,8 +153,12 @@ class _Context:
         return set(ranked)
 
     def qualify(self, edge: Edge, side: str) -> str | None:
-        if any(rule.forbids(edge) for rule in self.sides.rules):
+        if any(rule.forbids(edge) for rule in self.rules[side]):
             return UNDESIRABLE
+        return None if edge.kind == PACKAGE else self._qualify_between(edge, side)
+
+    def _qualify_between(self, edge: Edge, side: str) -> str | None:
+        """The qualification of a module dependency no rule forbids."""
         snapshot = self.snapshot(side)
         pair = (snapshot.component_of(edge.source), snapshot.component_of(edge.target))
         if pair[0] == pair[1]:
@@ -138,10 +180,10 @@ def drift(renames: Mapping[str, str], changed: set[str], sides: Sides) -> list[D
     paths of the change's files.
     """
     context = _Context(sides, renames)
-    pairs = _pairs(sides.base, changed) | _pairs(sides.work, changed)
+    pairs = context.pairs(changed)
     drifts: dict[tuple[str, Pair], Drift] = {}
     for side in (BASE, WORK):
-        edges_between = context.snapshot(side).edges_between()
+        edges_between = context.between(side)
         for pair in pairs:
             for edge in edges_between.get(pair, []):
                 qualification = context.qualify(edge, side)
@@ -162,15 +204,6 @@ def _add(item: Drift, edge: Edge, side: str) -> None:
         item.after += edge.weight
 
 
-def _pairs(snapshot: Snapshot, changed: set[str]) -> set[Pair]:
-    """Component pairs that changed modules depend across in one version."""
-    return {
-        pair
-        for pair, edges in snapshot.edges_between().items()
-        if any(edge.source in changed for edge in edges)  # within a component: rules only
-    }
-
-
 def findings(drifts: list[Drift]) -> tuple[list[Finding], list[Finding]]:
     """Findings the change made worse and findings it improved."""
     worse: list[Finding] = []
@@ -182,31 +215,43 @@ def findings(drifts: list[Drift]) -> tuple[list[Finding], list[Finding]]:
 
 def _finding(item: Drift) -> Finding:
     grew = item.after > item.before
-    if grew:
-        change = "introduced" if not item.before else "worsened"
-    else:
-        change = "fixed" if not item.after else "improved"
     edges = sorted(
         item.edges[WORK] if grew else item.edges[BASE],
         key=lambda edge: (-edge.weight, edge.source, edge.target),
     )
-    first = edges[0]
-    line = min((source_line for source_line, _ in first.lines), default=1)
-    source, target = item.pair
-    files = ", ".join(sorted({edge.source for edge in edges})[:3])
-    related = item.entries or tuple(edge.target for edge in edges)
+    line = min((source_line for source_line, _ in edges[0].lines), default=1)
     return Finding(
-        fingerprint=fingerprint(RULE_OF[item.qualification], source, target),
+        fingerprint=fingerprint(RULE_OF[item.qualification], *item.pair),
         rule=RULE_OF[item.qualification],
         model="architecture",
         prop=None,
         severity=SEVERITY_OF[item.qualification],
-        location=Location(first.source, line, line, None, source),
-        related=tuple(Location(path, 1, 1, None, target) for path in related[:RELATED_LIMIT]),
+        location=Location(edges[0].source, line, line, None, item.pair[0]),
+        related=_related(item, edges),
         measure=Measure("references", item.after, 0, base_value=item.before),
-        change=change,
-        message=(
-            f"{_DESCRIPTION[item.qualification].capitalize()}: component {source} on {target}, "
-            f"{item.before} → {item.after} references (from {files})."
-        ),
+        change=_change(item),
+        message=_message(item, edges),
+    )
+
+
+def _change(item: Drift) -> str:
+    if item.after > item.before:
+        return "introduced" if not item.before else "worsened"
+    return "fixed" if not item.after else "improved"
+
+
+def _related(item: Drift, edges: list[Edge]) -> tuple[Location, ...]:
+    """A gateway's entry modules, the modules depended on, or for a package the importers."""
+    package = edges[0].kind == PACKAGE
+    paths = item.entries or tuple(edge.source if package else edge.target for edge in edges)
+    return tuple(Location(path, 1, 1, None, item.pair[1]) for path in paths[:RELATED_LIMIT])
+
+
+def _message(item: Drift, edges: list[Edge]) -> str:
+    source, target = item.pair
+    files = ", ".join(sorted({edge.source for edge in edges})[:3])
+    on = f"package {target}" if edges[0].kind == PACKAGE else target
+    return (
+        f"{_DESCRIPTION[item.qualification].capitalize()}: component {source} on {on}, "
+        f"{item.before} → {item.after} references (from {files})."
     )
