@@ -47,16 +47,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cache", type=Path, required=True, help="the open benchmark's clones")
     args = parser.parse_args()
-    results = [_run(case, args.cache) for case in cases()]
+    summary = _summary([_run(case, args.cache) for case in cases()])
+    RESULT.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _print(summary)
+
+
+def _summary(results: list[dict[str, Any]]) -> dict[str, Any]:  # Any: per-case results
+    """The cases, their mean F1, and the cycles and groups without references of all."""
     scores = [result["f1"] for result in results]
-    summary = {
+    return {
         "cases": results,
         "mean_f1": round(sum(scores) / len(scores), 3),
         "cycles": sum(result["cycles"] for result in results),
         "groups_without_references": sum(r["groups_without_references"] for r in results),
     }
-    RESULT.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    for result in results:
+
+
+def _print(summary: dict[str, Any]) -> None:  # Any: per-case results
+    for result in summary["cases"]:
         people = result.get("people_agree")
         extra = f"  (people agree {people:.2f})" if people is not None else ""
         print(
@@ -112,26 +120,11 @@ def _read(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
 def _proposal(  # Any: TOML values
     repo: Path, case: dict[str, Any]
 ) -> tuple[list[str], Grouping, dict[str, int]]:
-    """The proposal for the case. With hand groupings, for the directory as it is: its loose
-    files next to its subdirectories. Otherwise every module below the path counts as loose."""
-    from open_axis.architecture.architecture import Component  # noqa: PLC0415 - from this checkout
-    from open_axis.architecture.architecture_split import (  # noqa: PLC0415
-        Inputs,
-        dependencies,
-        propose,
-    )
-    from open_axis.assessment.system import analyse_architecture  # noqa: PLC0415
+    """The proposal for the case, as a grouping of its files, with its cycles between groups
+    and its groups without references inside."""
+    from open_axis.architecture.architecture_split import dependencies, propose  # noqa: PLC0415
 
-    config, snapshot = _snapshot(repo, case)
-    graph = snapshot.graph()
-    texts = {module.path: module.text for module in snapshot.source_modules()}
-    if case.get("groupings"):
-        result = analyse_architecture(repo, config, snapshot, process=False)
-        inputs = Inputs(result.components[case["path"]], graph, result.chains, texts)
-    else:
-        modules = sorted(module for module in graph.modules if _below(module, case["path"]))
-        chains = {module: [case["path"]] for module in modules}
-        inputs = Inputs(Component(case["path"], files=modules), graph, chains, texts)
+    inputs = _inputs(repo, case)
     found = propose(inputs)
     grouping: Grouping = dict.fromkeys(sorted(inputs.component.files))
     grouping |= {file: group.name for group in found.groups for file in group.files}
@@ -141,6 +134,33 @@ def _proposal(  # Any: TOML values
         "groups_without_references": sum(not group.internal for group in found.groups),
     }
     return sorted(grouping), grouping, quality
+
+
+def _inputs(repo: Path, case: dict[str, Any]) -> Any:  # Any: TOML values; Inputs imported late
+    """What the proposal reads. With hand groupings, the directory as it is: its loose files next
+    to its subdirectories. Otherwise every module below the path counts as loose."""
+    from open_axis.architecture.architecture_split import Inputs  # noqa: PLC0415 - this checkout
+
+    config, snapshot = _snapshot(repo, case)
+    texts = {module.path: module.text for module in snapshot.source_modules()}
+    component, chains = _component(case, (repo, config, snapshot))
+    return Inputs(component, snapshot.graph(), chains, texts)
+
+
+def _component(  # Any: TOML values, and what is imported late
+    case: dict[str, Any], analysed: tuple[Path, Any, Any]
+) -> tuple[Any, dict[str, list[str]]]:
+    """The component to split and the components containing each module, from the repository,
+    its configuration and its snapshot."""
+    from open_axis.architecture.architecture import Component  # noqa: PLC0415 - from this checkout
+    from open_axis.assessment.system import analyse_architecture  # noqa: PLC0415
+
+    repo, config, snapshot = analysed
+    if case.get("groupings"):
+        result = analyse_architecture(repo, config, snapshot, process=False)
+        return result.components[case["path"]], result.chains
+    modules = sorted(module for module in snapshot.graph().modules if _below(module, case["path"]))
+    return Component(case["path"], files=modules), {module: [case["path"]] for module in modules}
 
 
 def _snapshot(repo: Path, case: dict[str, Any]) -> tuple[Any, Any]:  # Any: imported late

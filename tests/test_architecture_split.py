@@ -10,14 +10,7 @@ import pytest
 
 from conftest import GitRepo
 from open_axis.architecture.architecture import PathNotFoundError, Settings, analyse
-from open_axis.architecture.architecture_split import (
-    Given,
-    Inputs,
-    Sources,
-    propose,
-    split_view,
-    words,
-)
+from open_axis.architecture.architecture_split import Inputs, propose, words
 from open_axis.architecture.split_roles import (
     MODEL,
     UI,
@@ -28,6 +21,7 @@ from open_axis.architecture.split_roles import (
     role_of,
     spelled,
 )
+from open_axis.architecture.split_view import Given, Sources, split_view
 from open_axis.cli.cli import main
 from open_axis.core.layout import Defined, Layout
 from open_axis.core.model import load_model

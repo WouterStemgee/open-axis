@@ -20,7 +20,7 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.architecture_rules import findings_view
-from open_axis.architecture.architecture_split import Given, Sources, split_view
+from open_axis.architecture.split_view import Given, Sources, split_view
 from open_axis.assessment.system import (
     analyse_architecture,
     architecture_rules_of,
@@ -144,10 +144,7 @@ def _deps(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespa
 
 def _split(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
     texts = {module.path: module.text for module in snapshot.source_modules()}
-    if args.check and args.seed:
-        raise CommandError("--check and --seed: give one grouping")
-    given = Given(_grouping(args.check)) if args.check else None
-    given = Given(_grouping(args.seed), seed=True) if args.seed else given
+    given = _given(args)
     sources = Sources(snapshot.graph(), texts, snapshot.model)
     try:
         view = split_view(result, sources, args.path, given)
@@ -157,6 +154,15 @@ def _split(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namesp
         return _print_json(view)
     sys.stdout.write(_split_text(view))
     return EXIT_OK
+
+
+def _given(args: argparse.Namespace) -> Given | None:
+    """The grouping to check, or the seed of the proposal; not both."""
+    if args.check and args.seed:
+        raise CommandError("--check and --seed: give one grouping")
+    if args.seed:
+        return Given(_grouping(args.seed), seed=True)
+    return Given(_grouping(args.check)) if args.check else None
 
 
 def _grouping(path: Path) -> dict[str, list[str]]:

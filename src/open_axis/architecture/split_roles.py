@@ -62,26 +62,46 @@ def role_groups(roles: Roles) -> dict[str, list[str]]:
     least two other files, and every file a script of a user interface. Logic and styles that
     reference no view, and shared views that reference no other views, join their role's group;
     a role group needs two files. Empty when roles are not obvious."""
-    found = {file: role_of(file) for file in roles.files}
-    views = {file for file, role in found.items() if role == VIEW}
-    if None in found.values() or len(views) < MIN_FILES or len(found) - len(views) < MIN_FILES:
+    found = _Found({file: role_of(file) for file in roles.files}, _uses(roles.references))
+    if not found.obvious():
         return {}
-    uses = _uses(roles.references)
-    ui = _ui(roles, found, uses)
-    apart = views | set(ui)  # logic that uses these would close a cycle with them
-    model = [file for file, role in found.items() if role == MODEL and not uses[file] & apart]
+    ui = found.ui(roles.shared)
+    model = found.pure(found.of_role(MODEL), found.views | set(ui))  # these would close a cycle
     groups = {MODEL: model, UI: ui}
     return {role: sorted(files) for role, files in groups.items() if len(files) >= MIN_FILES}
 
 
-def _ui(roles: Roles, found: Mapping[str, str | None], uses: Mapping[str, set[str]]) -> list[str]:
-    """Styles that use no view, and shared views that use no view outside the ui group."""
-    views = {file for file, role in found.items() if role == VIEW}
-    styles = [file for file, role in found.items() if role == UI and not uses[file] & views]
-    chosen = (views & roles.shared) - _kin(views)
-    while leaving := {file for file in chosen if uses[file] & (views - chosen)}:
-        chosen -= leaving
-    return [*styles, *chosen]
+@dataclass(frozen=True)
+class _Found:
+    """The role of each file, and the files each one references."""
+
+    roles: dict[str, str | None]
+    uses: Mapping[str, set[str]]
+
+    @property
+    def views(self) -> set[str]:
+        return set(self.of_role(VIEW))
+
+    def of_role(self, role: str) -> list[str]:
+        return [file for file, found in self.roles.items() if found == role]
+
+    def obvious(self) -> bool:
+        """Whether every file has a role, and at least two are views and two are not."""
+        views = len(self.of_role(VIEW))
+        others = len(self.roles) - views
+        return None not in self.roles.values() and min(views, others) >= MIN_FILES
+
+    def pure(self, files: list[str], apart: set[str]) -> list[str]:
+        """The files that reference none of those set apart."""
+        return [file for file in files if not self.uses[file] & apart]
+
+    def ui(self, shared: set[str]) -> list[str]:
+        """Styles that use no view, and shared views that use no view outside the ui group."""
+        views = self.views
+        chosen = (views & shared) - _kin(views)
+        while leaving := chosen - set(self.pure(sorted(chosen), views - chosen)):
+            chosen -= leaving
+        return [*self.pure(self.of_role(UI), views), *chosen]
 
 
 def _kin(views: set[str]) -> set[str]:

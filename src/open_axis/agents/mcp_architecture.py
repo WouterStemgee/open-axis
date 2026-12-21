@@ -15,7 +15,7 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.architecture_rules import FINDINGS_LIMIT, findings_view
-from open_axis.architecture.architecture_split import Given, Sources, split_view
+from open_axis.architecture.split_view import Given, Sources, split_view
 from open_axis.assessment.system import (
     analyse_architecture,
     architecture_rules_of,

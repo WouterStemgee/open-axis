@@ -30,16 +30,11 @@ from posixpath import basename, splitext
 from typing import Any
 
 from open_axis.architecture.architecture import (
-    ArchitectureResult,
     Component,
-    PathNotFoundError,
-    component_at,
 )
 from open_axis.architecture.split_roles import Roles, folder_name, role_groups, spelled
-from open_axis.core.layout import DIRECTORY
-from open_axis.core.model import Model
 from open_axis.dependencies.graph import DependencyGraph
-from open_axis.maintainability.components import TRANSITIVE, cycles_of, entanglement
+from open_axis.maintainability.components import cycles_of, entanglement
 
 MARKERS = frozenset(
     {"__init__", "__main__", "index", "main", "mod", "lib", "doc", "package-info", "module-info"}
@@ -133,8 +128,7 @@ def propose(inputs: Inputs) -> Proposal:
     """The proposal for the loose files of one component."""
     split = _Split.of(inputs)
     clusters = _merged(split)
-    groups = [split.group(files) for files in clusters if split.is_group(files)]
-    groups.sort(key=lambda group: (-len(group.files), group.name))
+    groups = _largest_first([split.group(files) for files in clusters if split.is_group(files)])
     single = [files[0] for files in clusters if not split.is_group(files)]
     loose = tuple(sorted(inputs.component.files))
     return Proposal(
@@ -146,19 +140,35 @@ def check(inputs: Inputs, grouping: Mapping[str, Iterable[str]]) -> tuple[Propos
     """A proposal from a grouping that someone else made: each group's name and its files, named
     by path, file name or stem. Loose files that no group names stay; names that match no loose
     file are returned. A file in two groups is an error."""
-    loose = tuple(sorted(inputs.component.files))
+    loose = sorted(inputs.component.files)
     split = _Split(inputs, _references(inputs), {}, [], set())
-    named, unknown = resolved(
-        {name: files for name, files in grouping.items() if name != TOP}, loose
-    )
+    named, unknown = _resolved(_without_top(grouping), loose)
     groups = [replace(split.group(files), name=name) for name, files in sorted(named.items())]
-    groups.sort(key=lambda group: (-len(group.files), group.name))
-    taken = {file for files in named.values() for file in files}
-    staying = tuple(file for file in loose if file not in taken)
-    return Proposal(inputs.component.path, loose, tuple(groups), staying), unknown
+    staying = tuple(_without(loose, _members(named)))
+    proposal = Proposal(inputs.component.path, tuple(loose), _largest_first(groups), staying)
+    return proposal, unknown
 
 
-def resolved(
+def _without_top(grouping: Mapping[str, Iterable[str]]) -> dict[str, Iterable[str]]:
+    return {name: files for name, files in grouping.items() if name != TOP}
+
+
+def _largest_first(groups: list[Group]) -> tuple[Group, ...]:
+    return tuple(sorted(groups, key=lambda group: (-len(group.files), group.name)))
+
+
+def _without(files: Iterable[str], leaving: set[str]) -> list[str]:
+    return [file for file in files if file not in leaving]
+
+
+def seeded(inputs: Inputs, grouping: Mapping[str, Iterable[str]]) -> tuple[Proposal, list[str]]:
+    """The proposal seeded with a grouping someone made, and the names in it that match no loose
+    file."""
+    seeds, unknown = _resolved(grouping, inputs.component.files)
+    return propose(replace(inputs, seeds=seeds)), unknown
+
+
+def _resolved(
     grouping: Mapping[str, Iterable[str]], loose: Iterable[str]
 ) -> tuple[dict[str, list[str]], list[str]]:
     """Each group's files, named by path, file name or stem, and the names that match no loose
@@ -224,19 +234,50 @@ class _Split:
 
     @classmethod
     def of(cls, inputs: Inputs) -> _Split:
-        references = _references(inputs)
-        users = _users(references)
-        placed = _Placed.of(inputs, references, users)
-        families = _families(placed.free, references)
-        front = _front_ends(families, users)
-        fixed = _fixed(placed, users, families)
-        split = cls(inputs, references, families | placed.seeds, fixed, front)
+        usage = _Usage.of(inputs)
+        placed = _Placed.of(inputs, usage)
+        families = _families(placed.free, usage.references)
+        front = _front_ends(families, usage.users)
+        fixed = placed.fixed(usage, families)
+        split = cls(inputs, usage.references, families | placed.seeds, fixed, front)
         split.closed, split.seeded = placed.roles, _members(placed.seeds)
         split.similarity = _similarities(split)
         return split
 
     def candidates(self) -> list[str]:
         return [file for file in sorted(self.inputs.component.files) if file not in self.fixed]
+
+    def linked(self) -> set[str]:
+        """The loose files that reference another loose file or that one references."""
+        loose = set(self.inputs.component.files)
+        return {file for pair in self.references if set(pair) <= loose for file in pair}
+
+    def touches(self, first: list[str], second: list[str]) -> bool:
+        """Whether a file of one cluster references a file of the other."""
+        one, other = set(first), set(second)
+        return any({a, b} & one and {a, b} & other for a, b in self.references)
+
+    def may_merge(self, clusters: _Clusters, pair: tuple[int, int]) -> bool:
+        """Whether two clusters may merge: never into a new cycle between groups, and in a
+        directory with role groups, only views that reference each other (a part's views render
+        each other)."""
+        if self.closed and not self.touches(*(clusters.files[key] for key in pair)):
+            return False
+        return not self.adds_cycle(clusters.files, pair)
+
+    def adds_cycle(self, clusters: Mapping[int, list[str]], pair: tuple[int, int]) -> bool:
+        """Whether merging two clusters would put two groups on a cycle that were on none together
+        before: through the merged group, which stands for both clusters it merges."""
+        keyed = {str(key): files for key, files in clusters.items()}
+        parts = {str(pair[0]), str(pair[1])}
+        before = _Cycles.of(self.cycles(keyed))
+        ring = _ring(self.cycles(_merged_into(keyed, parts)))
+        return not before.joined(ring, parts)
+
+    def cycles(self, clusters: Mapping[str, list[str]]) -> list[set[str]]:
+        """The sets of groups on a cycle together; a cluster of one file is no group and stays."""
+        owner = {key: files for key, files in clusters.items() if self.is_group(files)}
+        return cycles_of(_lines_between(self.references, _owners(owner)))
 
     def is_seed(self, files: list[str]) -> bool:
         return bool(files) and files[0] in self.seeded
@@ -286,6 +327,29 @@ def _users(references: Counter[tuple[str, str]]) -> dict[str, set[str]]:
 
 
 @dataclass(frozen=True)
+class _Usage:
+    """The references between the component's units, the units that use each, and from how many
+    users a file is shared: 20% of the units, and at least three."""
+
+    references: Counter[tuple[str, str]]
+    users: Mapping[str, set[str]]
+    shared_from: float
+
+    @classmethod
+    def of(cls, inputs: Inputs) -> _Usage:
+        references = _references(inputs)
+        units = len(inputs.component.files) + len(inputs.component.children)
+        return cls(references, _users(references), max(SHARED_USERS, SHARED_SHARE * units))
+
+    def shared(self, apart: set[str]) -> set[str]:
+        """The shared files, but for those set apart."""
+        using = self.users.items()
+        return {
+            file for file, users in using if file not in apart and len(users) >= self.shared_from
+        }
+
+
+@dataclass(frozen=True)
 class _Placed:
     """Loose files placed before any clustering: the groups the user seeded, the files they keep
     at the top, package markers, role groups, and the free files left for families and merging."""
@@ -294,46 +358,37 @@ class _Placed:
     staying: list[str]  # files the user keeps at the top, and package markers
     roles: dict[str, list[str]]
     free: list[str]
-    shared_from: float  # a file used by this many units is shared
 
     @classmethod
-    def of(
-        cls, inputs: Inputs, references: Counter[tuple[str, str]], users: Mapping[str, set[str]]
-    ) -> _Placed:
-        seeds = {name: sorted(files) for name, files in inputs.seeds.items() if name != TOP}
-        taken = _members(seeds) | set(inputs.seeds.get(TOP, ()))
-        loose = [file for file in sorted(inputs.component.files) if file not in taken]
-        staying = [*inputs.seeds.get(TOP, ()), *(f for f in loose if stem(f) in MARKERS)]
-        units = len(inputs.component.files) + len(inputs.component.children)
-        least = max(SHARED_USERS, SHARED_SHARE * units)
-        rest = [file for file in loose if file not in staying]
-        found = role_groups(Roles(rest, references, _shared(users, set(), least)))
-        roles = {folder_name(role, inputs.folders): files for role, files in found.items()}
-        free = [file for file in rest if file not in _members(roles)]
-        seeds, roles = _seeded_roles(seeds, roles)
-        return cls(seeds, sorted(staying), roles, free, least)
+    def of(cls, inputs: Inputs, usage: _Usage) -> _Placed:
+        seeds = {name: sorted(files) for name, files in _without_top(inputs.seeds).items()}
+        top = list(inputs.seeds.get(TOP, ()))
+        loose = _without(sorted(inputs.component.files), _members(seeds) | set(top))
+        staying = sorted([*top, *(file for file in loose if stem(file) in MARKERS)])
+        rest = _without(loose, set(staying))
+        roles = _named_roles(Roles(rest, usage.references, usage.shared(set())), inputs.folders)
+        free = _without(rest, _members(roles))
+        return cls(**_seeded_roles(seeds, roles), staying=staying, free=free)
+
+    def fixed(self, usage: _Usage, families: Mapping[str, list[str]]) -> list[str]:
+        """Files that stay: those placed at the top, and shared free files outside a family. In
+        a directory with role groups, shared files have a role group to go to."""
+        shared = set() if self.roles else usage.shared(_members(families))
+        return sorted([*self.staying, *(file for file in self.free if file in shared)])
+
+
+def _named_roles(roles: Roles, folders: Mapping[str, int]) -> dict[str, list[str]]:
+    """The role groups, named after the folders the repository uses for them."""
+    return {folder_name(role, folders): files for role, files in role_groups(roles).items()}
 
 
 def _seeded_roles(
     seeds: dict[str, list[str]], roles: dict[str, list[str]]
-) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+) -> dict[str, dict[str, list[str]]]:
     """A role group the user seeded under its name joins that seed."""
     for name in sorted(roles.keys() & seeds.keys()):
         seeds[name] = sorted(seeds[name] + roles.pop(name))
-    return seeds, roles
-
-
-def _fixed(
-    placed: _Placed, users: Mapping[str, set[str]], families: Mapping[str, list[str]]
-) -> list[str]:
-    """Files that stay: those placed at the top, and shared files: free files outside a family
-    that at least 20% of the component's units use, and at least three."""
-    shared = _shared(users, _members(families), placed.shared_from) if not placed.roles else set()
-    return sorted([*placed.staying, *(file for file in placed.free if file in shared)])
-
-
-def _shared(users: Mapping[str, set[str]], in_family: set[str], least: float) -> set[str]:
-    return {file for file, using in users.items() if file not in in_family and len(using) >= least}
+    return {"seeds": seeds, "roles": roles}
 
 
 def _members(families: Mapping[str, list[str]]) -> set[str]:
@@ -352,16 +407,28 @@ def _families(files: list[str], references: Counter[tuple[str, str]]) -> dict[st
     named = [file for file in files if words(stem(file))]
     first = _by_word(named, 0, 2)
     last = _by_word([file for file in named if _ends_in_a_word(file)], -1, SUFFIX_FAMILY)
+    return _named_families(_cohesive(_chosen(named, (first, last)), references))
+
+
+def _chosen(
+    files: list[str], by: tuple[Mapping[str, list[str]], Mapping[str, list[str]]]
+) -> dict[tuple[int, str], list[str]]:
+    """Each file in the larger of its first-word and last-word families, the last on a tie."""
     chosen: dict[tuple[int, str], list[str]] = defaultdict(list)
-    for file in named:
-        options = [*_option(first, file, 0), *_option(last, file, 1)]
+    for file in files:
+        options = [*_option(by[0], file, 0), *_option(by[1], file, 1)]
         if options:
             _, kind, word = max(options)
             chosen[(kind, word)].append(file)
+    return chosen
+
+
+def _cohesive(
+    chosen: Mapping[tuple[int, str], list[str]], references: Iterable[tuple[str, str]]
+) -> dict[tuple[int, str], list[str]]:
+    """The families with two files that reference each other: a name alone makes no group."""
     linked = {frozenset(pair) for pair in references}
-    return _named_families(
-        {key: members for key, members in chosen.items() if _linked(members, linked)}
-    )
+    return {key: members for key, members in chosen.items() if _linked(members, linked)}
 
 
 def _linked(members: list[str], linked: set[frozenset[str]]) -> bool:
@@ -589,21 +656,11 @@ def _merged(split: _Split) -> list[list[str]]:
     heapq.heapify(heap)
     while heap and -heap[0][0] >= MIN_SIMILARITY:
         _, _, _, first, second = heapq.heappop(heap)
-        if {first, second} <= clusters.files.keys() and _may_merge(
-            split, clusters, (first, second)
-        ):
+        live = {first, second} <= clusters.files.keys()
+        if live and split.may_merge(clusters, (first, second)):
             for pair in _merge(clusters, first, second):
                 heapq.heappush(heap, clusters.entry(pair))
     return sorted(clusters.files.values())
-
-
-def _may_merge(split: _Split, clusters: _Clusters, pair: tuple[int, int]) -> bool:
-    """Whether two clusters may merge: never into a new cycle between groups, and in a directory
-    with role groups, only views that reference each other (a part's views render each other)."""
-    first, second = clusters.files[pair[0]], clusters.files[pair[1]]
-    if split.closed and not _touch(split, first, second):
-        return False
-    return not _adds_cycle(split, clusters.files, pair)
 
 
 def _start(split: _Split) -> _Clusters:
@@ -619,60 +676,72 @@ def _start(split: _Split) -> _Clusters:
 
 
 def _seeds(split: _Split) -> list[tuple[list[str], int]]:
+    """The first clusters and their kinds: families and seeds, role groups, and single files."""
     anchored = [(sorted(members), ANCHORED) for members in split.families.values()]
     closed = [(sorted(members), CLOSED) for members in split.closed.values()]
     placed = _members(split.families) | _members(split.closed)
-    loose = set(split.inputs.component.files)
-    linked = {file for pair in split.references if set(pair) <= loose for file in pair}
-    single = [
-        ([file], PLAIN if file in linked else CLOSED)  # a file linked to no loose file stays
-        for file in split.candidates()
-        if file not in placed
-    ]
-    return sorted([*anchored, *closed, *single])
+    return sorted([*anchored, *closed, *_singles(split, placed)])
+
+
+def _singles(split: _Split, placed: set[str]) -> list[tuple[list[str], int]]:
+    """The candidate files in no family, seed or role group, each a cluster; one that references
+    no loose file and that none references never merges and stays."""
+    linked = split.linked()
+    single = _without(split.candidates(), placed)
+    return [([file], PLAIN if file in linked else CLOSED) for file in single]
 
 
 # -- cycles between groups ----------------------------------------------------------------------
 
 
-def _adds_cycle(split: _Split, clusters: Mapping[int, list[str]], pair: tuple[int, int]) -> bool:
-    """Whether merging two clusters would put two groups on a cycle that were on none together
-    before: through the merged group, which stands for both clusters it merges."""
-    before = _cycle_index(split, {str(key): files for key, files in clusters.items()})
-    after = {str(key): files for key, files in clusters.items() if key not in pair}
-    after[MERGED] = clusters[pair[0]] + clusters[pair[1]]
-    ring = next((keys for keys in _cycles(split, after) if MERGED in keys), set())
-    parts = [{str(pair[0]), str(pair[1])} if key == MERGED else {key} for key in sorted(ring)]
-    return any(not _together(first, second, before) for first, second in combinations(parts, 2))
-
-
-def _touch(split: _Split, first: list[str], second: list[str]) -> bool:
-    """Whether a file of one cluster references a file of the other."""
-    one, other = set(first), set(second)
-    return any({a, b} & one and {a, b} & other for a, b in split.references)
-
-
-def _together(first: set[str], second: set[str], cycle: Mapping[str, int]) -> bool:
-    """Whether a cluster of the first set was on a cycle with a cluster of the second."""
-    return any(a in cycle and cycle[a] == cycle.get(b) for a in first for b in second)
-
-
-def _cycle_index(split: _Split, clusters: Mapping[str, list[str]]) -> dict[str, int]:
+@dataclass(frozen=True)
+class _Cycles:
     """For each group on a cycle with other groups, the number of that cycle."""
-    return {key: index for index, keys in enumerate(_cycles(split, clusters)) for key in keys}
+
+    index: dict[str, int]
+
+    @classmethod
+    def of(cls, cycles: list[set[str]]) -> _Cycles:
+        return cls({key: number for number, keys in enumerate(cycles) for key in keys})
+
+    def joined(self, ring: set[str], merged: set[str]) -> bool:
+        """Whether every two groups on a ring were on a cycle together before; the merged group
+        stands for the clusters it merges."""
+        parts = [merged if key == MERGED else {key} for key in sorted(ring)]
+        return all(self.together(first, second) for first, second in combinations(parts, 2))
+
+    def together(self, first: set[str], second: set[str]) -> bool:
+        """Whether a cluster of the first set was on a cycle with a cluster of the second."""
+        index = self.index
+        return any(a in index and index[a] == index.get(b) for a in first for b in second)
 
 
-def _cycles(split: _Split, clusters: Mapping[str, list[str]]) -> list[set[str]]:
-    """The sets of groups on a cycle together; a cluster of one file is no group and stays."""
-    owner = {
-        file: key for key, files in clusters.items() if split.is_group(files) for file in files
-    }
-    lines = {
-        (owner[source], owner[target])
-        for source, target in split.references
-        if source in owner and target in owner and owner[source] != owner[target]
-    }
-    return cycles_of(lines)
+def _merged_into(clusters: Mapping[str, list[str]], parts: set[str]) -> dict[str, list[str]]:
+    """The clusters with these merged into one, under the key MERGED."""
+    after = {key: files for key, files in clusters.items() if key not in parts}
+    after[MERGED] = [file for key in sorted(parts) for file in clusters[key]]
+    return after
+
+
+def _ring(cycles: list[set[str]]) -> set[str]:
+    """The groups on a cycle with the merged group; empty if it is on none."""
+    return next((keys for keys in cycles if MERGED in keys), set())
+
+
+def _owners(groups: Mapping[str, list[str]]) -> dict[str, str]:
+    """The group of each file in one."""
+    return {file: key for key, files in groups.items() for file in files}
+
+
+def _lines_between(
+    references: Iterable[tuple[str, str]], owner: Mapping[str, str]
+) -> set[tuple[str, str]]:
+    """The lines between groups that the references draw."""
+    lines: set[tuple[str, str]] = set()
+    for source, target in references:
+        if source in owner and target in owner and owner[source] != owner[target]:
+            lines.add((owner[source], owner[target]))
+    return lines
 
 
 def _sum(split: _Split, first: list[str], second: list[str]) -> float:
@@ -707,15 +776,17 @@ def _name(split: _Split, files: list[str]) -> str:
     """A group's name: the name of its seed or role group; else its family's, or else the stem of
     the file the others reference most, written as the repository writes a directory."""
     seeds = {name: members for name, members in split.families.items() if split.is_seed(members)}
-    given = split.closed | seeds
+    given = _covering(split.closed | seeds, files)
+    if given:
+        return given
+    found = _covering(split.families, files) or _built_on(split, files)
+    return spelled(found, split.inputs.folders)
+
+
+def _covering(named: Mapping[str, list[str]], files: list[str]) -> str:
+    """The first name whose files are all among these files; empty if none."""
     inside = set(files)
-    found = next((name for name, members in sorted(given.items()) if set(members) <= inside), "")
-    found = found or next(
-        (name for name, members in sorted(split.families.items()) if set(members) <= inside), ""
-    )
-    if found in given:
-        return found
-    return spelled(found or _built_on(split, files), split.inputs.folders)
+    return next((name for name, members in sorted(named.items()) if set(members) <= inside), "")
 
 
 def _built_on(split: _Split, files: list[str]) -> str:
@@ -734,88 +805,3 @@ def _specific(name: str) -> str:
     """A name without a generic last word: `OverviewParts` names the part `overview`."""
     parts = words(name)
     return "_".join(parts[:-1]) if len(parts) > 1 and parts[-1] in GENERIC_WORDS else name
-
-
-# -- the view ----------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Sources:
-    """What a split view reads besides the architecture result: the dependency graph, the text
-    of each module and the quality model (for the code breakdown limit and ratings)."""
-
-    graph: DependencyGraph
-    texts: Mapping[str, str]
-    model: Model
-
-
-@dataclass(frozen=True)
-class Given:
-    """A grouping someone made: group names with their files by path, file name or stem; `top`
-    lists files that stay. Checked as it is, or, as a seed, completed by the proposal."""
-
-    groups: Mapping[str, Iterable[str]]
-    seed: bool = False
-
-
-def split_view(
-    result: ArchitectureResult, sources: Sources, path: str | None, given: Given | None = None
-) -> dict[str, Any]:
-    """The split proposal for a directory component's loose files, by default for the directory
-    with the most loose files; given a grouping, that grouping checked the same way, or used as
-    the seed of the proposal (SPEC §9.2.8, §12.6)."""
-    component = _target(result, path)
-    limit = int(sources.model.architecture_limits["code_breakdown"][0])
-    inputs = Inputs(component, sources.graph, result.chains, sources.texts, limit)
-    inputs = replace(inputs, folders=folders(result))
-    proposal, unknown = _proposal(inputs, given)
-    rate = sources.model.rate_architecture
-    between = dependencies(inputs, proposal)
-    view = {
-        "component": proposal.component,
-        "loose_files": len(proposal.loose),
-        "loose_files_after": len(proposal.staying),
-        "code_breakdown": rate("code_breakdown", len(proposal.loose)),
-        "code_breakdown_after": rate("code_breakdown", len(proposal.staying)),
-        "groups": [group.to_dict() for group in proposal.groups],
-        "staying": list(proposal.staying),
-        "dependencies": between,
-        "cycle_free": all(item["kind"] == TRANSITIVE for item in between["violations"]),
-    }
-    return view | ({"unknown": unknown} if given is not None else {})
-
-
-def _proposal(inputs: Inputs, given: Given | None) -> tuple[Proposal, list[str]]:
-    """The proposal, the grouping checked, or the proposal seeded with it; and the names in the
-    grouping that match no loose file."""
-    if given is None:
-        return propose(inputs), []
-    if not given.seed:
-        return check(inputs, given.groups)
-    seeds, unknown = resolved(given.groups, inputs.component.files)
-    return propose(replace(inputs, seeds=seeds)), unknown
-
-
-def folders(result: ArchitectureResult) -> dict[str, int]:
-    """How many directory components of the repository have each name."""
-    names = Counter(
-        basename(item.path) for item in result.components.values() if item.kind == DIRECTORY
-    )
-    return dict(sorted(names.items()))
-
-
-def _target(result: ArchitectureResult, path: str | None) -> Component:
-    if path is None:
-        return _most_loose(result)
-    component = component_at(result, path)
-    if component is None or component.kind != DIRECTORY:
-        raise PathNotFoundError(f"{path}: not a directory component")
-    return component
-
-
-def _most_loose(result: ArchitectureResult) -> Component:
-    """The directory component with the most loose files (the first by path on a tie)."""
-    directories = [item for item in result.components.values() if item.kind == DIRECTORY]
-    if not directories:
-        raise PathNotFoundError("no directory component to split")
-    return min(directories, key=lambda item: (-len(item.files), item.path))
