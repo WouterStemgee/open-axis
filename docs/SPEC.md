@@ -611,8 +611,9 @@ Architecture views report each component's `kind`: `directory`, `defined` or `gr
 
 A component has the **utility role** when its path below the source root (its name, for a
 defined component), or an ancestor's, matches `architecture.utility` (default: a path segment
-named `common`, `core`, `shared`, `util`, `utils`, `lib`, `libs`, `helper`, `helpers` or
-`framework`). Source roots and groups never have it. Utility components are not rated on component
+named `common`, `shared`, `util`, `utils`, `lib`, `libs`, `helper`, `helpers` or `framework`;
+not `core`, which names a project's domain as often as its shared base
+([ADR 0027](adr/0027-core-is-not-a-utility-by-default.md))). Source roots and groups never have it. Utility components are not rated on component
 coupling or component adjacency, and edges to them do not count towards other components' coupling
 or adjacency. Because that changes every rating around them, `ratings` names the outermost
 components with the utility role (JSON `architecture.utility`), and `architecture worst` marks them.
@@ -1865,7 +1866,7 @@ open_source_max_severity = "high"
 component_depth = 1              # top-level components (§4)
 
 [architecture]
-utility = ['(^|/)(common|core|shared|utils?|libs?|helpers?|framework)(/|$)']
+utility = ['(^|/)(common|shared|utils?|libs?|helpers?|framework)(/|$)']
 rules = []                       # [{ from = "^src/ui/", to = "^src/db/", reason = "UI goes through services" }]
 layers = []                      # ["^src/ui/", "^src/services/", "^src/db/"]
 components = []                  # [{ name = "api", include = ["src/api/"], exclude = [] }]

@@ -53,6 +53,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Changed
 
+- **`core` no longer gets the utility role by default.** The default `architecture.utility`
+  pattern dropped `core`, which names a project's domain as often as its shared base. Edges into a
+  `core` directory now count as coupling, so ratings of repositories with one may change a little.
+  Add `core` back in `architecture.utility` where it is a shared base (ADR 0027).
 - **Module coupling counts runtime references (TypeScript).** A statement that only uses
   TypeScript types (annotations, `extends` of an interface, `implements`, `as`, type arguments,
   `typeof x` in a type) no longer adds fan-in; graph exports keep the statement and give
