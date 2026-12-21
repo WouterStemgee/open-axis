@@ -36,6 +36,12 @@ class Unit:
     loc: int
     mccabe: int
     parameters: int
+    markup: int = 0  # lines of code that hold only JSX markup, in TSX and JSX (SPEC §8)
+
+    @property
+    def size(self) -> int:
+        """Unit size: its LOC without the lines that hold only JSX markup (SPEC §8)."""
+        return self.loc - self.markup
 
 
 @dataclass(frozen=True)
@@ -104,8 +110,8 @@ def extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts
         _unit(function, _qualified(function, source, style))
         for function in builder.fileinfo.function_list
     ]
-    if style in unit_corrections.CORRECTED:
-        units = unit_corrections.corrected(units, unit_corrections.source(text, style, lines))
+    jsx = Path(path).suffix.lower() in unit_corrections.JSX
+    units = unit_corrections.corrected(units, unit_corrections.Source(text, style, lines, jsx))
     return SourceFacts(
         loc=len(lines), code_lines=lines, units=tuple(sorted(units, key=_unit_order))
     )
@@ -197,8 +203,8 @@ def _extractor() -> str:
 
 def cached_extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts:
     """Extract facts, reusing an earlier result for identical content and file type."""
-    suffix = Path(reader_path or path).suffix.lower()
-    key = hashlib.sha256(f"{_extractor()}\0{suffix}\0{text}".encode()).hexdigest()
+    suffixes = f"{Path(path).suffix.lower()}\0{Path(reader_path or path).suffix.lower()}"
+    key = hashlib.sha256(f"{_extractor()}\0{suffixes}\0{text}".encode()).hexdigest()
     entry = cache_dir() / "facts" / key[:2] / f"{key}.json"
     cached = _load(entry)
     if cached is not None:

@@ -9,6 +9,10 @@ to the fixtures in `tests/fixtures/units/`:
   closing brace; an expression body (`= if (c) {...} else {...}`, `= x match {...}`) on the last
   code line before the next definition. A nested method's lines leave the enclosing method's LOC,
   except the line it starts on.
+- **TSX and JSX markup.** Lizard counts every line of code in a unit towards its size. In TSX and
+  JSX, unit size leaves out the unit's lines that hold only JSX markup (ADR 0029); the unit's
+  `markup` is their number, read by `tsx_reader` whichever reader counted the file's lines. Its
+  LOC, complexity and parameters stay Lizard's. Fixtures: `sample.tsx`, `markup.tsx`, `logic.tsx`.
 - **Kotlin expression bodies.** Lizard ends one only at a few keywords, so a body followed by a
   `companion object`, a modifier or a statement swallowed what came after it. Open Axis reads
   Kotlin with its own reader, `kotlin_reader`, which ends the body where Kotlin does.
@@ -19,29 +23,40 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import TYPE_CHECKING
+
+from open_axis.maintainability import tsx_reader
 
 if TYPE_CHECKING:
     from open_axis.maintainability.units import Unit
 
-CORRECTED = (".php", ".scala")
+JSX = (".tsx", ".jsx")  # the files whose unit size leaves out JSX markup, by their own suffix
 
 
 @dataclass(frozen=True)
 class Source:
     """A file as the corrections need it."""
 
-    blanked: list[str]  # its lines, with string literals and comments blanked
-    style: str  # the file suffix
+    text: str
+    style: str  # the suffix that picked the reference extractor's reader
     code_lines: frozenset[int]
+    jsx: bool = False  # a TSX or JSX file, whichever reader read it
 
-
-def source(text: str, style: str, code_lines: frozenset[int]) -> Source:
-    return Source(blanked(text, style).split("\n"), style, code_lines)
+    @cached_property
+    def blanked(self) -> list[str]:
+        """Its lines, with string literals and comments blanked."""
+        return blanked(self.text, self.style).split("\n")
 
 
 def corrected(units: list[Unit], file: Source) -> list[Unit]:
-    """The units of a file with the corrections for its language."""
+    """The units of a file with the corrections for its language and, in TSX and JSX, the lines
+    of JSX markup that unit size leaves out."""
+    units = _for_language(units, file)
+    return without_markup(units, file) if file.jsx else units
+
+
+def _for_language(units: list[Unit], file: Source) -> list[Unit]:
     if file.style == ".php":
         return [_php(unit, file) for unit in units]
     if file.style == ".scala":
@@ -169,6 +184,19 @@ def _own_lines(unit: Unit, units: list[Unit], code_lines: frozenset[int]) -> set
         if unit.start_line < inner.start_line and inner.end_line <= unit.end_line:
             lines -= set(range(inner.start_line + 1, inner.end_line + 1))
     return lines
+
+
+# -- TSX and JSX markup ----------------------------------------------------------------------
+
+
+def without_markup(units: list[Unit], file: Source) -> list[Unit]:
+    """Units that know how many of their own lines of code hold only JSX markup (SPEC §8): the
+    lines without logic that `tsx_reader` finds. Unit size leaves them out."""
+    logic = tsx_reader.logic_lines(file.text)
+    return [
+        replace(unit, markup=len(_own_lines(unit, units, file.code_lines) - logic))
+        for unit in units
+    ]
 
 
 # -- string literals and comments -------------------------------------------------------------

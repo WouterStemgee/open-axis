@@ -7,7 +7,8 @@
       "end_line": 15,
       "loc": 8,
       "mccabe": 1,
-      "parameters": 1
+      "parameters": 1,
+      "markup": 4
     },
     {
       "name": "Counter",
@@ -15,7 +16,8 @@
       "end_line": 23,
       "loc": 7,
       "mccabe": 2,
-      "parameters": 1
+      "parameters": 1,
+      "markup": 0
     },
     {
       "name": "(anonymous)",
@@ -23,7 +25,8 @@
       "end_line": 22,
       "loc": 1,
       "mccabe": 1,
-      "parameters": 0
+      "parameters": 0,
+      "markup": 0
     },
     {
       "name": "label",
@@ -31,7 +34,8 @@
       "end_line": 25,
       "loc": 1,
       "mccabe": 2,
-      "parameters": 1
+      "parameters": 1,
+      "markup": 0
     }
   ]
 }
