@@ -208,7 +208,7 @@ def _worst_text(view: dict[str, Any]) -> str:
     for row in rows:
         lines.append(
             f"{star_text(row['structure']):<10} {star_text(row['architecture']):<13} "
-            f"{row['loc']:<8} {row['path']}"
+            f"{row['loc']:<8} {row['path']}" + ("  utility" if row["utility"] else "")
         )
         lines += [
             f"{'':<33}{author['share']:>5.1f}%  {author['author']}"

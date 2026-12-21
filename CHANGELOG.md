@@ -10,6 +10,11 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- **What the architecture rating takes for granted.** `ratings` names the components with the
+  utility role, whose incoming edges do not count as coupling, and says when no
+  `architecture.rules` or `architecture.layers` check dependency direction. `architecture findings`
+  and `architecture_get_findings` add `rules` and a `note`, and `architecture worst` marks utility
+  components. Before, zero architecture findings looked like a clean layering when none was checked.
 - **Flat directories in every analysis.** `findings`, reports and the MCP finding tools now
   report `architecture/code-breakdown` for every directory with more than 10 loose files, not only
   in the change check, weighted by the LOC of its loose files. `architecture worst`,

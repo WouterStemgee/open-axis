@@ -201,4 +201,16 @@ def findings_view(
         }
         for rule, edge in entries[: max(1, limit)]
     ]
-    return {"total": len(entries), "truncated": len(entries) > len(shown), "dependencies": shown}
+    return {
+        "total": len(entries),
+        "truncated": len(entries) > len(shown),
+        "dependencies": shown,
+        "rules": len(rules),
+        **({"note": UNCHECKED} if not rules else {}),
+    }
+
+
+UNCHECKED = (
+    "no architecture.rules or architecture.layers configured: dependency direction is not "
+    "checked, only cycles between top-level components"
+)
