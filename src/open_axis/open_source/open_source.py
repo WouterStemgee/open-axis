@@ -301,7 +301,8 @@ def _same_package(pattern: str, purl: str) -> bool:
 class Settings:
     """The `[open_source]` configuration that needs no network, with imported SBOMs."""
 
-    transitive: bool = False
+    transitive: bool = False  # transitive dependencies count for vulnerability and license
+    transitive_vulnerabilities: bool = True  # transitive dependencies count for vulnerability
     policy: LicensePolicy = DEFAULT_POLICY
     exclusions: tuple[Exclusion, ...] = ()
     sbom: tuple[Dependency, ...] = ()  # dependencies from imported SBOMs
@@ -324,6 +325,7 @@ def settings_of(config: Config, repo: Path) -> Settings:
     committed = git.committed_at(repo)
     return Settings(
         bool(config.get("open_source", "transitive")),
+        bool(config.get("open_source", "transitive_vulnerabilities")),
         policy,
         exclusions,
         tuple(imported),
@@ -412,12 +414,16 @@ class _Subject:
         """The risk per dimension; `advisories` is None when vulnerabilities were not measured."""
         return {
             "vulnerability": None if advisories is None else _worst(a.severity for a in advisories),
-            "license": _license(
-                self.dependency, self.package, self.expression, self.settings.policy
-            ),
+            "license": self._license(),
             **_history_risks(history),
             **self._direct_risks(),
         }
+
+    def _license(self) -> str | None:
+        """A transitive dependency's license counts only with `open_source.transitive`."""
+        if not (self.dependency.direct or self.settings.transitive):
+            return None
+        return _license(self.dependency, self.package, self.expression, self.settings.policy)
 
     def _direct_risks(self) -> dict[str, str | None]:
         if not self.dependency.direct:
@@ -850,13 +856,18 @@ def analyse(snapshot: Snapshot, settings: Settings = Settings()) -> OpenSourceRe
     scanned, notes = ([], []) if settings.sbom_only else inventory(snapshot.config_files)
     declared = merged([*scanned, *settings.sbom])
     notes = [*settings.notes, *notes]
-    if not settings.transitive:
-        notes += _transitive_note(declared)
-        declared = [dependency for dependency in declared if dependency.direct]
+    notes += _transitive_note(declared, settings)
+    declared = [dependency for dependency in declared if scanned_dependency(dependency, settings)]
     copies = unmanaged(
         {path: _head_lines(snapshot, path) for path in unmanaged_candidates(snapshot)}
     )
-    data = enrich(declared, settings.client, settings.blocklist, settings.osv_database)
+    data = enrich(
+        declared,
+        settings.client,
+        settings.blocklist,
+        settings.osv_database,
+        looked_up=lambda dependency: dependency.direct or settings.transitive,
+    )
     assessments = assess([*declared, *copies], settings, data)
     ai = technologies(declared)
     notes += data.notes
@@ -866,14 +877,25 @@ def analyse(snapshot: Snapshot, settings: Settings = Settings()) -> OpenSourceRe
     return dataclasses.replace(result, vulnerabilities_measured=data.advisories_measured)
 
 
-def _transitive_note(declared: Sequence[Dependency]) -> list[str]:
-    """Say how many transitive dependencies the lockfiles hold that are not scanned."""
-    skipped = sum(1 for dependency in declared if not dependency.direct)
-    if not skipped:
+def scanned_dependency(dependency: Dependency, settings: Settings) -> bool:
+    """Whether a dependency is scanned: direct ones always, transitive ones for vulnerabilities
+    by default and also for licenses with `open_source.transitive` (SPEC §9.5.1)."""
+    return dependency.direct or settings.transitive or settings.transitive_vulnerabilities
+
+
+def _transitive_note(declared: Sequence[Dependency], settings: Settings) -> list[str]:
+    """Say what happens to the transitive dependencies the lockfiles hold."""
+    transitive = sum(1 for dependency in declared if not dependency.direct)
+    if not transitive or settings.transitive:
         return []
+    if settings.transitive_vulnerabilities:
+        return [
+            f"{transitive} transitive dependencies: scanned for vulnerabilities only "
+            "(count their licenses too with open_source.transitive = true)"
+        ]
     return [
-        f"not scanned: {skipped} transitive dependencies in lockfiles "
-        "(scan them for vulnerabilities and licenses with open_source.transitive = true)"
+        f"not scanned: {transitive} transitive dependencies in lockfiles "
+        "(scan them with open_source.transitive_vulnerabilities = true)"
     ]
 
 

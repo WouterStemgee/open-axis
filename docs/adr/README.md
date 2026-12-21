@@ -46,3 +46,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0025](0025-file-roles.md) | Give every file a role, and report directories and modules that mix roles | Accepted |
 | [0026](0026-cycle-free-role-aware-splits.md) | Propose splits without new cycles, by role, and from the user's seeds | Accepted |
 | [0027](0027-core-is-not-a-utility-by-default.md) | `core` is not a utility by default | Accepted |
+| [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |

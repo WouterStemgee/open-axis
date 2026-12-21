@@ -1168,8 +1168,12 @@ libraries with a recognisable header, `.jar` and `.dll` files) that no manifest 
 - Manifests and lockfiles are data: a lockfile's "generated" header does not exclude it, and
   inventory files are read up to 32 MiB (source files up to 1 MiB, §6.2). A file that cannot be
   read is noted; it never stops the analysis (§16.4).
-- Transitive dependencies (from lockfiles) are off by default (`open_source.transitive`); when on,
-  they count only for vulnerability and license risk.
+- Transitive dependencies (from lockfiles and SBOMs) count for vulnerability risk by default
+  (`open_source.transitive_vulnerabilities`, default true), so the vulnerability check covers what
+  the application ships, as a package manager's audit does. With `open_source.transitive = true`
+  they also count for license risk. They never count for freshness, activity, stability or
+  management, and registry data is looked up only for the dependencies whose license, stability
+  or release history counts ([ADR 0032](adr/0032-transitive-vulnerabilities-by-default.md)).
 - An imported CycloneDX or SPDX SBOM (`open_source.sbom`, or files in `.open-axis/sbom/`) is merged
   with the scan, or replaces it with `open_source.source = "sbom"` (unmanaged dependencies are still
   scanned).
@@ -1908,7 +1912,8 @@ disabled_rules = []
 [open_source]
 source = "all"                   # all | sbom
 sbom = []                        # SBOM files to import, besides .open-axis/sbom/
-transitive = false
+transitive = false               # transitive dependencies count for license risk too
+transitive_vulnerabilities = true  # transitive dependencies count for vulnerability risk
 license_policy = "default"       # or a path to a policy file (see open-source.md)
 blocklist = []                   # regexes of internal package names, never sent anywhere
 exclude = []                     # [{ purl = "pkg:npm/left-pad", dimension = "activity", reason = "…" }]

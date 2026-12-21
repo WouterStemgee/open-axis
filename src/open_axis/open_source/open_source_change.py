@@ -54,7 +54,7 @@ def check(repo: Path, config: Config, sides: tuple[Snapshot, Snapshot]) -> OpenS
         dependency
         for dependency in after
         if (dependency.ecosystem, dependency.name, dependency.version) not in known
-        and (dependency.direct or settings.transitive)
+        and open_source.scanned_dependency(dependency, settings)
     ]
     result = OpenSourceChange(changed=len(changed), notes=list(notes))
     if not changed:

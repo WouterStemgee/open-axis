@@ -117,6 +117,7 @@ DEFAULTS: dict[str, Any] = {
         "source": "all",
         "sbom": [],
         "transitive": False,
+        "transitive_vulnerabilities": True,
         "license_policy": "default",
         "blocklist": [],
         "exclude": [],

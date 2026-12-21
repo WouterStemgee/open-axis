@@ -64,8 +64,10 @@ works offline and cannot run install scripts.
   version, such as a git URL or a branch, is never sent anywhere. A fully pinned requirements file
   counts as locked. A lockfile that exists but cannot be read (malformed, or larger than 32 MiB)
   is noted; its manifest counts with its ranges but is not reported as unlocked.
-- **Transitive dependencies** count only with `open_source.transitive = true`, and then only for
-  vulnerability and license risk.
+- **Transitive dependencies** count for vulnerability risk by default
+  (`open_source.transitive_vulnerabilities = true`), and for license risk too with
+  `open_source.transitive = true`. They never count for the other dimensions. Without network
+  access or an OSV database they are listed but not measured.
 - **Internal packages** are left out: workspace and path dependencies, local `replace` directives
   in `go.mod`, Gemfile `path:` gems.
 
