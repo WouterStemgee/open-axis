@@ -8,6 +8,22 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Flat directories in every analysis.** `findings`, reports and the MCP finding tools now
+  report `architecture/code-breakdown` for every directory with more than 10 loose files, not only
+  in the change check, weighted by the LOC of its loose files. `architecture worst`,
+  `architecture findings` and their MCP tools list these directories (`flat`), and `ratings` names
+  the five flattest under the architecture rating. A flat package could rate 4★ higher up and stay
+  out of `worst`, whose structure rating its coupling and cohesion lifted (ADR 0022).
+
+### Changed
+
+- **Code-breakdown severity.** A directory at one star (24 or more loose files with the default
+  model) is now `high`, in the change check too; two stars stay `medium`, three `low`.
+- **`architecture worst` says when it stops.** Its text ends with how many components it showed
+  of how many, and the limit of 20.
+
 ### Fixed
 
 - **TSX and JSX unit measurements.** A quote in element text (`<p>don't</p>`) no longer opens a

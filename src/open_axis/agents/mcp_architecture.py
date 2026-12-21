@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from open_axis.agents.mcp import Tool, ToolError
+from open_axis.architecture import breakdown
 from open_axis.architecture.architecture import (
     ArchitectureResult,
     external_view,
@@ -171,12 +172,14 @@ def _findings(analysis: _Analysis) -> Tool:
             raise ToolError("limit must be an integer")
         config, snapshot, _ = analysis.run()
         rules = architecture_rules_of(config)
-        return findings_view(snapshot.graph(), rules, snapshot.component_of, path=path, limit=limit)
+        view = findings_view(snapshot.graph(), rules, snapshot.component_of, path=path, limit=limit)
+        return view | breakdown.flat_view(snapshot, path)
 
     return _tool(
-        ("architecture_get_findings", "Architecture: undesirable and cyclic dependencies"),
+        ("architecture_get_findings", "Architecture: dependencies and flat directories"),
         "Module dependencies that an architecture rule forbids or that are part of a cycle "
-        "between top-level components, with the components they connect and the call-site lines.",
+        "between top-level components, with the components they connect and the call-site lines; "
+        "and directories with more loose files than the code-breakdown guideline, most first.",
         _schema({"path": _STRING, "limit": {"type": "integer", "minimum": 1, "default": 25}}),
         handler,
     )

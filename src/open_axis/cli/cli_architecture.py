@@ -10,8 +10,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from open_axis.architecture import graph_export
+from open_axis.architecture import breakdown, graph_export
 from open_axis.architecture.architecture import (
+    WORST_LIMIT,
     ArchitectureResult,
     PathNotFoundError,
     external_view,
@@ -112,7 +113,7 @@ def _run(args: argparse.Namespace) -> int:
         view = findings_view(
             snapshot.graph(), rules, snapshot.component_of, path=args.path, limit=args.limit
         )
-        return _print_json(view)
+        return _print_json(view | breakdown.flat_view(snapshot, args.path))
     identities: dict[str, str] | None = {} if getattr(args, "show_authors", False) else None
     result = analyse_architecture(
         repo, config, snapshot, process=args.view == "worst", identities=identities
@@ -213,7 +214,23 @@ def _worst_text(view: dict[str, Any]) -> str:
             f"{'':<33}{author['share']:>5.1f}%  {author['author']}"
             for author in row.get("authors", [])
         ]
-    return "\n".join(lines) + "\n"
+    if view["truncated"]:
+        lines.append(f"({len(rows)} of {view['total']} shown; at most {WORST_LIMIT})")
+    return "\n".join(lines + _flat_text(view)) + "\n"
+
+
+def _flat_text(view: dict[str, Any]) -> list[str]:
+    """Directories over the loose-file guideline: the structure rating can hide them."""
+    if not view["flat"]:
+        return []
+    lines = ["", f"more than {view['loose_file_limit']} loose files:"]
+    lines += [
+        f"{star_text(row['code_breakdown']):<10} {row['loose_files']:>4} files  {row['path']}"
+        for row in view["flat"]
+    ]
+    if view["flat_total"] > len(view["flat"]):
+        lines.append(f"({len(view['flat'])} of {view['flat_total']} shown)")
+    return lines
 
 
 def _snapshot(repo: Path, config: Config) -> Snapshot:

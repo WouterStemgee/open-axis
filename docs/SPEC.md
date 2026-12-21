@@ -729,6 +729,13 @@ The system's architecture rating is the mean of its source roots' architecture r
 LOC. `architecture_get_worst_dirs` ranks components by structure rating, excluding test, generated
 and vendored directories and components below a minimum volume (default 1% of system LOC).
 
+The structure rating can hide a flat directory behind good coupling and cohesion, and aggregation
+by LOC can hide it from the ratings of the directories above it. So `architecture worst`,
+`architecture_get_worst_dirs`, `architecture findings` and `architecture_get_findings` also list
+the directories over the code-breakdown limit (`flat`), most loose files first, and `ratings`
+names the five flattest under the architecture rating and lists all of them in its JSON
+([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)).
+
 #### 9.2.7 Rules and drift
 
 Teams express the intended architecture as rules in `architecture.rules`:
@@ -1245,7 +1252,7 @@ absolute paths, timestamps, user names or environment details.
 | `architecture/cyclic-dependency` | a dependency in a cycle between top-level components | `medium` | — |
 | `architecture/bypassed-gateway` | a change's dependency that skips a component's entry modules | `low` | — |
 | `architecture/new-dependency` | a change's dependency between components that had none | `information` | — |
-| `architecture/code-breakdown` | a change that adds loose files to a directory over the code-breakdown limit ([§9.2.4](#924-architecture-properties)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` below | — |
+| `architecture/code-breakdown` | a directory component with more loose files than the code-breakdown limit ([§9.2.4](#924-architecture-properties)); in a change check, a change that adds loose files to such a directory ([§11.3](#113-findings-in-a-change)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` at 2 stars, `high` at 1 star ([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)) | LOC of its loose files ÷ system LOC |
 | `security/<engine>/<rule>` | an external security finding | [§9.3.3](#933-severity) | — |
 | `security/open-axis/<rule>` | a built-in security rule | [§9.3.3](#933-severity) | — |
 | `security/secret` | a secret in source or in the change's commits | `critical` | — |
@@ -1526,8 +1533,8 @@ desktop app) or an `mcpServers` entry, and exits.
 | `update_finding` | `finding_id`, `status`, `remark`, `evidence` (required for `ACCEPTED` and `FALSE_POSITIVE`), `impact` and `exploitability` (together) | records a triage decision ([§10.4](#104-statuses-and-triage)) |
 | `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind and LOC, and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
-| `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated` |
+| `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated`; `flat`: directories over the code-breakdown limit with their loose files and severity |
 | `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, and the dependencies between the groups with what entanglement would mark |
 
 ### 12.7 Plugin: skills and agents

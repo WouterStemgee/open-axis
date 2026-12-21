@@ -94,6 +94,7 @@ class ArchitectureResult:
     system: float | None
     process_metrics: bool
     data_stores: tuple[DataStore, ...] = ()
+    loose_file_limit: int | None = None  # the code-breakdown guideline, in loose files
 
     def top_level(self) -> list[Component]:
         """The children of the source roots' components (a root without children stands in)."""
@@ -115,6 +116,18 @@ class ArchitectureResult:
         ]
         candidates.sort(key=lambda component: (component.structure or 0.0, component.path))
         return candidates[:count]
+
+    def flat(self) -> list[Component]:
+        """Directories with more loose files than the code-breakdown guideline, most first."""
+        if self.loose_file_limit is None:
+            return []
+        limit = self.loose_file_limit
+        found = [
+            component
+            for component in self.components.values()
+            if component.kind == DIRECTORY and len(component.files) > limit
+        ]
+        return sorted(found, key=lambda component: (-len(component.files), component.path))
 
 
 # -- the component tree ------------------------------------------------------------------------
@@ -412,7 +425,8 @@ def analyse(
         ]
     )
     stores = _data_stores(evidence.data, model) if evidence.data is not None else ()
-    return ArchitectureResult(components, roots, module_chains, system, process, stores)
+    limit = int(model.architecture_limits["code_breakdown"][0])
+    return ArchitectureResult(components, roots, module_chains, system, process, stores, limit)
 
 
 def _values(
@@ -626,6 +640,15 @@ def ratings_of(component: Component, identities: Mapping[str, str] | None = None
     }
 
 
+def flat_of(component: Component) -> dict[str, Any]:
+    """A directory over the code-breakdown guideline, for reports and tools."""
+    return {
+        "path": component.path,
+        "loose_files": len(component.files),
+        "code_breakdown": component.own.get("code_breakdown"),
+    }
+
+
 def _authors(component: Component, identities: Mapping[str, str]) -> list[dict[str, Any]]:
     changed = sum(component.authors.values())
     ranked = sorted(
@@ -679,8 +702,12 @@ def worst_view(
         if within is None or component.path in within
     ]
     limit = max(1, min(count, WORST_LIMIT))
+    flat = [component for component in result.flat() if within is None or component.path in within]
     return {
         "total": len(ranked),
         "truncated": len(ranked) > limit,
         "components": [ratings_of(component, identities) for component in ranked[:limit]],
+        "loose_file_limit": result.loose_file_limit,
+        "flat": [flat_of(component) for component in flat[:limit]],
+        "flat_total": len(flat),
     }

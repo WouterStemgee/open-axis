@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from open_axis import __version__
-from open_axis.architecture import architecture, architecture_rules, history
+from open_axis.architecture import architecture, architecture_rules, breakdown, history
 from open_axis.architecture.architecture import ArchitectureResult, Evidence, Settings
 from open_axis.core import git
 from open_axis.core.config import Config
@@ -115,6 +115,7 @@ def analyse_repository(
         *independence_findings(snapshot),
         *entanglement_findings(snapshot),
         *architecture_rules.findings(snapshot.graph(), rules, snapshot.component_of),
+        *breakdown.standing_findings(snapshot),
         *(finding for result in models.values() for finding in result.findings),
         *health.findings,
     ]
@@ -238,6 +239,8 @@ def architecture_dict(result: ArchitectureResult | None) -> dict[str, Any] | Non
         "process_metrics": result.process_metrics,
         "components": [architecture.ratings_of(component) for component in result.top_level()],
         "data_stores": [store.to_dict() for store in result.data_stores],
+        "loose_file_limit": result.loose_file_limit,
+        "flat": [architecture.flat_of(component) for component in result.flat()],
     }
 
 
@@ -316,7 +319,24 @@ def _architecture_text(result: ArchitectureResult | None) -> str:
         + ("  utility" if component.utility else "")
         for component in result.top_level()
     ]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + _flat_text(result)) + "\n"
+
+
+FLAT_SHOWN = 5
+
+
+def _flat_text(result: ArchitectureResult) -> list[str]:
+    """The flattest directories, which a good rating higher up can hide (SPEC §9.2.6)."""
+    flat = result.flat()
+    if not flat:
+        return []
+    lines = [f"  directories with more than {result.loose_file_limit} loose files: {len(flat)}"]
+    lines += [
+        f"    {component.path:<38} {len(component.files):>4} files  "
+        f"{star_text(component.own.get('code_breakdown'))}"
+        for component in flat[:FLAT_SHOWN]
+    ]
+    return lines
 
 
 def _maintainability_text(result: SystemResult) -> str:
