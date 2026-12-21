@@ -50,8 +50,9 @@ def _where(finding: Finding) -> str:
     return f"{finding.location.path}:{finding.location.start_line}{unit}"
 
 
-# Findings whose message says more than their numbers: the clones, or the directory to split.
-_OWN_MESSAGE = ("duplication", "code_breakdown")
+# Findings whose message says more than their numbers: the clones, the directory to split, or
+# the files and exports to move and the name to give.
+_OWN_MESSAGE = ("duplication", "code_breakdown", "file_roles", "file_name_casing")
 
 
 def _measure_text(finding: Finding) -> str:

@@ -209,7 +209,10 @@ subdirectory named as you already name them; grouped by role (`src/hooks` beside
 `src/components`), it points to that role directory. A module that exports two or more declarations of
 another family than its own (React code, pure logic, I/O) gets `maintainability/mixed-role-file`;
 a file named in another casing than three or more siblings of the same role gets
-`maintainability/file-name-casing`.
+`maintainability/file-name-casing`. The change check reports all three where a change made them
+worse (a directory that now mixes roles, or has more files to move; a changed module that mixes
+more families; a changed file that breaks its siblings' casing), at the files it touched, and the
+stop hook tells the agent at the end of its turn.
 
 Teach Open Axis your own conventions in `open-axis.toml`:
 

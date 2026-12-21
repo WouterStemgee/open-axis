@@ -10,6 +10,16 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- **File roles in the change check.** `open-axis check`, `check_changes` and the stop hook now
+  report what a change did to the file-role rules, in the directories and files it touched:
+  `architecture/mixed-roles` when it makes a directory mix view and model files, or mix more
+  (located at the files it added there, with the advice on where they go);
+  `maintainability/mixed-role-file` when a changed module's exports spread over more families;
+  and `maintainability/file-name-casing` when a changed file breaks its siblings' casing. Changes
+  that sort them out are reported as `improved` or `fixed`. Before, an agent adding a hook to a
+  folder of components heard about it at the next full analysis. The findings never fail a
+  check through `--fail-on` with a severity; switch the mixed-roles warning off in the stop hook
+  with `[agent] mixed_roles = false` (ADR 0028).
 - **Mixed-role advice follows the layout.** In a repository that keeps hooks or model code in
   role directories beside its views (`src/hooks` next to `src/components`), and nests none in its
   features, `architecture/mixed-roles` says to move the files there (`src/hooks/taxes/` when the

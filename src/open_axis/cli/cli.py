@@ -10,7 +10,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from open_axis import __version__
-from open_axis.assessment.change import MODELS, CheckResult, detect_change, run_check
+from open_axis.assessment.change import (
+    MODELS,
+    ROLE_RULES,
+    CheckResult,
+    detect_change,
+    run_check,
+)
 from open_axis.assessment.queries import record_fixed, triaged, with_triage
 from open_axis.assessment.system import (
     SystemResult,
@@ -285,11 +291,12 @@ def _condition_holds(condition: str, result: CheckResult) -> bool:
         return result.failed
     if condition == "architecture":
         return any(finding.model == "architecture" for finding in worse)
-    # Architecture findings fail a check only through `--fail-on architecture` (SPEC §11.4).
+    # Architecture findings fail a check only through `--fail-on architecture`, and findings on
+    # file roles never through a severity (SPEC §11.4).
     return any(
         severity_rank(finding.severity) >= severity_rank(condition)
         for finding in worse
-        if finding.model != "architecture"
+        if finding.model != "architecture" and finding.rule not in ROLE_RULES
     )
 
 

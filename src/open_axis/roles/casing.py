@@ -8,17 +8,22 @@ and neither do framework file names (`not-found`, `global-error`). Within one di
 role, when at least three files share a casing and they are at least three quarters of the files
 with one, each other file is an outlier. Tests, stories and catalogues are not compared: their
 names follow what they test, show or translate.
+
+In the change check, a changed file that breaks its siblings' casing and did not at the base is
+introduced; one that broke it and no longer does is fixed (SPEC §11.3).
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import replace
 from pathlib import PurePosixPath
 
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.roles.classify import I18N, STORY, TEST, FileRole
 from open_axis.roles.placed import Placed
+from open_axis.roles.touched import Found, Touched
 
 RULE = "maintainability/file-name-casing"
 PROPERTY = "file_name_casing"
@@ -97,13 +102,13 @@ def renamed(path: str, target: str) -> str:
 def findings(placed: Placed) -> list[Finding]:
     """One `low` finding per outlier."""
     return [
-        _finding(directory, outlier)
+        finding(directory, outlier)
         for directory, files in placed.items()
         for outlier in outliers(files)
     ]
 
 
-def _finding(directory: str, outlier: tuple[FileRole, str, int]) -> Finding:
+def finding(directory: str, outlier: tuple[FileRole, str, int]) -> Finding:
     item, common, shared = outlier
     name = PurePosixPath(item.path).name
     return Finding(
@@ -118,5 +123,58 @@ def _finding(directory: str, outlier: tuple[FileRole, str, int]) -> Finding:
             f"{name} is a {item.role} named in {casing(stem(item.path))}; the {shared} other "
             f"{item.role} files in {directory} are named in {common}. "
             f"Rename it {renamed(item.path, common)}."
+        ),
+    )
+
+
+# -- the change check (SPEC §11.3, ADR 0028) ---------------------------------------------------
+
+Outlier = tuple[str, tuple[FileRole, str, int]]  # its directory; the file, common casing, count
+Outliers = dict[str | None, Outlier]  # by path
+
+
+def _by_path(placed: Placed) -> Outliers:
+    return {
+        outlier[0].path: (directory, outlier)
+        for directory, files in placed.items()
+        for outlier in outliers(files)
+    }
+
+
+def change_findings(touched: Touched) -> Found:
+    """Introduced at a changed file that now breaks its siblings' casing, fixed at one that
+    broke it at the base and no longer does."""
+    found = (_by_path(touched.placed[0]), _by_path(touched.placed[1]))
+    return _introduced(touched, found), _fixed(touched, found)
+
+
+def _introduced(touched: Touched, found: tuple[Outliers, Outliers]) -> list[Finding]:
+    was, now = found
+    return [
+        replace(finding(*now[after]), change="introduced")
+        for before, after in touched.paths
+        if after in now and before not in was
+    ]
+
+
+def _fixed(touched: Touched, found: tuple[Outliers, Outliers]) -> list[Finding]:
+    was, now = found
+    return [
+        _fixed_at(was[before], after)
+        for before, after in touched.paths
+        if before in was and after not in now
+    ]
+
+
+def _fixed_at(outlier: Outlier, path: str | None) -> Finding:
+    """The standing finding at the base, located at the file's new name."""
+    directory, (item, common, _shared) = outlier
+    name = PurePosixPath(item.path).name
+    return replace(
+        finding(*outlier),
+        location=Location(path or item.path, 1, 1, None, directory),
+        change="fixed",
+        message=(
+            f"{name} no longer breaks the {common} names of the {item.role} files in {directory}."
         ),
     )

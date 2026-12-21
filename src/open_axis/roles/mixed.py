@@ -6,12 +6,16 @@ with a role that is not neutral counts on its side: `view` (component, style), `
 logic, adapter), or a side of its own. The directory is mixed when two sides or more hold at least
 `roles.min_minority` files each. The largest side stays (the view side on a tie); the files of the
 other sides are the ones to move.
+
+In the change check, a directory is reported when the change gave it more files to move than it
+had, and as better when it has fewer (SPEC §11.3).
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -20,7 +24,8 @@ from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.roles.classify import MODEL, VIEW, FileRole, Settings
 from open_axis.roles.homes import Homes
-from open_axis.roles.placed import Placed
+from open_axis.roles.placed import Placed, by_directory
+from open_axis.roles.touched import Found, Touched
 
 RULE = "architecture/mixed-roles"
 PROPERTY = "file_roles"
@@ -47,6 +52,11 @@ class Mixed:
         return max(sorted(self.sides), key=lambda side: (len(self.sides[side]), side == VIEW))
 
     @property
+    def files(self) -> list[str]:
+        """The paths of its files with a side."""
+        return sorted(item.path for items in self.sides.values() for item in items)
+
+    @property
     def moving(self) -> list[FileRole]:
         return sorted(
             (item for side, items in self.sides.items() if side != self.staying for item in items),
@@ -56,11 +66,12 @@ class Mixed:
 
 def mixed_directories(placed: Placed, settings: Settings) -> list[Mixed]:
     """The directories that mix sides, by path."""
-    found = (_mixed(directory, files, settings) for directory, files in placed.items())
+    found = (mixed_of(directory, files, settings) for directory, files in placed.items())
     return [mixed for mixed in found if mixed is not None]
 
 
-def _mixed(directory: str, files: list[FileRole], settings: Settings) -> Mixed | None:
+def mixed_of(directory: str, files: list[FileRole], settings: Settings) -> Mixed | None:
+    """The directory as mixed, from its files with a role, or ``None`` when it does not mix."""
     code_files = sum(1 for item in files if item.code)
     sides = _sides(files, settings)
     large = [side for side, items in sides.items() if len(items) >= settings.min_minority]
@@ -93,7 +104,7 @@ class Conventions:
 def findings(snapshot: Snapshot, placed: Placed, settings: Settings) -> list[Finding]:
     """One finding per mixed directory, weighted by the LOC of the files to move."""
     conventions = Conventions.of(placed, settings)
-    return [_finding(snapshot, mixed, conventions) for mixed in mixed_directories(placed, settings)]
+    return [finding(snapshot, mixed, conventions) for mixed in mixed_directories(placed, settings)]
 
 
 def severity(snapshot: Snapshot, mixed: Mixed) -> str:
@@ -101,7 +112,7 @@ def severity(snapshot: Snapshot, mixed: Mixed) -> str:
     return "medium" if mixed.code_files > breakdown.limit(snapshot.model) else "low"
 
 
-def _finding(snapshot: Snapshot, mixed: Mixed, conventions: Conventions) -> Finding:
+def finding(snapshot: Snapshot, mixed: Mixed, conventions: Conventions) -> Finding:
     moving = mixed.moving
     loc = snapshot.module_loc()
     total = snapshot.volume().loc
@@ -202,3 +213,130 @@ def view(snapshot: Snapshot, settings: Settings, placed: Placed) -> dict[str, An
 
 def at_or_below(directory: str, prefix: str) -> bool:
     return prefix in ("", ".") or directory == prefix or directory.startswith(f"{prefix}/")
+
+
+# -- the change check (SPEC §11.3, ADR 0028) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Compared:
+    """One directory a change touched, mixed or not on each side."""
+
+    path: str
+    before: Mixed | None
+    after: Mixed | None
+
+    @property
+    def counts(self) -> tuple[int, int]:
+        """The files to move before and after the change."""
+        before, after = (len(side.moving) if side else 0 for side in (self.before, self.after))
+        return before, after
+
+    @property
+    def worse(self) -> Mixed | None:
+        """The directory after the change, when it has more files to move than before."""
+        return self.after if self.counts[1] > self.counts[0] else None
+
+    @property
+    def better(self) -> Mixed | None:
+        """The directory before the change, when it had more files to move than after."""
+        return self.before if self.counts[0] > self.counts[1] else None
+
+    @property
+    def change(self) -> str:
+        if self.worse is not None:
+            return "introduced" if self.before is None else "worsened"
+        return "fixed" if self.after is None else "improved"
+
+    @property
+    def measure(self) -> Measure:
+        before, after = self.counts
+        return Measure("files_to_move", after, 0, base_value=before)
+
+    @property
+    def message(self) -> str:
+        """What a change that made the directory better did."""
+        before, after = self.counts
+        if self.after is None:
+            return f"Directory {self.path} no longer mixes roles (it had {before} files to move)."
+        return f"Directory {self.path} mixes fewer roles: {after} files to move (was {before})."
+
+
+@dataclass(frozen=True)
+class _Advice:
+    """Where the files of a directory a change made mix roles go: read from the whole working
+    side, so only when a finding needs it."""
+
+    touched: Touched
+
+    @cached_property
+    def conventions(self) -> Conventions:
+        touched = self.touched
+        return Conventions.of(by_directory(touched.sides[1], touched.settings), touched.settings)
+
+
+def change_findings(touched: Touched) -> Found:
+    """Directories the change made mix sides, or mix more files, and those it made mix fewer,
+    located at the files the change touched there."""
+    found = _compared(touched)
+    advice = _Advice(touched)
+    return (
+        [_worse(advice, (item, mixed)) for item in found if (mixed := item.worse)],
+        [_better(touched, (item, mixed)) for item in found if (mixed := item.better)],
+    )
+
+
+def _compared(touched: Touched) -> list[_Compared]:
+    """The directories the change touched, by path."""
+    base, work = touched.placed
+    return [
+        _Compared(
+            path,
+            mixed_of(path, base.get(path, []), touched.settings),
+            mixed_of(path, work.get(path, []), touched.settings),
+        )
+        for path in sorted(touched.directories)
+    ]
+
+
+def _worse(advice: _Advice, found: tuple[_Compared, Mixed]) -> Finding:
+    """The standing finding, with its advice on where to move the files, located at the changed
+    files among those to move."""
+    item, after = found
+    paths = _located(advice.touched.changed(1), after)
+    return replace(
+        finding(advice.touched.sides[1], after, advice.conventions),
+        location=_at(paths[0], item.path),
+        related=tuple(_at(path, item.path) for path in paths[1:][:RELATED_LIMIT]),
+        measure=item.measure,
+        change=item.change,
+    )
+
+
+def _better(touched: Touched, found: tuple[_Compared, Mixed]) -> Finding:
+    """Located at the changed files among those that had to move."""
+    item, before = found
+    paths = _located(touched.changed(0), before)
+    return Finding(
+        fingerprint=fingerprint(RULE, item.path),
+        rule=RULE,
+        model="architecture",
+        prop=PROPERTY,
+        severity=severity(touched.sides[0], before),
+        location=_at(paths[0], item.path),
+        related=tuple(_at(path, item.path) for path in paths[1:][:RELATED_LIMIT]),
+        measure=item.measure,
+        change=item.change,
+        message=item.message,
+    )
+
+
+def _located(changed: set[str], found: Mixed) -> list[str]:
+    """The changed files among those to move, else the changed files with a side, else the
+    files to move."""
+    moving = [item.path for item in found.moving]
+    return _among(moving, changed) or _among(found.files, changed) or moving
+
+
+def _among(paths: list[str], changed: set[str]) -> list[str]:
+    return [path for path in paths if path in changed]

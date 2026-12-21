@@ -74,7 +74,8 @@ rules on roles, all advisory.
 6. **Where they appear.** The three rules are standing findings in every analysis (`analyze`,
    `findings`, reports, the MCP finding tools). `architecture findings` and
    `architecture_get_findings` add `mixed_roles`. `open-axis architecture roles [path]` shows each
-   file's role and its exports' roles by directory. The change check does not report them yet.
+   file's role and its exports' roles by directory. The change check does not report them yet
+   (amended: ADR 0028 reports them in the change check and the stop hook).
 7. **Fingerprints.** Rule and directory for `mixed-roles`; rule and path for the other two.
 
 ## Consequences

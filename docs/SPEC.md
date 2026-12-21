@@ -933,8 +933,9 @@ none. A defined role is on the side its `side` names (`view`, `model` or `neutra
 a defined role with a built-in name keeps that role's side, and any other is a side of its own, as
 is a built-in role removed from `roles.neutral`.
 
-Three rules read the roles. Their findings are in every analysis; the change check does not
-report them.
+Three rules read the roles. Their findings are in every analysis, and the change check reports
+what a change did to them in the directories and files it touched
+([§11.3](#113-findings-in-a-change), [ADR 0028](adr/0028-file-roles-in-the-change-check.md)).
 
 - **Mixed roles** (`architecture/mixed-roles`). A directory component (not a defined component or
   a group) is checked when at least `roles.min_files` (6) production code files with a role are
@@ -1432,7 +1433,7 @@ absolute paths, timestamps, user names or environment details.
 | `architecture/bypassed-gateway` | a change's dependency that skips a component's entry modules | `low` | — |
 | `architecture/new-dependency` | a change's dependency between components that had none | `information` | — |
 | `architecture/code-breakdown` | a directory component with more loose files than the code-breakdown limit ([§9.2.4](#924-architecture-properties)); in a change check, a change that adds loose files to such a directory ([§11.3](#113-findings-in-a-change)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` at 2 stars, `high` at 1 star ([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)) | LOC of its loose files ÷ system LOC |
-| `architecture/mixed-roles` | a directory whose files sit on two sides ([§9.2.9](#929-file-roles)) | `low`; `medium` when the directory also holds more code files than the code-breakdown limit | LOC of the files to move ÷ system LOC |
+| `architecture/mixed-roles` | a directory whose files sit on two sides ([§9.2.9](#929-file-roles)); in a change check, a change that gave such a directory more files to move ([§11.3](#113-findings-in-a-change)) | `low`; `medium` when the directory also holds more code files than the code-breakdown limit | LOC of the files to move ÷ system LOC |
 | `maintainability/mixed-role-file` | a module with at least two exports of another family than its role's ([§9.2.9](#929-file-roles)) | `low`; `medium` when its exports span all three families | module LOC ÷ system LOC |
 | `maintainability/file-name-casing` | a file named in another casing than its siblings of the same role ([§9.2.9](#929-file-roles)) | `low` | — |
 | `security/<engine>/<rule>` | an external security finding | [§9.3.3](#933-severity) | — |
@@ -1559,7 +1560,8 @@ unit is changed.
 | Maintainability, unit properties | a new unit is above low risk; or a changed unit's risk category is higher than at the base revision; or a changed unit's metric grew by more than 25% while staying above low risk |
 | Maintainability, duplication | a clone class with an instance overlapping changed lines that is new (introduced), or whose redundant lines grew compared with the base clone classes sharing its windows (worsened) |
 | Maintainability, module coupling | a module whose fan-in crossed into a higher risk category because of the change |
-| Architecture | a dependency qualified `UNDESIRABLE`, `CYCLIC`, `BYPASSED_GATEWAY` or `NEW` ([§9.2.7](#927-rules-and-drift)); or a directory component (not a defined one) to which the change added loose files, ending above the code-breakdown limit and above its count at the base revision: `introduced` when it was at or under the limit, `worsened` when it was over. The finding is located at the first file added; moving loose files out of a directory over the limit is `improved`, or `fixed` once it is at or under the limit |
+| Maintainability, file roles | a changed module whose exports spread further over the families of roles ([§9.2.9](#929-file-roles)): `introduced` when it did not mix them at the base revision, `worsened` when its exports span more families, or as many with more exports outside its own family; and a changed file that breaks the casing of its siblings of the same role and did not at the base revision (`introduced`). A module whose exports spread less is `improved`, or `fixed` once it mixes no families; a file that broke its siblings' casing and no longer does, renamed or deleted, is `fixed`, under its fingerprint at the base revision |
+| Architecture | a dependency qualified `UNDESIRABLE`, `CYCLIC`, `BYPASSED_GATEWAY` or `NEW` ([§9.2.7](#927-rules-and-drift)); or a directory component (not a defined one) to which the change added loose files, ending above the code-breakdown limit and above its count at the base revision: `introduced` when it was at or under the limit, `worsened` when it was over. The finding is located at the first file added; moving loose files out of a directory over the limit is `improved`, or `fixed` once it is at or under the limit; or a directory component holding a changed file on either side that, after the change, mixes roles ([§9.2.9](#929-file-roles)) with more files to move than at the base revision: `introduced` when it did not mix them, `worsened` when it did. The finding is located at the changed files among those to move (else the changed files with a side), with the standing finding's advice; a directory with fewer files to move is `improved`, or `fixed` once it no longer mixes roles. Roles are read only for the files of the directories a change touched, and for the whole working side only when a finding needs the repository's directory names |
 | Security, reliability | a finding on an added or modified line that did not exist at the base revision |
 | Secrets | any secret in added lines or in the change's commits |
 | Open-source health | a dependency added or upgraded in a manifest or lockfile with a vulnerability, license or freshness risk above its objective; risks in other dimensions, or below the objective, are not reported |
@@ -1586,7 +1588,8 @@ In CI, `--fail-on` makes the command exit with status 1. Its value is a comma-se
 
 - `objectives`: the overall verdict is `failed`;
 - a severity (`low`, `medium`, `high`, `critical`): an `introduced` or `worsened` finding has at
-  least that severity (existing findings never count);
+  least that severity (existing findings never count, and neither do findings of the file-role
+  rules of [§9.2.9](#929-file-roles), which rest on a heuristic);
 - `architecture`: an `introduced` or `worsened` architecture finding exists.
 
 The command fails when any listed condition holds.
@@ -1620,7 +1623,7 @@ open-axis hook <event> --runtime <claude-code|codex|generic>
 | `session-start` | Records the session's starting `HEAD`. Adds no context unless `agent.session_context = true`. |
 | `prompt` | Adds the enabled nudges ([§12.4](#124-nudges)) and any report queued by an earlier `notify`-mode stop, as additional context for the agent. |
 | `post-edit` | Off by default. When `agent.post_edit = true`, measures the edited file's units only (no scanners) and returns new unit findings as context. Budget 2 seconds. |
-| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers maintainability and, unless `agent.code_breakdown = false`, the code-breakdown rule of the architecture model on its own ([§11.3](#113-findings-in-a-change)): a file the session added to a directory over the limit of loose files. |
+| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers maintainability, with its file-role rules, and two rules of the architecture model on their own ([§11.3](#113-findings-in-a-change)): unless `agent.code_breakdown = false`, code breakdown (a file the session added to a directory over the limit of loose files), and unless `agent.mixed_roles = false`, mixed roles (a directory the session made mix view and model files, or mix more of them). |
 
 Stop behaviour per mode:
 
@@ -1928,6 +1931,7 @@ post_edit = false
 report_touched = false
 session_context = false
 code_breakdown = true            # the stop hook warns about files added to a flat directory
+mixed_roles = true               # the stop hook warns about a directory a change made mix roles
 nudges = { guardrails = true, architecture_explorer = true, architecture_drift = false, profile = true }
 
 [tools]                          # environment only: OPEN_AXIS__TOOLS__GITLEAKS=/opt/bin/gitleaks
