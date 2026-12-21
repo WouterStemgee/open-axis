@@ -29,6 +29,23 @@ _PLACEHOLDER = re.compile(
     re.IGNORECASE,
 )
 
+# Published test vectors, which tests copy verbatim and no one uses as a credential: the HOTP and
+# TOTP seeds of RFC 4226 and RFC 6238 (20, 32 and 64 bytes) as text, hex and base32. Gitleaks
+# already ignores the example keys of cloud providers' documentation.
+TEST_VECTORS = (
+    "12345678901234567890",
+    "12345678901234567890123456789012",
+    "1234567890123456789012345678901234567890123456789012345678901234",
+    "3132333435363738393031323334353637383930",
+    "3132333435363738393031323334353637383930313233343536373839303132",
+    "31323334353637383930313233343536373839303132333435363738393031323334353637383930"
+    "313233343536373839303132333435363738393031323334",
+    "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA",
+    "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    "GEZDGNBVGY3TQOJQGEZDGNA",
+)
+
 
 @dataclass(frozen=True)
 class Rule:
@@ -109,6 +126,8 @@ def _looks_secret(value: str) -> bool:
     template, and not a plain word (it holds a digit, or a symbol other than `-` and `_`), so
     labels and option names are left alone."""
     if _PLACEHOLDER.match(value) or _REFERENCE_VALUE.search(value):
+        return False
+    if value.rstrip("=") in TEST_VECTORS:
         return False
     return any(char.isdigit() for char in value) or any(
         not char.isalnum() and char not in "-_" for char in value

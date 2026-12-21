@@ -25,7 +25,7 @@ from typing import Any
 from open_axis.core import git
 from open_axis.core.config import Config
 from open_axis.core.findings import SECRET_RULE, Finding, Location
-from open_axis.security.builtin_rules import RULES_BY_ID
+from open_axis.security.builtin_rules import RULES_BY_ID, TEST_VECTORS
 from open_axis.security.sarif import SarifError, import_findings, load
 from open_axis.security.security import Located, fingerprints
 
@@ -38,7 +38,23 @@ __all__ = ["SECRET_RULE", "ScanResult", "Target", "change_secrets", "scan", "sec
 # scanned tree.
 _TOOL_CONFIGS = frozenset({".gitleaks.toml", ".gitleaksignore", ".semgrepignore", ".bandit"})
 # Gitleaks' default rules, and nothing from the repository.
-_GITLEAKS_CONFIG = 'title = "open-axis"\n\n[extend]\nuseDefault = true\n'
+_VECTOR_PATTERN = "^(?:" + "|".join(TEST_VECTORS) + ")=*$"
+_GITLEAKS_CONFIG = (
+    'title = "open-axis"\n\n[extend]\nuseDefault = true\n\n[allowlist]\n'
+    'description = "published test vectors"\n'
+    f"regexes = ['''{_VECTOR_PATTERN}''']\n"
+)
+# Rules that match any secret-looking value rather than one provider's token format. In test code
+# they find test values far more often than credentials (SPEC §9.3.3).
+GENERIC_SECRET_RULES = frozenset(
+    {"generic-api-key", "private-key", "jwt", "jwt-base64", "curl-auth-header", "curl-auth-user"}
+)
+_SECRET_MESSAGE = "A secret matching gitleaks rule {}."
+
+
+def generic_secret(finding: Finding) -> bool:
+    """Whether a secret finding comes from a rule that matches any secret-looking value."""
+    return any(finding.message == _SECRET_MESSAGE.format(rule) for rule in GENERIC_SECRET_RULES)
 
 
 @dataclass
@@ -275,7 +291,7 @@ def secrets(found: list[Finding], lines_of: LinesOf) -> list[Finding]:
             fingerprint=digest,
             rule=SECRET_RULE,
             severity="critical",
-            message=f"A secret matching gitleaks rule {finding.rule.rsplit('/', 1)[-1]}.",
+            message=_SECRET_MESSAGE.format(finding.rule.rsplit("/", 1)[-1]),
             cwe=(798,),
             tool="gitleaks",
             tool_guidance=None,

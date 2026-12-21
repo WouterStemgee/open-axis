@@ -175,7 +175,10 @@ has a score. `scripts/build_cwe_benchmark.py` builds it from every yearly NVD fe
 published from 2021 to 2025 for `open-axis-2026`, recorded with the feeds' timestamps in the data
 file. Findings show the score as their measure (`cwe_benchmark_cvss`).
 
-- Secrets are always `critical`, also after triage.
+- Secrets are `critical`, also after triage.
+- Findings in test code are at most `low`, except a secret in a provider's token format (AWS,
+  GitHub, Stripe, …), which stays `critical`. Published test vectors (the RFC 4226 and RFC 6238
+  seeds) are not reported at all ([ADR 0023](adr/0023-security-findings-in-test-code.md)).
 - A tool's `information` result keeps that severity.
 - Reliability findings keep their rule's or tool's severity.
 - After triage, the Impact and Exploitability labels decide, and the measure is dropped.
@@ -195,9 +198,10 @@ need file-and-line evidence and the user's confirmation. The decisions are recor
 `.open-axis/triage.jsonl`. `open-axis triage` records the same decisions from the command line.
 
 An open security finding is due `security.sla_days` days after it was first detected: by default
-14 days for critical, 30 for high, 60 for medium and 90 for low. First detection is the commit that
-introduced the flagged line (git blame), and deadlines are measured to the committer date of
-`HEAD`. `open-axis ratings` reports the findings past their deadline per severity, and the JSON
+14 days for critical, 30 for high, 60 for medium and 90 for low. First detection is the later of
+the commit that introduced the flagged line (git blame) and the first commit that added
+`open-axis.toml` or `.open-axis/`, when the repository adopted Open Axis; without such a commit,
+`HEAD`. Deadlines are measured to the committer date of `HEAD`. `open-axis ratings` reports the findings past their deadline per severity, and the JSON
 output lists the most overdue ones. `security_get_findings` gives each finding its due date.
 
 ```toml

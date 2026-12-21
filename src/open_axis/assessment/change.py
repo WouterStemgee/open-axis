@@ -205,7 +205,12 @@ def _too_severe(findings: list[Finding], objective: str) -> list[Finding]:
 
 
 def _secrets(findings: list[Finding]) -> list[Finding]:
-    return [finding for finding in findings if finding.rule == SECRET_RULE]
+    """Secrets that fail a check: those still critical, so not a test value in test code."""
+    return [
+        finding
+        for finding in findings
+        if finding.rule == SECRET_RULE and finding.severity == "critical"
+    ]
 
 
 def _findings_detail(introduced: list[Finding], objective: str) -> str:

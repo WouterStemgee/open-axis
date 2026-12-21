@@ -33,6 +33,18 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   model) is now `high`, in the change check too; two stars stay `medium`, three `low`.
 - **`architecture worst` says when it stops.** Its text ends with how many components it showed
   of how many, and the limit of 20.
+- **Security findings in test code are `low`.** A secret, hardcoded credential or other security
+  finding in a test file is now at most `low`, and a `low` secret does not fail the change check.
+  A secret in a provider's token format (AWS, GitHub, Stripe, …) stays `critical` anywhere
+  (ADR 0023).
+- **Remediation deadlines count from adoption.** First detection is the later of the commit that
+  introduced the line and the first commit that added `open-axis.toml` or `.open-axis/`. Before,
+  a repository's first analysis showed old findings as already past their deadline.
+
+### Fixed
+
+- **Published test vectors are not secrets.** The HOTP and TOTP seeds of RFC 4226 and RFC 6238 no
+  longer raise `security/secret` or `hardcoded-credential`.
 
 ### Fixed
 

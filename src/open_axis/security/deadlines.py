@@ -1,9 +1,12 @@
 """Remediation deadlines of security findings (SPEC §9.3.5).
 
 An open security finding is due `security.sla_days` days after it was first detected: by default 14
-days for critical, 30 for high, 60 for medium and 90 for low. First detection is the commit that
-introduced the flagged line (git blame); uncommitted lines are detected now. Deadlines are measured
-to the committer date of `HEAD`, so the same commit gives the same answer.
+days for critical, 30 for high, 60 for medium and 90 for low. First detection is the later of the
+commit that introduced the flagged line (git blame) and the commit that adopted Open Axis, the first
+to add `open-axis.toml` or `.open-axis/`: a line older than the repository's use of Open Axis could
+not be detected before it. Without such a commit, and for uncommitted lines, a finding is detected
+at `HEAD`. Deadlines are measured to the committer date of `HEAD`, so the same commit gives the same
+answer.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from open_axis.core.findings import Finding
 from open_axis.security.security import OPEN_STATUSES
 
 SLA_SEVERITIES = ("critical", "high", "medium", "low")
+ADOPTION_PATHS = ("open-axis.toml", ".open-axis")  # the first commit adding one adopted Open Axis
 OVERDUE_LISTED = 10
 _DAY = 86_400
 
@@ -61,10 +65,11 @@ def deadlines(
         lines[finding.location.path].append(finding.location.start_line)
     times = {path: git.line_times(repo, path, wanted) for path, wanted in lines.items()}
     reference = _head_time(repo)
+    adopted = git.first_added(repo, ADOPTION_PATHS) or reference
     result = []
     for finding in open_findings:
         seconds = times[finding.location.path].get(finding.location.start_line, reference)
-        detected = datetime.fromtimestamp(min(seconds, reference), UTC)
+        detected = datetime.fromtimestamp(min(max(seconds, adopted), reference), UTC)
         due = detected + timedelta(days=int(sla_days[finding.severity]))
         late = (reference - due.timestamp()) // _DAY
         result.append(Deadline(finding, detected, due, max(int(late), 0)))
