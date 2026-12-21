@@ -40,3 +40,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0019](0019-team-security-models.md) | Team security models instead of the planned ones | Accepted |
 | [0020](0020-one-mcp-server-for-several-repositories.md) | Serve several repositories from one MCP server | Accepted |
 | [0021](0021-pass-through-components.md) | A pass-through directory takes its subdirectory's ratings | Accepted |
+| [0022](0022-flat-directories-in-every-analysis.md) | Report flat directories in every analysis | Accepted |

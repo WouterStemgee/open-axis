@@ -113,8 +113,12 @@ Code breakdown counts the files directly in a directory, its loose files. A dire
 than 10 rates below 4 stars. Directories grow flat one file at a time, so the architecture model of
 the change check (`open-axis check --models architecture`) reports `architecture/code-breakdown` at
 a file a change adds to a directory over the limit, or that takes a directory over it. The finding
-names the directory and its loose files before and after. `open-axis architecture split [directory]` proposes how to group
-them into subdirectories; without a directory, it picks the one with the most loose files:
+names the directory and its loose files before and after. Every analysis also reports one
+`architecture/code-breakdown` finding per directory over the limit, and `open-axis ratings` and
+`open-axis architecture worst` list the flattest directories: a directory's good coupling can lift
+its structure rating out of `worst`'s ranking, and ratings higher up the tree can hide it.
+`open-axis architecture split [directory]` proposes how to group them into subdirectories; without
+a directory, it picks the one with the most loose files:
 
 ```text
 $ open-axis architecture split src/app

@@ -1,12 +1,19 @@
-"""Code breakdown in the change check: loose files a change adds to a flat directory, or takes
-from one (SPEC §9.2.4, §11.3)."""
+"""Code breakdown: directories over the limit of loose files in every analysis, and in the change
+check loose files a change adds to a flat directory, or takes from one (SPEC §9.2.4, §10.2,
+§11.3)."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from conftest import GitRepo, git, write
 from open_axis.assessment.change import CODE_BREAKDOWN, CheckResult, detect_change, run_check
+from open_axis.assessment.system import analyse_repository
+from open_axis.cli.cli import main
 from open_axis.core.config import load_config
 from open_axis.core.findings import Finding
 from open_axis.core.model import load_model
@@ -73,11 +80,18 @@ def test_adding_to_a_directory_over_the_limit_worsens_it(git_repo: GitRepo) -> N
     assert [item.path for item in result.findings[0].related] == ["src/pkg/b.py"]
 
 
-def test_a_directory_far_over_the_limit_is_medium(git_repo: GitRepo) -> None:
-    repo = _repo(git_repo, 30)
+def test_a_directory_at_two_stars_is_medium(git_repo: GitRepo) -> None:
+    repo = _repo(git_repo, 17)
     write(repo, {"src/pkg/extra.py": "def extra():\n    return 0\n"})
 
     assert [finding.severity for finding in _check(repo).findings] == ["medium"]
+
+
+def test_a_directory_far_over_the_limit_is_high(git_repo: GitRepo) -> None:
+    repo = _repo(git_repo, 30)
+    write(repo, {"src/pkg/extra.py": "def extra():\n    return 0\n"})
+
+    assert [finding.severity for finding in _check(repo).findings] == ["high"]
 
 
 def test_moving_loose_files_into_a_subdirectory_fixes_the_directory(git_repo: GitRepo) -> None:
@@ -140,3 +154,88 @@ def test_code_breakdown_runs_alone_without_an_architecture_verdict(git_repo: Git
     assert (alone.verdicts, alone.notes) == ([], [])
     assert _loose(both.findings) == _loose(alone.findings)  # reported once, by the model
     assert [verdict.model for verdict in both.verdicts] == ["architecture"]
+
+
+# -- every analysis ----------------------------------------------------------------------------
+
+
+def _flat_repo(git_repo: GitRepo) -> Path:
+    """`src/pkg` 2 over the limit, `src/tidy` at the limit."""
+    return git_repo({"open-axis.toml": CONFIG, **_files(12), **_files(10, "src/tidy")})
+
+
+def test_every_directory_over_the_limit_is_a_finding(git_repo: GitRepo) -> None:
+    repo = _flat_repo(git_repo)
+
+    result = analyse_repository(
+        repo, load_config(repo, environ={}), load_model(), findings_models=()
+    )
+    loose = [finding for finding in result.findings if finding.rule == RULE]
+
+    assert [(f.location.component, f.location.path, f.severity) for f in loose] == [
+        ("src/pkg", "src/pkg/m00.py", "low")
+    ]
+    assert loose[0].measure is not None
+    assert (loose[0].measure.value, loose[0].measure.threshold) == (12, 10)
+    assert loose[0].change is None
+    assert loose[0].weight == pytest.approx(12 / 22)
+    assert "`open-axis architecture split src/pkg`" in loose[0].message
+
+
+def test_worst_and_ratings_name_the_flat_directories(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _flat_repo(git_repo)
+
+    assert main(["-C", str(repo), "architecture", "worst", "--format", "json"]) == 0
+    worst = json.loads(capsys.readouterr().out)
+    assert main(["-C", str(repo), "architecture", "worst"]) == 0
+    worst_text = capsys.readouterr().out
+    assert main(["-C", str(repo), "ratings"]) == 0
+    ratings_text = capsys.readouterr().out
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == 0
+    ratings = json.loads(capsys.readouterr().out)
+
+    flat = [{"path": "src/pkg", "loose_files": 12, "code_breakdown": pytest.approx(3.1, abs=0.1)}]
+    assert (worst["flat"], worst["flat_total"], worst["loose_file_limit"]) == (flat, 1, 10)
+    assert ratings["architecture"]["flat"] == flat
+    assert "more than 10 loose files:" in worst_text
+    assert "directories with more than 10 loose files: 1" in ratings_text
+    assert "    src/pkg" in ratings_text
+
+
+def test_worst_says_when_it_shows_fewer_than_asked(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = {f"src/d{index:02}/m.py": "def f():\n    return 0\n" for index in range(22)}
+    repo = git_repo({"open-axis.toml": CONFIG, **files})
+
+    assert (
+        main(["-C", str(repo), "architecture", "worst", "--count", "200", "--min-volume", "0"]) == 0
+    )
+
+    assert "(20 of 23 shown; at most 20)" in capsys.readouterr().out
+
+
+def test_architecture_findings_list_the_flat_directories(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from open_axis.agents.mcp import repository_server  # noqa: PLC0415
+
+    repo = _flat_repo(git_repo)
+    response = repository_server(repo).handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "architecture_get_findings", "arguments": {"path": "src"}},
+        }
+    )
+    assert main(["-C", str(repo), "architecture", "findings", "--path", "src/tidy"]) == 0
+    cli: dict[str, Any] = json.loads(capsys.readouterr().out)
+
+    assert response is not None
+    assert response["result"]["structuredContent"]["flat"] == [
+        {"path": "src/pkg", "loose_files": 12, "severity": "low"}
+    ]
+    assert cli["flat"] == []

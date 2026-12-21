@@ -1,5 +1,6 @@
-"""Code breakdown in the change check: a change that adds loose files to a directory over the
-limit, or takes loose files from one (SPEC §9.2.4, §11.3).
+"""Code breakdown findings: every directory over the limit of loose files, and in the change
+check a change that adds loose files to such a directory, or takes loose files from one
+(SPEC §9.2.4, §10.2, §11.3).
 
 A directory's loose files are the source files directly in it, which no subdirectory holds.
 Defined components are not measured. Agents add files one at a time, so the check warns at the
@@ -9,6 +10,7 @@ file that pushed a directory over the limit, or added to one already over it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.core.git import Change, FileChange
@@ -20,7 +22,8 @@ from open_axis.maintainability.analysis import Snapshot
 RULE = "architecture/code-breakdown"
 PROPERTY = "code_breakdown"
 RELATED_LIMIT = 5
-_LOW_STARS = 3  # from three stars down to the limit the finding is low; below it, medium
+_LOW_STARS = 3  # from three stars down to the limit the finding is low
+_MEDIUM_STARS = 2  # two stars: medium; one star: high
 
 Loose = dict[str, set[str]]  # directory -> its loose files
 
@@ -84,14 +87,11 @@ class _Count:
 
     @property
     def limit(self) -> int:
-        return int(self.model.architecture_limits[PROPERTY][0])
+        return limit(self.model)
 
     @property
     def severity(self) -> str:
-        """`low` while the directory still rates three stars or more, `medium` below."""
-        value = self.before if self.better else self.after
-        rated = stars(self.model.rate_architecture(PROPERTY, value))
-        return "low" if rated >= _LOW_STARS else "medium"
+        return severity(self.model, self.before if self.better else self.after)
 
     @property
     def worse(self) -> bool:
@@ -106,6 +106,76 @@ class _Count:
         if self.worse:
             return "introduced" if self.before <= self.limit else "worsened"
         return "fixed" if self.after <= self.limit else "improved"
+
+
+def limit(model: Model) -> int:
+    """The most loose files a directory can hold within the guideline."""
+    return int(model.architecture_limits[PROPERTY][0])
+
+
+def severity(model: Model, loose: int) -> str:
+    """`low` while a directory rates three stars or more, `medium` at two, `high` at one."""
+    rated = stars(model.rate_architecture(PROPERTY, loose))
+    if rated >= _LOW_STARS:
+        return "low"
+    return "medium" if rated >= _MEDIUM_STARS else "high"
+
+
+def standing_findings(snapshot: Snapshot) -> list[Finding]:
+    """One finding for every directory with more loose files than the limit, weighted by the
+    LOC of its loose files (SPEC §10.2)."""
+    model = snapshot.model
+    module_loc = snapshot.module_loc()
+    total = snapshot.volume().loc
+    found = []
+    for directory, files in sorted(loose_files(snapshot).items()):
+        if len(files) > limit(model):
+            weight = sum(module_loc.get(path, 0) for path in files) / total if total else 0.0
+            found.append(_standing(directory, sorted(files), model, weight))
+    return found
+
+
+def flat_view(snapshot: Snapshot, path: str | None = None) -> dict[str, Any]:
+    """Directories over the limit of loose files, optionally only at or below `path`, most loose
+    files first (SPEC §12.6)."""
+    prefix = (path or "").strip("/").removeprefix("./")
+    model = snapshot.model
+    counts = sorted(
+        (-len(files), directory)
+        for directory, files in loose_files(snapshot).items()
+        if len(files) > limit(model) and _at_or_below(directory, prefix)
+    )
+    return {
+        "loose_file_limit": limit(model),
+        "flat": [
+            {"path": directory, "loose_files": -count, "severity": severity(model, -count)}
+            for count, directory in counts
+        ],
+    }
+
+
+def _at_or_below(directory: str, prefix: str) -> bool:
+    return prefix in ("", ".") or directory == prefix or directory.startswith(f"{prefix}/")
+
+
+def _standing(directory: str, files: list[str], model: Model, weight: float) -> Finding:
+    count = len(files)
+    return Finding(
+        fingerprint=fingerprint(RULE, directory),
+        rule=RULE,
+        model="architecture",
+        prop=PROPERTY,
+        severity=severity(model, count),
+        location=_at(files[0], directory),
+        related=tuple(_at(path, directory) for path in files[1:][:RELATED_LIMIT]),
+        measure=Measure("loose_files", count, limit(model)),
+        weight=weight,
+        message=(
+            f"Directory {directory} holds {count} loose files; the guideline is at most "
+            f"{limit(model)}. Group its files into subdirectories by purpose: "
+            f"`open-axis architecture split {directory}` proposes a grouping."
+        ),
+    )
 
 
 def findings(

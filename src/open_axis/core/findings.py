@@ -125,8 +125,8 @@ RULES: dict[str, Rule] = {
             "architecture/code-breakdown",
             "architecture",
             "Code breakdown",
-            "A directory with more than 10 source files directly in it (its loose files), which "
-            "a change added to.",
+            "A directory with more than 10 source files directly in it (its loose files); in a "
+            "change check, one that the change added to.",
             "Group the directory's files into subdirectories by purpose. "
             "`open-axis architecture split <directory>` proposes a grouping, and "
             "`--check GROUPING` shows whether the groups would depend on each other in a cycle.",
