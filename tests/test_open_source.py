@@ -211,7 +211,7 @@ def test_ratings_name_unrated_stability_with_its_risks(
 
     assert "  stability                not rated   1 medium\n" in text
     assert "Open-source health: 5.5 (partial: vulnerability, freshness, activity" in text
-    assert "not scanned: 1 transitive dependencies in lockfiles" in text
+    assert "1 transitive dependencies: scanned for vulnerabilities only" in text
     assert health["risks"]["stability"] == {"medium": 1}
     assert (health["partial"], health["dimensions"]["stability"]) == (True, None)
 
@@ -286,3 +286,44 @@ def test_open_source_findings_have_no_triage_status(
     triage = ["-C", str(repo), "triage", finding["fingerprint"], "--status", "ACCEPTED"]
     assert main([*triage, "--evidence", "package.json:1 internal use only"]) == 2
     assert "open_source.exclude" in capsys.readouterr().err
+
+
+def _lock_with_a_transitive_dependency() -> dict[str, str]:
+    lock = (
+        '{"lockfileVersion": 3, "packages": {"": {"dependencies": {"a": "1.0.0"}},'
+        ' "node_modules/a": {"version": "1.0.0", "license": "MIT", "dependencies": {"c": "^2"}},'
+        ' "node_modules/c": {"version": "2.0.0", "license": "GPL-3.0"}}}'
+    )
+    return {"package.json": '{"dependencies": {"a": "1.0.0"}}', "package-lock.json": lock}
+
+
+def test_transitive_dependencies_count_for_vulnerabilities_but_not_licenses_by_default(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo(_lock_with_a_transitive_dependency())
+
+    assert main(["-C", str(repo), "open-source", "--format", "json"]) == EXIT_OK
+    found = {item["purl"]: item for item in json.loads(capsys.readouterr().out)["dependencies"]}
+
+    transitive = found["pkg:npm/c@2.0.0"]
+    assert (transitive["direct"], transitive["risks"]["license"]) == (False, None)
+    assert found["pkg:npm/a@1.0.0"]["risks"]["license"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ("[open_source]\ntransitive = true\n", "medium"),  # listed, its license counts
+        ("[open_source]\ntransitive_vulnerabilities = false\n", "absent"),
+    ],
+)
+def test_transitive_settings(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str], config: str, expected: str
+) -> None:
+    repo = git_repo({**_lock_with_a_transitive_dependency(), "open-axis.toml": config})
+
+    assert main(["-C", str(repo), "open-source", "--format", "json"]) == EXIT_OK
+    found = {item["purl"]: item for item in json.loads(capsys.readouterr().out)["dependencies"]}
+
+    transitive = found.get("pkg:npm/c@2.0.0")
+    assert (transitive["risks"]["license"] if transitive else "absent") == expected

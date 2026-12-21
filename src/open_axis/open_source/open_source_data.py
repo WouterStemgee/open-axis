@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -44,13 +44,18 @@ def enrich(
     client: Client,
     blocklist: Sequence[re.Pattern[str]],
     osv_database: Path | None = None,
+    *,
+    looked_up: Callable[[Dependency], bool] = lambda _: True,
 ) -> Enrichment:
+    """Advisories for every eligible dependency; registry data for those `looked_up` selects
+    (the ones whose license, stability or release history counts)."""
     every = list(dependencies)
     wanted = [dependency for dependency in every if eligible(dependency, blocklist)]
     notes: list[str] = []
     advisories = _advisories(wanted, client, osv_database, notes)
     measured = _measured(advisories, every)
-    packages = _packages(wanted, client, notes) if client.enabled else {}
+    registry = [dependency for dependency in wanted if looked_up(dependency)]
+    packages = _packages(registry, client, notes) if client.enabled else {}
     notes += _not_run(client, osv_database)
     return Enrichment(advisories or {}, packages, tuple(notes), measured)
 

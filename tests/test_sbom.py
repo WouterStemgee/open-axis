@@ -120,8 +120,9 @@ def test_imported_sboms_merge_with_the_scan_or_replace_it(git_repo: GitRepo) -> 
     (repo / "open-axis.toml").write_text('[open_source]\nsource = "sbom"\n', encoding="utf-8")
     alone = {item.dependency.purl for item in _result(repo).assessments}
 
-    assert merged == {"pkg:npm/left-pad@1.3.0", "pkg:npm/express@4.18.2"}
-    assert alone == {"pkg:npm/express@4.18.2"}
+    # The SBOM's transitive accepts is scanned for vulnerabilities by default.
+    assert merged == {"pkg:npm/left-pad@1.3.0", "pkg:npm/express@4.18.2", "pkg:npm/accepts@1.3.8"}
+    assert alone == {"pkg:npm/express@4.18.2", "pkg:npm/accepts@1.3.8"}
 
 
 def test_sboms_behind_symbolic_links_are_skipped(git_repo: GitRepo, tmp_path: Path) -> None:

@@ -53,6 +53,11 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Changed
 
+- **Transitive dependencies are scanned for vulnerabilities by default.** A new setting,
+  `open_source.transitive_vulnerabilities` (default true), makes the vulnerability check cover the
+  lockfile's transitive production dependencies, as `pnpm audit` does. Their licenses still count
+  only with `open_source.transitive = true`, and no other dimension counts them. Repositories with
+  vulnerable transitive dependencies get new findings (ADR 0032).
 - **`core` no longer gets the utility role by default.** The default `architecture.utility`
   pattern dropped `core`, which names a project's domain as often as its shared base. Edges into a
   `core` directory now count as coupling, so ratings of repositories with one may change a little.
