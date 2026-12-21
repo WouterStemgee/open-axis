@@ -982,6 +982,11 @@ Reliability uses the same statuses, Impact and Exploitability labels (Exploitabi
 *likelihood to trigger*), severity bands, triage ledger and objective (`reliability_max_severity`) as
 security.
 
+The built-in `reliability/open-axis/swallowed-exception` rule reports an empty `except …: pass` or
+`catch {}` unless a comment says why it is ignored: after it on its line, on the line above it, or
+on the line above the `try` it closes. An empty catch inside a string literal on its line (an
+inline script) is not code and is not reported.
+
 ### 9.5 Open-source health
 
 #### 9.5.1 Inventory
