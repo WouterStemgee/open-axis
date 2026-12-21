@@ -126,6 +126,13 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **TSX and JSX files are read as TSX and JSX.** Since 0.1, the analysis read every `.tsx` file
+  with the TypeScript reader and every `.jsx` file with the JavaScript one. JSX was misread:
+  element text counted as code, units were cut short (a 29-line component counted 7 lines), arrow
+  functions in attributes were missed, and the quote fix of 0.13 never applied outside the
+  fixtures. Unit size also subtracted markup counted by the JSX reader from lines counted by the
+  other. TSX and JSX volume, unit size and complexity change: on a 95k-LOC monorepo, volume fell
+  by 2.8% and unit size went from 3.54 to 3.29, most of it components that had been undercounted.
 - **Published test vectors are not secrets.** The HOTP and TOTP seeds of RFC 4226 and RFC 6238 no
   longer raise `security/secret` or `hardcoded-credential`.
 - **Deliberate empty catches.** `reliability/open-axis/swallowed-exception` no longer reports a

@@ -45,6 +45,7 @@ from open_axis.maintainability.maintainability import (
     rate_volume,
 )
 from open_axis.maintainability.units import SourceFacts, Unit, cached_extract
+from open_axis.sources.languages import Language
 from open_axis.sources.scope import (
     MAX_FILE_BYTES,
     MAX_INVENTORY_BYTES,
@@ -392,8 +393,22 @@ def _analyse_file(path: str, content: bytes, rules: ScopeRules) -> AnalysedFile:
     ):
         return AnalysedFile(classified, None)
     text = content.decode("utf-8", "replace")
-    reader = f"source{classified.language.extensions[0]}"
-    return AnalysedFile(classified, cached_extract(path, text, reader), source_lines(text))
+    return AnalysedFile(
+        classified,
+        cached_extract(path, text, _reader_path(path, classified.language)),
+        source_lines(text),
+    )
+
+
+# Suffixes the reference extractor reads with a reader of their own: JSX syntax needs it.
+_OWN_READER = (".tsx", ".jsx")
+
+
+def _reader_path(path: str, language: Language) -> str:
+    """The file name whose suffix picks the extractor's reader: the file's own for TSX and JSX,
+    otherwise the language's first, so `.mts` reads as TypeScript and `.cjs` as JavaScript."""
+    suffix = PurePosixPath(path).suffix.lower()
+    return f"source{suffix if suffix in _OWN_READER else language.extensions[0]}"
 
 
 def source_lines(text: str) -> tuple[str, ...]:
