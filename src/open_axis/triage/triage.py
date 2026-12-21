@@ -243,6 +243,20 @@ def inline_acceptance(lines: tuple[str, ...], start_line: int, rule: str) -> str
     return None
 
 
+def module_acceptance(lines: tuple[str, ...], rule: str) -> str | None:
+    """The reason of a ``open-axis: accept <rule> -- <reason>`` comment anywhere in a module, for
+    a rule with one finding per module (module coupling)."""
+    match = next(filter(None, (_comment(text, rule) for text in lines)), None)
+    reason = match.group("reason") if match else None
+    return reason.strip() if reason else None
+
+
+def _comment(text: str, rule: str) -> re.Match[str] | None:
+    """An acceptance comment for `rule` on a line."""
+    match = _INLINE.search(text)
+    return match if match and match.group("rule") == rule else None
+
+
 def now() -> str:
     """The current time for a ledger event, in UTC with seconds precision."""
     return datetime.now(UTC).replace(microsecond=0).isoformat()

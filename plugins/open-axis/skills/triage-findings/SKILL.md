@@ -82,6 +82,15 @@ and reviewed like code.
 - **Past their deadline:** the findings that `open-axis ratings` lists as past the remediation
   deadline (`security.sla_days`), if any.
 
+## Maintainability and architecture
+
+These findings are `RAW`, `WILL_FIX` or `ACCEPTED`, without Impact or Exploitability. A hub that is
+meant to be one (a translation function, a schema, shared formatters) is a real module coupling
+finding: accept it, with the user's confirmation, by `update_finding` with `status: ACCEPTED` and
+evidence such as `src/i18n.ts:77 t() is the one translation entry point every screen calls`, or by
+a comment anywhere in the module: `open-axis: accept maintainability/module-coupling -- <reason>`.
+`open-axis ratings` then shows `accepted: N` next to the property; the rating still counts it.
+
 ## Open-source health
 
 Open-source findings have no triage status: dependency decisions go into a handover, and accepted

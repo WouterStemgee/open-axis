@@ -15,11 +15,15 @@ GRAPH_EDGE_TYPES = (CODE_CALL, INTERFACE_CALL)
 
 @dataclass(frozen=True)
 class Reference:
-    """A statement in one module that refers to a definition in another."""
+    """A statement in one module that refers to a definition in another.
+
+    `type_only` marks a reference that compiles away: a TypeScript type (SPEC §9.1.4).
+    """
 
     line: int
     target: str
     target_line: int | None = None
+    type_only: bool = False
 
 
 @dataclass
@@ -28,6 +32,8 @@ class Edge:
 
     Its weight is the number of referencing statements: the distinct lines of the source module that
     refer to the target. A manual edge from configuration has an explicit weight instead.
+    `type_only_lines` are the source lines whose references to the target all compile away; they
+    count in the weight but not in the target's fan-in.
     """
 
     source: str
@@ -35,6 +41,7 @@ class Edge:
     kind: str = CODE_CALL
     lines: set[tuple[int, int]] = field(default_factory=set)
     manual_weight: int | None = None
+    type_only_lines: set[int] = field(default_factory=set)
 
     @property
     def weight(self) -> int:
@@ -43,8 +50,22 @@ class Edge:
         return len({source_line for source_line, _ in self.lines})
 
     @property
+    def coupling_weight(self) -> int:
+        """The referencing statements that couple at run time: the weight without type-only ones."""
+        return self.weight - len(self.type_only_lines)
+
+    @property
     def manual(self) -> bool:
         return self.manual_weight is not None
+
+    def record(self, reference: Reference) -> None:
+        """Add a reference; a line is type-only while every reference on it is."""
+        seen = any(source == reference.line for source, _ in self.lines)
+        if not reference.type_only:
+            self.type_only_lines.discard(reference.line)
+        elif not seen:
+            self.type_only_lines.add(reference.line)
+        self.lines.add((reference.line, reference.target_line or 0))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +73,7 @@ class Edge:
             "target": self.target,
             "type": self.kind,
             "weight": self.weight,
+            "type_only_weight": len(self.type_only_lines),
             "manual": self.manual,
             "lines": [
                 {"source": source, "target": target or None}
@@ -81,17 +103,18 @@ class DependencyGraph:
         edge = self.edges.get(key)
         if edge is None:
             edge = self.edges[key] = Edge(source, reference.target, kind)
-        edge.lines.add((reference.line, reference.target_line or 0))
+        edge.record(reference)
 
     def graph_edges(self) -> Iterable[Edge]:
         """The edges that count for coupling: `CODE_CALL` and `INTERFACE_CALL` (SPEC §9.2.4)."""
         return (edge for edge in self.edges.values() if edge.kind in GRAPH_EDGE_TYPES)
 
     def fan_in(self) -> dict[str, int]:
-        """References into each module from other production modules (SPEC §9.1.4)."""
+        """Statements in other production modules that refer to each module, leaving out those
+        whose references compile away (SPEC §9.1.4)."""
         totals: dict[str, int] = dict.fromkeys(self.modules, 0)
         for edge in self.graph_edges():
-            totals[edge.target] += edge.weight
+            totals[edge.target] += edge.coupling_weight
         return totals
 
     def incoming(self) -> dict[str, list[Edge]]:

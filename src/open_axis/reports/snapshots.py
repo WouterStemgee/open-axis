@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from open_axis import __version__
-from open_axis.assessment.queries import triaged
+from open_axis.assessment.queries import with_triage
 from open_axis.assessment.system import SystemResult, ratings_dict
 from open_axis.core import git
 from open_axis.core.config import Config
@@ -43,7 +43,8 @@ def build(repo: Path, config: Config, result: SystemResult) -> dict[str, Any]:
     counts: dict[str, Counter[tuple[str, str]]] = {}
     open_findings: dict[str, list[str]] = {}
     still_open: list[Finding] = []
-    for finding in triaged(repo, result):
+    result = with_triage(repo, result)
+    for finding in result.findings:
         counts.setdefault(finding.model, Counter())[(finding.status, finding.severity)] += 1
         if _open(finding):
             still_open.append(finding)

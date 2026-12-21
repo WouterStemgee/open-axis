@@ -49,11 +49,15 @@ class Import:
 
 @dataclass(frozen=True)
 class Use:
-    """A use of a name, with the members accessed on it (`name.member...`)."""
+    """A use of a name, with the members accessed on it (`name.member...`).
+
+    `type_only` marks a use in a TypeScript type position, which compiles away (SPEC §9.1.4).
+    """
 
     name: str
     members: tuple[str, ...]
     line: int
+    type_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,7 +79,7 @@ class ModuleSyntax:
                 for item in self.imports
             ],
             "definitions": self.definitions,
-            "uses": [[use.name, list(use.members), use.line] for use in self.uses],
+            "uses": [[use.name, list(use.members), use.line, use.type_only] for use in self.uses],
             "members": self.members,
             "shadowed": sorted(self.shadowed),
         }
@@ -86,7 +90,10 @@ class ModuleSyntax:
             package=data["package"],
             imports=tuple(Import(*item) for item in data["imports"]),
             definitions={str(key): int(value) for key, value in data["definitions"].items()},
-            uses=tuple(Use(name, tuple(members), line) for name, members, line in data["uses"]),
+            uses=tuple(
+                Use(name, tuple(members), line, type_only)
+                for name, members, line, type_only in data["uses"]
+            ),
             members={str(key): int(value) for key, value in data["members"].items()},
             shadowed=frozenset(data["shadowed"]),
         )

@@ -178,10 +178,22 @@ def ratings_dict(result: SystemResult) -> dict[str, Any]:
             "by_language": dict(result.snapshot.volume().loc_by_language),
         },
         "test_code_ratio": result.test_code_ratio,
+        "accepted_findings": accepted_counts(result.findings),
         "architecture": architecture_dict(result.architecture, _rule_count(result)),
         **{name: findings_model_dict(found) for name, found in result.models.items()},
         "open_source": _open_source_ratings(result.open_source),
     }
+
+
+def accepted_counts(findings: list[Finding]) -> dict[str, dict[str, int]]:
+    """`ACCEPTED` findings per model and property: risks deliberately left as is (SPEC §10.4)."""
+    counts: dict[str, dict[str, int]] = {}
+    for finding in findings:
+        if finding.status == "ACCEPTED":
+            per_model = counts.setdefault(finding.model, {})
+            prop = finding.prop or finding.rule
+            per_model[prop] = per_model.get(prop, 0) + 1
+    return {model: dict(sorted(props.items())) for model, props in sorted(counts.items())}
 
 
 def _add_vulnerabilities(
@@ -309,10 +321,12 @@ def _dimension_text(value: float | None, counts: dict[str, int], dimension: str)
 def _findings_model_text(result: ModelFindings) -> str:
     counts = findings_model_dict(result)["open_findings"]
     levels = ", ".join(f"{counts[level]} {level}" for level in SEVERITIES[::-1] if level in counts)
+    accepted = sum(accepted_counts(result.findings).get(result.model, {}).values())
     lines = [
         "",
         f"{result.model.capitalize()}: {star_text(result.rating)}"
-        + (f"   open: {levels}" if levels else "   no open findings"),
+        + (f"   open: {levels}" if levels else "   no open findings")
+        + (f"; accepted: {accepted}" if accepted else ""),
     ]
     if result.scanners:
         lines.append(f"  scanners: {', '.join(result.scanners)}")
@@ -389,11 +403,12 @@ def _maintainability_text(result: SystemResult) -> str:
         for name, value in sorted(ratings.sub_characteristics.items())
     ]
     lines.append("")
+    accepted = accepted_counts(result.findings).get("maintainability", {})
     for name, value in ratings.properties.items():
         detail = "" if value.profile is None else "  " + _profile_text(value.profile)
         if value.profile is None and value.value is not None:
             detail = f"  {value.value:.1f}%"
-        lines.append(f"  {name:<24} {star_text(value.rating)}{detail}")
+        lines.append(f"  {name:<24} {star_text(value.rating)}{detail}{_accepted(accepted, name)}")
     lines += [
         f"  {name:<24} not measured ({_reason(result, name)})" for name in _not_measured(result)
     ]
@@ -410,6 +425,12 @@ def _maintainability_text(result: SystemResult) -> str:
         + ("n/a" if ratio is None else f"{ratio:.0f}%"),
     ]
     return "\n".join(lines) + "\n"
+
+
+def _accepted(accepted: dict[str, int], name: str) -> str:
+    """How many findings of a property are accepted as is, which its rating still counts."""
+    count = accepted.get(name, 0)
+    return f"   accepted: {count}" if count else ""
 
 
 def _reason(result: SystemResult, name: str) -> str:

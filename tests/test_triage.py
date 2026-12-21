@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from open_axis.assessment.system import accepted_counts
 from open_axis.core.findings import Finding, Location
 from open_axis.triage.triage import (
     Decision,
@@ -15,6 +17,7 @@ from open_axis.triage.triage import (
     derived_severity,
     history,
     inline_acceptance,
+    module_acceptance,
     read,
     reconcile,
     record,
@@ -237,3 +240,20 @@ def test_reconcile_takes_rule_prefixes(tmp_path: Path) -> None:
     record(tmp_path, decision, "architecture")
     fixed = reconcile(tmp_path, [], "open-axis", ("architecture/cyclic-dependency",))
     assert [item.status for item in fixed] == ["FIXED"]
+
+
+def test_accepted_findings_are_counted_per_model_and_property() -> None:
+    accepted = replace(_finding(), status="ACCEPTED")
+    security = replace(_finding("security"), status="ACCEPTED", prop=None)
+    counts = accepted_counts([accepted, _finding(), accepted, security])
+    assert counts == {
+        "maintainability": {"unit_size": 2},
+        "security": {"maintainability/unit-size": 1},
+    }
+
+
+def test_a_module_acceptance_comment_can_be_on_any_line() -> None:
+    lines = ('"use client";', "import x from 'y';", "// open-axis: accept rule/a -- the hub")
+    assert module_acceptance(lines, "rule/a") == "the hub"
+    assert module_acceptance(lines, "rule/b") is None
+    assert module_acceptance(("// open-axis: accept rule/a",), "rule/a") is None

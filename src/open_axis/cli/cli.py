@@ -11,7 +11,7 @@ from pathlib import Path
 
 from open_axis import __version__
 from open_axis.assessment.change import MODELS, CheckResult, detect_change, run_check
-from open_axis.assessment.queries import record_fixed, triaged
+from open_axis.assessment.queries import record_fixed, triaged, with_triage
 from open_axis.assessment.system import (
     SystemResult,
     analyse_repository,
@@ -297,6 +297,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
     result = analyse_repository(repo, config, _model(config))
     record_fixed(repo, result)
+    result = with_triage(repo, result)
     target = repo / ".open-axis" / "reports" / "latest.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(system_json(result), encoding="utf-8")
@@ -307,7 +308,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 
 def _cmd_ratings(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
-    result = analyse_repository(repo, config, _model(config))
+    result = with_triage(repo, analyse_repository(repo, config, _model(config)))
     subset = cli_findings.ratings_subset(result, args)
     if args.format == "json":
         print(json.dumps(subset or ratings_dict(result), indent=2, sort_keys=True))

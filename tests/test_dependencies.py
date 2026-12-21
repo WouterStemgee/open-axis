@@ -7,6 +7,7 @@ module or creates no edge.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -198,6 +199,80 @@ def test_workspace_packages_resolve_to_their_sources() -> None:
         {"packages/core/package.json": '{"name": "@acme/core", "main": "dist/index.js"}'},
     )
     assert _edges(graph) == {("apps/web/main.ts", "packages/core/src/index.ts"): 1}
+
+
+COUPLING_FIXTURE = Path(__file__).parent / "fixtures" / "coupling" / "typescript"
+
+
+def test_typescript_fan_in_fixture_counts_only_runtime_references() -> None:
+    """The measurement fixture of ADR 0024: type-only statements, names forwarded from packages
+    and JSX closing tags add no fan-in (before ADR 0024 the fan-in summed to 13, now 8)."""
+    files = {
+        path.relative_to(COUPLING_FIXTURE).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(COUPLING_FIXTURE.rglob("*.ts*"))
+    }
+    expected = json.loads((COUPLING_FIXTURE / "expected.json").read_text(encoding="utf-8"))
+    graph = _graph(files)
+    edges = [
+        {key: edge.to_dict()[key] for key in ("source", "target", "weight", "type_only_weight")}
+        for _, edge in sorted(graph.edges.items())
+    ]
+    assert graph.fan_in() == expected["fan_in"]
+    assert edges == expected["edges"]
+
+
+def test_typescript_type_positions_are_type_only() -> None:
+    graph = _graph(
+        {
+            "src/model.ts": (
+                "export interface Base {}\nexport class Impl {}\nexport const table = {};\n"
+            ),
+            "src/use.ts": (
+                "import { Base, Impl, table } from './model';\n"
+                "import * as m from './model';\n"
+                "interface Mine extends Base {}\n"
+                "class Own implements Base {}\n"
+                "const a = {} as Impl;\n"
+                "type Row = typeof table;\n"
+                "let b: m.Base | undefined;\n"
+                "class Sub extends Impl {}\n"
+                "const c = table;\n"
+                "const d: Base = new Impl();\n"
+            ),
+        }
+    )
+    edge = graph.edges[("src/use.ts", "src/model.ts", "CODE_CALL")]
+    assert edge.type_only_lines == {3, 4, 5, 6, 7}
+    assert edge.weight == 8
+    assert graph.fan_in()["src/model.ts"] == 3  # extends a class, a value, a constructor call
+
+
+def test_typescript_names_forwarded_from_packages_give_no_edge() -> None:
+    graph = _graph(
+        {
+            "src/db.ts": (
+                "import { sql } from 'drizzle-orm';\nexport { sql };\n"
+                "export { eq } from 'drizzle-orm';\nexport function open() {}\n"
+            ),
+            "src/index.ts": "export * from './db';\n",
+            "src/app.ts": "import { eq, sql, open } from './index';\neq(1);\nsql();\nopen();\n",
+        }
+    )
+    assert _edges(graph) == {("src/app.ts", "src/db.ts"): 1}
+
+
+def test_jsx_closing_tags_repeat_the_opening_reference() -> None:
+    graph = _graph(
+        {
+            "src/ui.tsx": "export function Card() {}\nexport const Parts = { Row: Card };\n",
+            "src/page.tsx": (
+                "import { Card, Parts } from './ui';\n"
+                "export const A = () => <Card>\n  x\n</Card>;\n"
+                "export const B = () => <Parts.Row>\n</Parts.Row>;\n"
+            ),
+        }
+    )
+    assert _lines(graph, "src/page.tsx", "src/ui.tsx") == {(2, 1), (5, 2)}
 
 
 def test_commonjs_require_and_exports() -> None:
