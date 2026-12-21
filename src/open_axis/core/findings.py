@@ -131,6 +131,35 @@ RULES: dict[str, Rule] = {
             "`open-axis architecture split <directory>` proposes a grouping, and "
             "`--check GROUPING` shows whether the groups would depend on each other in a cycle.",
         ),
+        Rule(
+            "architecture/mixed-roles",
+            "architecture",
+            "Mixed roles",
+            "A directory with at least 6 code files whose files sit on two sides or more, each "
+            "with at least 2 files: views (components, styles) next to model code (hooks, logic, "
+            "I/O adapters).",
+            "Move the files of the smaller side into a subdirectory of their own, named as the "
+            "repository already names such directories (model/, ui/). Tests, stories, types and "
+            "catalogues stay where they are.",
+        ),
+        Rule(
+            "maintainability/mixed-role-file",
+            "maintainability",
+            "Mixed-role file",
+            "A module that exports at least 2 declarations outside the family of its role: React "
+            "code (components, hooks, styles), pure logic, or I/O.",
+            "Split the module along its families: pure logic into a module of its own, where it "
+            "is tested without React, and I/O into an adapter module.",
+        ),
+        Rule(
+            "maintainability/file-name-casing",
+            "maintainability",
+            "File name casing",
+            "A file named in another casing than at least 3 other files of the same role in its "
+            "directory, which are three quarters or more of those with a clear casing.",
+            "Rename the file in the casing its siblings of the same role use, and update the "
+            "imports of it.",
+        ),
     )
 }
 

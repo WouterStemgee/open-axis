@@ -23,6 +23,8 @@ from open_axis.assessment.system import (
 )
 from open_axis.core.config import Config, load_config
 from open_axis.core.model import load_model
+from open_axis.roles.classify import settings_of as role_settings
+from open_axis.roles.views import mixed_view
 
 _STRING = {"type": "string"}
 _DIRECTIONS = ("incoming", "outgoing", "all")
@@ -173,13 +175,16 @@ def _findings(analysis: _Analysis) -> Tool:
         config, snapshot, _ = analysis.run()
         rules = architecture_rules_of(config)
         view = findings_view(snapshot.graph(), rules, snapshot.component_of, path=path, limit=limit)
-        return view | breakdown.flat_view(snapshot, path)
+        mixed = mixed_view(snapshot, role_settings(config), path)
+        return view | breakdown.flat_view(snapshot, path) | mixed
 
     return _tool(
-        ("architecture_get_findings", "Architecture: dependencies and flat directories"),
+        ("architecture_get_findings", "Architecture: dependencies and directory layout"),
         "Module dependencies that an architecture rule forbids or that are part of a cycle "
         "between top-level components, with the components they connect and the call-site lines; "
-        "and directories with more loose files than the code-breakdown guideline, most first.",
+        "directories with more loose files than the code-breakdown guideline, most first; and "
+        "directories that mix view files (components, styles) with model files (hooks, logic, "
+        "I/O adapters), with the files to move.",
         _schema({"path": _STRING, "limit": {"type": "integer", "minimum": 1, "default": 25}}),
         handler,
     )

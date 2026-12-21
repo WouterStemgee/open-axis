@@ -33,6 +33,8 @@ from open_axis.core.rating import star_text
 from open_axis.maintainability.analysis import (
     Snapshot,
 )
+from open_axis.roles.classify import settings_of as role_settings
+from open_axis.roles.views import mixed_view, roles_text, roles_view
 
 EXIT_OK = 0
 
@@ -88,7 +90,14 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         metavar="GROUPING",
         help="check this grouping instead of proposing one: a TOML file of group = [files]",
     )
-    findings = views.add_parser("findings", help="undesirable and cyclic dependencies")
+    roles = views.add_parser(
+        "roles", help="the role of each file, by directory, and the directories that mix roles"
+    )
+    roles.add_argument("path", nargs="?", help="only directories at or below this one")
+    roles.add_argument("--format", choices=("text", "json"), default="text")
+    findings = views.add_parser(
+        "findings", help="undesirable and cyclic dependencies, flat directories and mixed roles"
+    )
     findings.add_argument("--path", help="only dependencies with an end in this path")
     findings.add_argument("--limit", type=int, default=25)
 
@@ -113,7 +122,11 @@ def _run(args: argparse.Namespace) -> int:
         view = findings_view(
             snapshot.graph(), rules, snapshot.component_of, path=args.path, limit=args.limit
         )
-        return _print_json(view | breakdown.flat_view(snapshot, args.path))
+        settings = role_settings(config)
+        mixed = mixed_view(snapshot, settings, args.path)
+        return _print_json(view | breakdown.flat_view(snapshot, args.path) | mixed)
+    if args.view == "roles":
+        return _roles(snapshot, config, args)
     identities: dict[str, str] | None = {} if getattr(args, "show_authors", False) else None
     result = analyse_architecture(
         repo, config, snapshot, process=args.view == "worst", identities=identities
@@ -124,6 +137,14 @@ def _run(args: argparse.Namespace) -> int:
     if args.format == "json":
         return _print_json(view)
     sys.stdout.write(_worst_text(view))
+    return EXIT_OK
+
+
+def _roles(snapshot: Snapshot, config: Config, args: argparse.Namespace) -> int:
+    view = roles_view(snapshot, role_settings(config), args.path)
+    if args.format == "json":
+        return _print_json(view)
+    sys.stdout.write(roles_text(view))
     return EXIT_OK
 
 
