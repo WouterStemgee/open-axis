@@ -28,6 +28,9 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   candidates and carry their status in `latest.json`. An `open-axis: accept
   maintainability/module-coupling -- <reason>` comment may now sit on any line of the module, not
   only its first (ADR 0024).
+- **Seed a split proposal.** `open-axis architecture split <dir> --seed groups.toml` (MCP:
+  `seed`) starts the proposal from the groups you name, in the `--check` format; the proposal keeps
+  their names and places the other files around them, and `top` lists files that stay (ADR 0026).
 - **Snapshot an earlier commit.** `open-axis snapshot --revision REV` analyses a commit in a
   temporary worktree, with the current configuration and without running git hooks, and writes
   its snapshot next to the others, so `report` can show progress from a baseline that nobody
@@ -54,7 +57,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   longer counts as a second reference. On a 95k-LOC monorepo module coupling findings went from 134
   to 116 (high 41 to 36) and the module coupling rating from 3.21 to 3.29; the high ones left are
   runtime hubs, to split or accept with a reason (ADR 0024).
-
+- **Split proposals add no cycles and follow roles.** A merge that would put two proposed groups
+  on a cycle is skipped, and when name families depend on each other from the start the proposal
+  warns before its groups (JSON: `cycle_free`). A family whose files never reference each other no
+  longer forms a group (`block/` with 0 references inside), and a file that nothing in the
+  directory uses and that uses nothing there stays. In a user-interface directory, logic and hooks
+  go to a `model` group and styles and widely used views to a `ui` group, named as the repository
+  already names such folders, and the other views group by the views they render. On the split
+  benchmark, cycles between proposed groups fall from 24 to 3 and groups without references from
+  12 to 2, for a mean F1 of 0.427 instead of 0.437 (ADR 0026).
 - **Severe candidates first.** `analyze` heads its candidates with the open findings per severity
   (`Top refactoring candidates: 45 high, 820 medium, 3076 low (3941 in all)`) and lists them most
   severe first; triaged findings no longer count. `maintainability_get_findings` lists the most

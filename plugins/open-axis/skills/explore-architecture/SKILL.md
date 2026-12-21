@@ -26,6 +26,7 @@ Use the MCP tools when they are available (`architecture_get_internal`,
 | A picture of the components | `open-axis architecture graph --level component --format dot` |
 | How should a directory with too many loose files be split? | `open-axis architecture split [directory]` |
 | Does my grouping of those files create cycles? | `open-axis architecture split <directory> --check grouping.toml` |
+| Split it, but keep these groups | `open-axis architecture split <directory> --seed groups.toml` |
 
 ## Steps
 
@@ -39,8 +40,10 @@ Use the MCP tools when they are available (`architecture_get_internal`,
    header comments say what they are for), move a file to the group whose purpose it serves, and
    name each group after its purpose. Then check your grouping with `open-axis architecture split
    <directory> --check grouping.toml` (MCP: `grouping`) and fix the cycles it reports between
-   groups before anyone moves files. Say which files you placed differently from the proposal and
-   why. For "where does this new file belong", use the group of the files it will reference and
+   groups before anyone moves files. When the user already knows some groups, seed the proposal
+   with them (`--seed`, MCP: `seed`) instead of regrouping by hand. Say which files you placed
+   differently from the proposal and why. A proposal whose `cycle_free` is false has families
+   that depend on each other: say so first. For "where does this new file belong", use the group of the files it will reference and
    resemble most.
 
 Report the answer first, then the evidence, in a few lines.

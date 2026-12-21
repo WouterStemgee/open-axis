@@ -44,3 +44,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0023](0023-security-findings-in-test-code.md) | Security findings in test code, test vectors, and the deadline clock | Accepted |
 | [0024](0024-runtime-references-in-module-coupling.md) | Module coupling counts runtime references; intended hubs are accepted | Accepted |
 | [0025](0025-file-roles.md) | Give every file a role, and report directories and modules that mix roles | Accepted |
+| [0026](0026-cycle-free-role-aware-splits.md) | Propose splits without new cycles, by role, and from the user's seeds | Accepted |

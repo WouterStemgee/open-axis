@@ -15,7 +15,7 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.architecture_rules import FINDINGS_LIMIT, findings_view
-from open_axis.architecture.architecture_split import Sources, split_view
+from open_axis.architecture.split_view import Given, Sources, split_view
 from open_axis.assessment.system import (
     analyse_architecture,
     architecture_rules_of,
@@ -193,12 +193,12 @@ def _findings(analysis: _Analysis) -> Tool:
 def _split(analysis: _Analysis) -> Tool:
     def handler(arguments: dict[str, Any]) -> dict[str, Any]:
         path = _relative(analysis.repo, arguments.get("path"))
-        grouping = _grouping_argument(arguments.get("grouping"))
+        given = _given(arguments)
         _, snapshot, result = analysis.run()
         texts = {module.path: module.text for module in snapshot.source_modules()}
         sources = Sources(snapshot.graph(), texts, snapshot.model)
         try:
-            return split_view(result, sources, path, grouping)
+            return split_view(result, sources, path, given)
         except ValueError as error:
             raise ToolError(str(error)) from error
 
@@ -208,20 +208,28 @@ def _split(analysis: _Analysis) -> Tool:
         "subdirectories, by file names, references and the words the files use; by default for "
         "the directory with the most loose files. Lists each group with its files, the files "
         "that stay, code breakdown before and after, and the dependencies between the groups "
-        "with the cycles component entanglement would mark. Pass grouping (group name to file "
-        "names) to check your own grouping instead. Advice: review each group before moving "
-        "files, and keep import paths that are public API.",
-        _schema(
-            {
-                "path": _STRING,
-                "grouping": {
-                    "type": "object",
-                    "additionalProperties": {"type": "array", "items": _STRING},
-                },
-            }
-        ),
+        "with the cycles component entanglement would mark; it never merges files into a new "
+        "cycle between groups. Pass grouping (group name to file names) to check your own "
+        "grouping instead, or seed (the same shape; top lists files that stay) to have the "
+        "proposal start from your groups and place the other files. Advice: review each group "
+        "before moving files, and keep import paths that are public API.",
+        _schema({"path": _STRING, "grouping": _GROUPING, "seed": _GROUPING}),
         handler,
     )
+
+
+_GROUPING = {"type": "object", "additionalProperties": {"type": "array", "items": _STRING}}
+
+
+def _given(arguments: dict[str, Any]) -> Given | None:  # Any: JSON arguments
+    """The grouping to check, or the seed of the proposal; not both."""
+    grouping = _grouping_argument(arguments.get("grouping"))
+    seed = _grouping_argument(arguments.get("seed"))
+    if grouping is not None and seed is not None:
+        raise ToolError("pass grouping or seed, not both")
+    if seed is not None:
+        return Given(seed, seed=True)
+    return None if grouping is None else Given(grouping)
 
 
 def _grouping_argument(value: Any) -> dict[str, list[str]] | None:  # Any: a JSON argument

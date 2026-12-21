@@ -790,27 +790,48 @@ Architecture feedback never fails a check unless `--fail-on` explicitly names `a
 A component with many loose files rates low on code breakdown. `open-axis architecture split
 [path]` and the MCP tool `architecture_get_split_proposal` propose how to group a directory
 component's loose files into new subdirectories ([ADR 0014](adr/0014-split-proposals.md),
-[ADR 0015](adr/0015-split-benchmark.md)); without a path, for the directory with the most loose
-files. A defined component or a group has no loose files of its own to split. The proposal is
+[ADR 0015](adr/0015-split-benchmark.md), [ADR 0026](adr/0026-cycle-free-role-aware-splits.md));
+without a path, for the directory with the most loose files. A defined component or a group has no loose files of its own to split. The proposal is
 advice: nothing is moved, and it is read from source text and the dependency graph only.
 
 The **units** of a component are its loose files and its child components. References between
 units are the `CODE_CALL` and `INTERFACE_CALL` references between their modules.
 
-1. **Files that stay.** Package markers stay (files named `__init__`, `__main__`, `index`, `main`,
+1. **Seeds.** `--seed GROUPING` (MCP: `seed`) starts the proposal from groups the user names, in
+   the format of `--check` below: each seeded group keeps its name and its files, and grows like a
+   family (step 5); the files under `top` stay. Seeded files take no further part in steps 2 to 4.
+2. **Files that stay.** Package markers stay (files named `__init__`, `__main__`, `index`, `main`,
    `mod`, `lib`, `doc`, `package-info` or `module-info`), and so do **shared** files: files in no
-   family that at least 20% of the component's units reference, and at least three.
-2. **Families.** A file name's words are split at `_`, `-`, `.` and changes of case, and compared
+   family that at least 20% of the component's units reference, and at least three. In a component
+   with role groups (step 3) no file stays for being shared: shared logic and shared views have a
+   role group to go to.
+3. **Role groups.** A file's role follows from its name: a **view** is a `.tsx`, `.jsx`, `.vue` or
+   `.svelte` file; a **style** is a script whose name's last word is `style`, `styles` or `theme`;
+   **logic** is a hook (a name starting with `use` and a capital or digit) or any other `.ts`,
+   `.js`, `.mjs`, `.cjs`, `.mts` or `.cts` file. A component's roles are obvious when every
+   remaining file has a role, at least two are views and at least two are not. Then:
+   - the **ui** group holds the styles that reference no view, and the shared views (as in step 2)
+     whose name starts with a word no other view's name starts with and that reference no view
+     outside the group;
+   - the **model** group holds the logic that references neither a view nor a file of the ui
+     group, shared or not.
+
+   A role group needs two files. It is named after the first of its names (model: `model`,
+   `models`, `logic`, `domain`; ui: `ui`, `views`, `view`) that the most directory components of
+   the repository bear. A role group whose name the user seeded joins that seed. No other file
+   joins a role group.
+4. **Families.** A file name's words are split at `_`, `-`, `.` and changes of case, and compared
    in lower case with a plural `s` ignored. A file's first-word family holds the files whose names
    start with the same word, when there are at least two; its last-word family, the files with
    names of two words or more that end with the same word, not a number, when there are at least
    three. Each file joins the larger of its two families, the last-word family on a tie; a family
-   left with too few files dissolves. A first-word family is named after the words its members'
-   names start with, as the shortest name writes them; a last-word family after that word.
-3. **Front ends.** A family is a front end when only package markers and other front ends
+   left with too few files, or whose files never reference each other, dissolves: a name alone
+   makes no group. A first-word family is named after the words its members' names start with, as
+   the shortest name writes them; a last-word family after that word.
+5. **Front ends.** A family is a front end when only package markers and other front ends
    reference its files: a command line or a server, which uses everything. Its direct references
    are left out of similarities.
-4. **Similarity** of two candidate files (neither staying) is 0.6 × their direct references, plus
+6. **Similarity** of two candidate files (neither staying) is 0.6 × their direct references, plus
    0.15 × their shared neighbours, plus 0.25 × their words:
    - *direct references*: the references between them in both directions, without front ends,
      divided by the geometric mean of both files' totals;
@@ -821,26 +842,42 @@ units are the `CODE_CALL` and `INTERFACE_CALL` references between their modules.
      its text (comments and strings included), at least three letters long, in lower case, with a
      plural ending removed where four letters remain, without keywords and common words; each word
      weighs `1 + ln(count)` times `ln(files ÷ files using it)`.
-5. **Merging.** Every family and every other candidate file starts as a cluster. The two clusters
-   with the highest average similarity between their files merge, again and again, while that
-   average is at least 0.035; ties are broken by the clusters' first files. Two families never
-   merge, and a merge never makes a cluster of more files than the code breakdown limit (a family
-   may be larger on its own).
-6. **Result.** Every cluster of at least two files is a proposed group, named after its family or
-   else after the file the others in it reference most (then the one most referenced in the
-   component, then the first by path). A file left on its own stays.
+7. **Merging.** Every seed, role group, family and other candidate file starts as a cluster. The
+   two clusters with the highest average similarity between their files merge, again and again,
+   while that average is at least 0.035; ties are broken by the clusters' first files. Two
+   families or seeds never merge, nothing joins a role group, and a merge never makes a cluster of
+   more files than the code breakdown limit (a family or seed may be larger on its own). A file
+   that references no other loose file and that no loose file references joins nothing. A merge
+   is skipped when it would put two groups on a cycle (their strongly connected component in the
+   graph of references between groups) that were on none together before; a cluster of one file
+   is no group, and a merged cluster stands for both clusters it merges. In a component with role
+   groups, two clusters merge only when a file of one references a file of the other: the views of
+   a part render each other.
+8. **Result.** Every cluster of at least two files, and every seed, is a proposed group, named
+   after its seed or role group; else after its family, or else after the file the others in it
+   reference most (then the one most referenced in the component, then the first by path) without
+   a last word `part`, `parts`, `util`, `utils`, `helper`, `helpers`, `common` or `shared`
+   (`OverviewParts` names the group `overview`). A family's or file's name is written as the
+   repository writes a directory of that name, a plural `s` ignored (`report` becomes `reports`
+   where the repository has `reports/` directories and no `report/`). A file left on its own
+   stays.
+
+Merging never adds a cycle between groups, but families and seeds may depend on each other in a
+cycle from the start. The proposal says so before listing its groups.
 
 `--check GROUPING` (MCP: `grouping`) evaluates a grouping someone made instead: a TOML file whose
 keys are group names and whose values list files by path, file name or stem (`top` lists files
 that stay). Loose files it does not name stay; names that match no loose file are reported as
-`unknown`; a file in two groups is an error.
+`unknown`; a file in two groups is an error. A seed reads the same way and reports `unknown`
+alike; `--check` and `--seed` together are an error.
 
 Both views list each group with its files and the references among them and between them and the
 rest of the component, the files that stay, the component's loose files and code breakdown rating
 before and after, and the **dependencies between the groups**: the reference counts from group to
 group and what component entanglement ([§9.1.6](#916-component-entanglement)) would mark among them
-(cyclic, indirect cyclic and transitive lines) with the violation degree. The same input gives the
-same output.
+(cyclic, indirect cyclic and transitive lines) with the violation degree, and `cycle_free`: whether
+no two groups depend on each other, directly or through others. When they do, the text view warns
+before the groups. The same input gives the same output.
 
 The proposal sees structure and vocabulary, not intent. The split benchmark
 (`benchmark/split.toml`, `scripts/split_benchmark.py`) measures how well it recovers the
@@ -1673,7 +1710,7 @@ desktop app) or an `mcpServers` entry, and exits.
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
 | `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
 | `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move |
-| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, and the dependencies between the groups with what entanglement would mark |
+| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
 
 ### 12.7 Plugin: skills and agents
 
@@ -1760,7 +1797,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale), with the accepted findings per property; `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
 | `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized`, `--history <id>`, `--format`. `findings add` records a manual security or reliability finding. |
 | `open-axis delta <from> <to>` | Delta quality between two revisions ([§9.1.11](#9111-delta-quality)). |
-| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING]`, `roles [path]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
+| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING \| --seed GROUPING]`, `roles [path]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
 | `open-axis open-source` | Open-source health of the inventory, and the AI technology inventory. |
 | `open-axis sbom` | Write an SBOM: `--format cyclonedx-json|spdx-json`. |
 | `open-axis triage <id>` | Record a triage decision: `--status`, `--impact`, `--exploitability`, `--remark`, `--evidence`. |
