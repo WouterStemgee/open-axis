@@ -8,6 +8,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **TSX and JSX unit measurements.** A quote in element text (`<p>don't</p>`) no longer opens a
+  string. Lizard read it as one, ending at the next quote, possibly lines or elements later; with
+  an odd number of them a closing tag fell inside the string, the element never closed, and the
+  rest of the file became one unit with every branch after it. Open Axis now reads TSX and JSX
+  with its own reader, which treats a quote in element text as text. TSX and JSX unit size,
+  complexity and the ratings built on them change for files with quotes in element text.
+
 ## [0.12.0] - 2026-12-19
 
 ### Changed

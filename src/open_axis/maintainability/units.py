@@ -17,10 +17,11 @@ from typing import Any
 import lizard
 from lizard_languages import CLikeReader, get_reader_for
 from lizard_languages.kotlin import KotlinReader
+from lizard_languages.tsx import TSXReader
 
 from open_axis import __version__
 from open_axis.core.cache import cache_dir, source_fingerprint
-from open_axis.maintainability import kotlin_reader, unit_corrections
+from open_axis.maintainability import kotlin_reader, tsx_reader, unit_corrections
 
 _RECEIVERS = frozenset({"self", "cls", "this"})
 
@@ -110,10 +111,13 @@ def extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts
     )
 
 
+_OWN_READERS: dict[Any, Any] = {KotlinReader: kotlin_reader.Reader, TSXReader: tsx_reader.Reader}
+
+
 def _reader_for(path: str) -> Any:
-    """The reference extractor's reader for a file, with Open Axis's own Kotlin reader."""
+    """The reference extractor's reader for a file, with Open Axis's own Kotlin and TSX readers."""
     reader = get_reader_for(path) or CLikeReader
-    return kotlin_reader.Reader if reader is KotlinReader else reader
+    return _OWN_READERS.get(reader, reader)
 
 
 def _unit_order(unit: Unit) -> tuple[int, str]:

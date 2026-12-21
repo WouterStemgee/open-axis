@@ -24,7 +24,13 @@ def test_units_match_the_fixture(source: Path) -> None:
     assert [dataclasses.asdict(unit) for unit in facts.units] == expected["units"]
 
 
-@pytest.mark.parametrize("source", SOURCES, ids=[path.name for path in SOURCES])
+# Where Open Axis reads a file differently from Lizard, on purpose: in sample.tsx Lizard reads the
+# quotes in element text as strings, which hold a closing tag and the lines after it.
+OWN_LINE_COUNT = frozenset({"sample.tsx"})
+AGREEING = [path for path in SOURCES if path.name not in OWN_LINE_COUNT]
+
+
+@pytest.mark.parametrize("source", AGREEING, ids=[path.name for path in AGREEING])
 def test_line_count_agrees_with_the_reference_extractor(source: Path) -> None:
     text = source.read_text(encoding="utf-8")
     assert (
@@ -180,3 +186,34 @@ def test_kotlin_expression_bodies_continue_on_lines_that_continue_them() -> None
         "twice": (12, 12),
         "guarded": (16, 20),
     }
+
+
+def test_an_apostrophe_in_jsx_text_does_not_fold_the_rest_of_the_file_into_one_unit() -> None:
+    code = (
+        "function Privacy() {\n"
+        "  return (\n"
+        "    <ul>\n"
+        "      <li>each row's shape</li>\n"
+        "      <li>your accounts' settings</li>\n"
+        "      <li>the demo's account</li>\n"
+        "    </ul>\n"
+        "  );\n"
+        "}\n"
+        "\n"
+        "function Short() {\n"
+        "  return <p>don't</p>;\n"
+        "}\n"
+        "\n"
+        "function After(x: number) {\n"
+        "  if (x > 1) {\n"
+        "    return <b>won't</b>;\n"
+        "  }\n"
+        "  return x;\n"
+        "}\n"
+    )
+    units = {
+        unit.name: (unit.start_line, unit.end_line, unit.mccabe)
+        for unit in extract("a.tsx", code).units
+    }
+
+    assert units == {"Privacy": (1, 9, 1), "Short": (11, 13, 1), "After": (15, 20, 2)}
