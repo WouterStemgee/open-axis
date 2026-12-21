@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from open_axis.core.config import Config
-from open_axis.core.findings import SECRET_RULE, Finding
+from open_axis.core.findings import SECRET_RULE, Finding, severity_rank
 from open_axis.core.git import Change
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.security import builtin_rules, manual, scanners
@@ -117,6 +117,17 @@ class _Run:
     config: Config
     snapshot: Snapshot
     model: str
+
+    @property
+    def tests(self) -> frozenset[str]:
+        return test_paths(self.snapshot)
+
+
+def test_paths(snapshot: Snapshot) -> frozenset[str]:
+    """The files of a snapshot that are test code."""
+    return frozenset(
+        path for path, item in snapshot.files.items() if item.file.category is Category.TEST
+    )
 
 
 def analyse(
@@ -295,6 +306,7 @@ class _ChangeScan:
     config: Config
     model: str
     kept: dict[str, str]  # changed path -> its path in the base version
+    tests: frozenset[str] = frozenset()  # test code in the working version
 
 
 def change_findings(  # noqa: PLR0913 - the change, both versions and the model
@@ -318,7 +330,7 @@ def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     kept = {
         item.path: item.base_path or item.path for item in change.files if item.status != "deleted"
     }
-    scan = _ChangeScan(repo, config, model, kept)
+    scan = _ChangeScan(repo, config, model, kept, test_paths(sides[1]))
     base, work = _scanned(scan, sides[0], use_base=True), _scanned(scan, sides[1], use_base=False)
     committed: list[Finding] = []
     if model == "security" and secrets:
@@ -394,7 +406,19 @@ def _classified(found: list[Finding], scope: _Run | _ChangeScan) -> list[Finding
     categorized = categorize(found, model_for(scope.config, scope.model, scope.repo))
     if scope.model != "security":
         return categorized
-    return scored(categorized, str(scope.config.get("project", "deployment")))
+    rated = scored(categorized, str(scope.config.get("project", "deployment")))
+    return [_in_test_code(item) if item.location.path in scope.tests else item for item in rated]
+
+
+def _in_test_code(finding: Finding) -> Finding:
+    """A security finding in test code is at most `low`: the code is not deployed. A secret in a
+    provider's token format is the exception: it is a live credential wherever it is written
+    (SPEC §9.3.3)."""
+    if finding.rule == SECRET_RULE and not scanners.generic_secret(finding):
+        return finding
+    if severity_rank(finding.severity) <= severity_rank("low"):
+        return finding
+    return replace(finding, severity="low")
 
 
 def _content_lines(content_of: Callable[[str], bytes | None]) -> scanners.LinesOf:

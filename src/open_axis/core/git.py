@@ -129,6 +129,15 @@ def committed_at(repo: Path, rev: str = "HEAD") -> str | None:
     return _text(repo, "log", "-1", "--format=%cI", rev).strip() or None
 
 
+def first_added(repo: Path, paths: tuple[str, ...], rev: str = "HEAD") -> int | None:
+    """The committer time (Unix seconds) of the oldest commit in a revision's history that added
+    one of `paths` (a file, or any file below a directory), or ``None`` when none did."""
+    if not rev_exists(repo, rev):
+        return None
+    times = _text(repo, "log", "--diff-filter=A", "--format=%ct", rev, "--", *paths).split()
+    return min((int(seconds) for seconds in times), default=None)
+
+
 def root_commit(repo: Path, rev: str = "HEAD") -> str | None:
     """The first root commit of a revision's history (the oldest commit without parents, by
     hash order when there are several): it identifies the repository across clones."""
