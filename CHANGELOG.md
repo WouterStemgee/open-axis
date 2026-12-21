@@ -10,6 +10,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- **Swift dependency resolver.** Swift files now get dependency edges, so module coupling,
+  component independence and entanglement and the architecture graph measure them; before,
+  `ratings` said `Dependencies: partial for swift`. A file belongs to the target of its Swift
+  package (`path:` in `Package.swift`, else `Sources/<name>`) or to the folder of its Xcode
+  project, and a name resolves to the one file of its module, or of an imported module of the
+  repository, that declares it at the top level. Names declared in several files, or also inside a
+  type, give no edge. Imports of modules outside the repository and Apple's SDKs are external
+  dependencies. The reader works on tokens with comments and strings blanked: no Swift grammar
+  ships as a wheel.
 - **File roles in the change check.** `open-axis check`, `check_changes` and the stop hook now
   report what a change did to the file-role rules, in the directories and files it touched:
   `architecture/mixed-roles` when it makes a directory mix view and model files, or mix more

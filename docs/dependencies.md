@@ -221,9 +221,49 @@ repository (`Illuminate\Support`).
 **External dependencies:** the first part of a `require` that is not a file of the repository nor
 a standard library (`require "faraday"`).
 
+## Swift
+
+No Swift grammar ships as a wheel, so Swift files are read as tokens: comments (nested block
+comments too) and string literals (multi-line and raw `#"..."#` ones too) are blanked, the code in
+string interpolations is kept, and `#if` lines are skipped while the code in each branch counts.
+
+**Resolved:**
+
+- A Swift file imports no other files: it sees every top-level declaration of its module. A file
+  belongs to the package or Xcode project nearest above it:
+  - in a Swift package, to the target whose directory holds it: the target's `path:` in
+    `Package.swift`, else `Sources/<name>` (`Tests/<name>` for a test target). A file in
+    `Sources/<name>/` is in target `<name>` also when the manifest builds its targets in code.
+    The manifest is read as text, never run;
+  - in an Xcode project, to the folder directly below the project's directory (`App/` with
+    everything below it); files beside the `.xcodeproj` form one module;
+  - elsewhere, to the module of its directory.
+- A name a file uses refers to its own declaration, else to the one file of its module that
+  declares it at the top level (types, functions, `let`, `var`, type aliases and macros), else to
+  the one file of a module of the repository that the file imports (`import Core`,
+  `@testable import Core`) and that declares it. `Core.Money` resolves in module `Core`.
+- Uses: types, calls, initialisers, global values, property wrappers (`@Clamped`) and extended
+  types (`extension Money`).
+- Parameters, argument labels, locals, closure and `for` parameters, generic parameters and
+  nested declarations shadow the module's declarations of the same name in the file.
+
+**Not resolved:**
+
+- a name declared in several files of a module, or declared both at the top level and inside a
+  type of the module, as a member, nested type or enum case (code in an extension of that type
+  could mean the member);
+- members called on values (`ledger.total`), members of extensions, and operators;
+- members inherited from a superclass or protocol of the SDK: a top-level declaration of the same
+  name can be taken for it;
+- compilation conditions in `#if` lines;
+- Xcode targets that share a folder with another target, or that span several top-level folders.
+
+**External dependencies:** imported modules that are not modules of the repository nor part of
+Swift or Apple's SDKs (`Foundation`, `SwiftUI`, `UIKit` and the like).
+
 ## Other languages
 
-C, C++, Swift and Scala have unit extractors but no resolver yet.
+C, C++ and Scala have unit extractors but no resolver yet.
 Their production modules are listed as `partial`: they count for unit properties and duplication but
 not for module coupling, component independence or component entanglement, and `open-axis ratings`
 names them.

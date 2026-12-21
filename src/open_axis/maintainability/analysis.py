@@ -363,11 +363,12 @@ def _config_category(path: str, content: bytes, rules: ScopeRules) -> bool:
 
 def _is_dependency_config(path: str) -> bool:
     """Files the resolvers and the dependency inventory read: manifests, lockfiles, compiler path
-    aliases and Go modules."""
+    aliases, Go modules and Xcode projects (which mark where a Swift app's modules are)."""
     name = PurePosixPath(path).name
     return (
         name in _DEPENDENCY_CONFIGS
         or (name.startswith("tsconfig.") and name.endswith(".json"))
+        or path.endswith(".xcodeproj/project.pbxproj")
         or is_inventory_file(path)
     )
 
