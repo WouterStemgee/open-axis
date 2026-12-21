@@ -21,7 +21,7 @@ from open_axis.assessment.queries import (
     record_fixed,
     triaged,
 )
-from open_axis.assessment.system import analyse_repository
+from open_axis.assessment.system import analyse_repository, severity_counts
 from open_axis.core import git
 from open_axis.core.config import RELIABILITY_MODELS, SECURITY_MODELS, Config, load_config
 from open_axis.core.findings import Finding, severity_rank
@@ -209,9 +209,11 @@ def _findings_tool(context: _Context) -> Tool:
         if technology:
             findings = [f for f in findings if _language(context, f) == technology]
         count = int(arguments.get("count") or 20)
+        findings.sort(key=lambda finding: -severity_rank(finding.severity))  # by weight within
         return {
             "system_property": prop,
             "total": len(findings),
+            "by_severity": severity_counts(findings),
             "findings": [_finding_summary(f) for f in findings[:count]],
         }
 

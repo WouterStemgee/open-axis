@@ -13,6 +13,7 @@ import pytest
 from conftest import GitRepo, write
 from open_axis import __version__
 from open_axis.cli.cli import EXIT_FAIL_ON, EXIT_OK, EXIT_USAGE, main
+from open_axis.core.findings import SEVERITIES
 
 COMPLEX = (
     "def complicated(a, b, c, d, e):\n"
@@ -196,3 +197,29 @@ def test_history_quotes_and_caps_free_text(
     shown = json.loads(capsys.readouterr().out)[0]["remark"]
     assert shown.startswith('"""')
     assert len(shown) <= 1007
+
+
+def _branches(name: str, count: int, padding: int = 0) -> str:
+    body = "".join(f"    y{index} = x + {index}\n" for index in range(padding))
+    body += "".join(f"    if x == {index}:\n        return {index}\n" for index in range(count))
+    return f"def {name}(x):\n{body}    return -1\n"
+
+
+def test_analyze_leads_with_the_most_severe_candidates(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The long unit weighs most but is less severe than the complex one's size finding.
+    repo = git_repo({"a.py": _branches("aa", 11, padding=60), "b.py": _branches("bb", 21)})
+
+    assert main(["-C", str(repo), "analyze"]) == EXIT_OK
+    out = capsys.readouterr().out
+    header, *rows = out[out.index("Top refactoring candidates:") :].splitlines()[:6]
+    listed = [row.split()[0] for row in rows]
+    counted = re.findall(r"(\d+) (critical|high|medium|low|information)", header)
+
+    assert header.endswith(" in all)")
+    assert [severity for _, severity in counted] == sorted(
+        {severity for _, severity in counted}, key=SEVERITIES.index, reverse=True
+    )
+    assert listed == sorted(listed, key=SEVERITIES.index, reverse=True)
+    assert len(set(listed)) > 1
