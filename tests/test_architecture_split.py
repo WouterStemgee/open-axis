@@ -427,7 +427,7 @@ def test_a_user_interface_splits_into_logic_shared_ui_and_parts() -> None:
     they share, styles and a tip every view uses. A sibling directory names its folders `models`
     and `views`."""
     files = {
-        str(path.relative_to(WEB)): path.read_text(encoding="utf-8")
+        path.relative_to(WEB).as_posix(): path.read_text(encoding="utf-8")
         for path in sorted(WEB.rglob("*.ts*"))
     }
     modules = [SourceModule(path, "typescript", text) for path, text in files.items()]
