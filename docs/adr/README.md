@@ -49,4 +49,5 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0028](0028-file-roles-in-the-change-check.md) | Report the file-role rules in the change check and the stop hook | Accepted |
 | [0029](0029-tsx-unit-size-counts-logic-lines.md) | Unit size in TSX and JSX counts logic lines, not markup | Accepted |
 | [0030](0030-rules-on-packages-and-roles.md) | Architecture rules on external packages and file roles | Accepted |
+| [0031](0031-direction-without-configuration.md) | Dependency direction without configuration: instability, unstable dependencies and proposed layers | Accepted |
 | [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |

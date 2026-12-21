@@ -36,8 +36,9 @@
     { "name": "architecture_get_internal", "description": "Components and the dependencies among them." },
     { "name": "architecture_get_external_deps", "description": "Dependencies across the boundary of a path." },
     { "name": "architecture_get_worst_dirs", "description": "Components ranked by structure rating." },
-    { "name": "architecture_get_findings", "description": "Undesirable and cyclic dependencies." },
-    { "name": "architecture_get_split_proposal", "description": "Group a directory's loose files into subdirectories." }
+    { "name": "architecture_get_findings", "description": "Undesirable, cyclic and unstable dependencies." },
+    { "name": "architecture_get_split_proposal", "description": "Group a directory's loose files into subdirectories." },
+    { "name": "architecture_get_layer_proposal", "description": "Propose layers for the components from their dependencies." }
   ],
   "user_config": {
     "roots": {

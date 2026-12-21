@@ -11,10 +11,11 @@ from typing import Any
 from open_axis import __version__, roles
 from open_axis.architecture import architecture, architecture_rules, breakdown, history
 from open_axis.architecture.architecture import ArchitectureResult, Evidence, Settings
+from open_axis.architecture.direction import stability
 from open_axis.core import git
 from open_axis.core.config import Config
 from open_axis.core.findings import SCHEMA_VERSION, SEVERITIES, Finding, severity_rank
-from open_axis.core.layout import layout_of
+from open_axis.core.layout import layout_of, tree
 from open_axis.core.model import Model
 from open_axis.core.rating import PERCENT, star_text
 from open_axis.maintainability.analysis import (
@@ -99,6 +100,12 @@ def architecture_rules_of(
     return architecture_rules.bind(rules, role_lookup(snapshot, role_settings(config)))
 
 
+def chains_of(snapshot: Snapshot) -> dict[str, list[str]]:
+    """Each module's chain of components, from the outermost (SPEC §4)."""
+    placed = tree(snapshot.layout, snapshot.graph().modules)
+    return placed.chains
+
+
 def role_lookup(snapshot: Snapshot, settings: RoleSettings) -> architecture_rules.RoleOf:
     """The role of a snapshot's file, classified on the first question."""
 
@@ -134,6 +141,7 @@ def analyse_repository(
         *independence_findings(snapshot),
         *entanglement_findings(snapshot),
         *architecture_rules.findings(snapshot.graph(), rules, snapshot.component_of),
+        *stability.findings(snapshot.graph(), chains_of(snapshot)),
         *breakdown.standing_findings(snapshot),
         *roles.findings(snapshot, role_settings(config)),
         *(finding for result in models.values() for finding in result.findings),
@@ -389,8 +397,9 @@ def _premises_text(result: ArchitectureResult, rules: int) -> list[str]:
         lines.append(f"  dependency direction: {rules} rules")
     else:
         lines.append(
-            "  dependency direction: not checked (no architecture.rules or architecture.layers); "
-            "only cycles are found"
+            "  dependency direction: not checked against rules (no architecture.rules or "
+            "architecture.layers); only cycles and dependencies on less stable components are "
+            "found; `open-axis architecture propose-layers` proposes layers"
         )
     return lines
 

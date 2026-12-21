@@ -20,10 +20,13 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.architecture_rules import findings_view
+from open_axis.architecture.direction import layering, stability
+from open_axis.architecture.direction.layering import BREAKING_LIMIT
 from open_axis.architecture.split_view import Given, Sources, split_view
 from open_axis.assessment.system import (
     analyse_architecture,
     architecture_rules_of,
+    chains_of,
     working_snapshot,
 )
 from open_axis.cli.cli_agent import CommandError
@@ -83,11 +86,30 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
     )
     roles.add_argument("path", nargs="?", help="only directories at or below this one")
     roles.add_argument("--format", choices=("text", "json"), default="text")
+    _add_layers(views)
     findings = views.add_parser(
-        "findings", help="undesirable and cyclic dependencies, flat directories and mixed roles"
+        "findings",
+        help="undesirable, cyclic and unstable dependencies, flat directories and mixed roles",
     )
     findings.add_argument("--path", help="only dependencies with an end in this path")
     findings.add_argument("--limit", type=int, default=25)
+
+
+def _add_layers(views: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register `architecture propose-layers` (SPEC §9.2.10)."""
+    layers = views.add_parser(
+        "propose-layers",
+        help="a layering of the components inferred from their dependencies, as open-axis.toml "
+        "lines, with the dependencies that break it",
+    )
+    layers.add_argument(
+        "path", nargs="?", help="component path or name (default: the top-level components)"
+    )
+    layers.add_argument(
+        "--depth", type=int, default=1, help="layer the components this many levels down"
+    )
+    layers.add_argument("--format", choices=("text", "json"), default="text")
+    layers.add_argument("--limit", type=int, default=BREAKING_LIMIT)
 
 
 def _add_split(views: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -136,7 +158,8 @@ def _run(args: argparse.Namespace) -> int:
         )
         settings = role_settings(config)
         mixed = mixed_view(snapshot, settings, args.path)
-        return _print_json(view | breakdown.flat_view(snapshot, args.path) | mixed)
+        unstable = stability.unstable_view(snapshot.graph(), chains_of(snapshot), args.path)
+        return _print_json(view | breakdown.flat_view(snapshot, args.path) | mixed | unstable)
     if args.view == "roles":
         return _roles(snapshot, config, args)
     identities: dict[str, str] | None = {} if getattr(args, "show_authors", False) else None
@@ -162,6 +185,18 @@ def _roles(snapshot: Snapshot, config: Config, args: argparse.Namespace) -> int:
 
 def _internal(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
     return _print_json(internal_view(result, snapshot.graph(), args.path))
+
+
+def _propose_layers(
+    result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace
+) -> int:
+    scope = layering.Scope(args.path, args.depth)
+    proposal = layering.propose(result, snapshot.graph(), scope)
+    view = layering.proposal_view(proposal, args.limit)
+    if args.format == "json":
+        return _print_json(view)
+    sys.stdout.write(layering.proposal_text(view))
+    return EXIT_OK
 
 
 def _deps(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
@@ -258,19 +293,25 @@ def _print_json(data: object) -> int:
 
 def _worst_text(view: dict[str, Any]) -> str:
     rows = view["components"]
-    lines = ["structure  architecture  LOC      component"]
+    lines = ["structure  architecture  LOC      instability  component"]
     for row in rows:
         lines.append(
             f"{star_text(row['structure']):<10} {star_text(row['architecture']):<13} "
-            f"{row['loc']:<8} {row['path']}" + ("  utility" if row["utility"] else "")
+            f"{row['loc']:<8} {_instability(row['stability']):<12} {row['path']}"
+            + ("  utility" if row["utility"] else "")
         )
         lines += [
-            f"{'':<33}{author['share']:>5.1f}%  {author['author']}"
+            f"{'':<46}{author['share']:>5.1f}%  {author['author']}"
             for author in row.get("authors", [])
         ]
     if view["truncated"]:
         lines.append(f"({len(rows)} of {view['total']} shown; at most {WORST_LIMIT})")
     return "\n".join(lines + _flat_text(view)) + "\n"
+
+
+def _instability(stability: dict[str, Any]) -> str:
+    value = stability["instability"]
+    return "-" if value is None else f"{value:.2f}"
 
 
 def _flat_text(view: dict[str, Any]) -> list[str]:
@@ -298,5 +339,6 @@ _VIEWS: dict[str, Callable[[ArchitectureResult, Snapshot, argparse.Namespace], i
     "internal": _internal,
     "deps": _deps,
     "split": _split,
+    "propose-layers": _propose_layers,
 }
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"architecture": run}

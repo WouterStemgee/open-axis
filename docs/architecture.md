@@ -232,9 +232,52 @@ A defined role wins over what the source text says. SPEC §9.2.9 has the full ru
 
 ## Check dependency direction
 
-Without rules, Open Axis checks only cycles between top-level components; `ratings` and
-`architecture findings` say that direction is not checked. Write the direction down in
-`open-axis.toml`:
+Without rules, Open Axis finds cycles between top-level components and dependencies on a markedly
+less stable component, and `ratings` and `architecture findings` say that direction is not checked
+against a layering. Every component has a **stability** in `architecture internal` and
+`architecture worst`: how many modules outside depend on it (Ca, afferent), how many outside it
+depends on (Ce, efferent), and its instability Ce ÷ (Ca + Ce), from 0 (only depended on) to 1
+(only depending). A shared layer should be stable; when a stable component depends on a sibling
+that is at least 0.4 less stable, `architecture/unstable-dependency` says so:
+
+```text
+$ open-axis findings --model architecture
+low  apps/web/src/ui/Table.tsx:43 Component apps/web/src/ui (instability 0.03, Ca 155, Ce 4)
+     depends on apps/web/src/components (instability 0.76, Ca 21, Ce 68), which is less stable ...
+```
+
+Let Open Axis propose a layering from the dependencies, and paste it:
+
+```text
+$ open-axis architecture propose-layers apps/web/src
+Proposed layers for apps/web/src, top first:
+  1  apps/web/src/components
+  2  apps/web/src/app
+  3  apps/web/src/ui
+  4  apps/web/src/lib
+  5  apps/web/src/content, apps/web/src/i18n
+  on a cycle: apps/web/src/app, apps/web/src/components, apps/web/src/lib, apps/web/src/ui
+
+[architecture]
+layers = [
+  '^apps/web/src/components/',
+  ...
+]
+
+34 existing module dependencies break it (25 shown):
+  apps/web/src/lib/workspace/routes.ts:16 -> apps/web/src/ui/Icon.tsx  (layer 4 may not depend on layer 3)
+  apps/web/src/ui/Table.tsx:43 -> apps/web/src/components/TableScroll.tsx  (layer 3 may not depend on layer 1)
+  ...
+```
+
+It orders the components so that as few references as possible point upwards, and uses names
+(`app`, `ui` and `components` up, `domain`, `model` and `core` down) only to break ties, so read it
+before you paste it: here `components` imports more from `app` than the other way round, so it is
+proposed on top. `--depth 2` layers a monorepo's `apps/*` and `packages/*` instead of `apps` and
+`packages`. The dependencies that break it are listed lightest first: those are usually the
+mistakes. `architecture.layers` is one list; to keep a second layering, write it as rules.
+
+Or write the direction down yourself in `open-axis.toml`:
 
 ```toml
 [architecture]

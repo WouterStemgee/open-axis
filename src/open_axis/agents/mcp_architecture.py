@@ -15,10 +15,13 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.architecture_rules import FINDINGS_LIMIT, findings_view
+from open_axis.architecture.direction import stability
+from open_axis.architecture.direction.layering import Scope, proposal_view, propose
 from open_axis.architecture.split_view import Given, Sources, split_view
 from open_axis.assessment.system import (
     analyse_architecture,
     architecture_rules_of,
+    chains_of,
     working_snapshot,
 )
 from open_axis.core.config import Config, load_config
@@ -61,7 +64,7 @@ class _Analysis:
 
 
 def architecture_tools(repo: Path) -> list[Tool]:
-    """The five architecture tools bound to one repository."""
+    """The six architecture tools bound to one repository."""
     analysis = _Analysis(repo)
     return [
         _internal(analysis),
@@ -69,6 +72,7 @@ def architecture_tools(repo: Path) -> list[Tool]:
         _worst(analysis),
         _findings(analysis),
         _split(analysis),
+        _layers(analysis),
     ]
 
 
@@ -176,13 +180,16 @@ def _findings(analysis: _Analysis) -> Tool:
         rules = architecture_rules_of(config, snapshot)
         view = findings_view(snapshot.graph(), rules, snapshot.component_of, path=path, limit=limit)
         mixed = mixed_view(snapshot, role_settings(config), path)
-        return view | breakdown.flat_view(snapshot, path) | mixed
+        unstable = stability.unstable_view(snapshot.graph(), chains_of(snapshot), path)
+        return view | breakdown.flat_view(snapshot, path) | mixed | unstable
 
     return _tool(
         ("architecture_get_findings", "Architecture: dependencies and directory layout"),
         "Module dependencies and external package imports that an architecture rule forbids, "
         "and module dependencies on a cycle between top-level components, with the components "
-        "they connect and the call-site lines; "
+        "they connect and the call-site lines; dependencies of a component on a markedly less "
+        "stable sibling (unstable, with each side's afferent and efferent modules and "
+        "instability); "
         "directories with more loose files than the code-breakdown guideline, most first; and "
         "directories that mix view files (components, styles) with model files (hooks, logic, "
         "I/O adapters), with the files to move.",
@@ -215,6 +222,28 @@ def _split(analysis: _Analysis) -> Tool:
         "proposal start from your groups and place the other files. Advice: review each group "
         "before moving files, and keep import paths that are public API.",
         _schema({"path": _STRING, "grouping": _GROUPING, "seed": _GROUPING}),
+        handler,
+    )
+
+
+def _layers(analysis: _Analysis) -> Tool:
+    def handler(arguments: dict[str, Any]) -> dict[str, Any]:
+        path = _relative(analysis.repo, arguments.get("path"))
+        depth = arguments.get("depth", 1)
+        if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
+            raise ToolError("depth must be a whole number of at least 1")
+        _, snapshot, result = analysis.run()
+        return proposal_view(propose(result, snapshot.graph(), Scope(path, depth)))
+
+    return _tool(
+        ("architecture_get_layer_proposal", "Architecture: a proposed layering"),
+        "A layering of the components at a path (default: the top-level components; depth "
+        "goes that many levels down), inferred from their dependencies and names: the layers "
+        "top first with a path pattern each, the open-axis.toml snippet that sets them as "
+        "architecture.layers, the components on a cycle, and the existing module dependencies "
+        "that would break it, with lines. Advice: confirm the order with the user before "
+        "writing it to open-axis.toml.",
+        _schema({"path": _STRING, "depth": {"type": "integer", "minimum": 1, "default": 1}}),
         handler,
     )
 
