@@ -56,7 +56,9 @@ rules on roles, all advisory.
    its logic, are common layouts and pass; colocated tests never count. The largest side stays
    (view on a tie); the finding lists the files of the others, and suggests a subdirectory named
    as the repository already names a directory that holds only that side (`model/`, `ui/`), with
-   an example. Severity `low`, `medium` when the directory also holds more code files than the
+   an example. A repository that keeps a side in role directories beside its views (`src/hooks`
+   next to `src/components`) and nests it in no feature is role first: the files go into that
+   directory instead (amended after #146). Severity `low`, `medium` when the directory also holds more code files than the
    code-breakdown limit. Weight: the LOC of the files to move ÷ system LOC.
 4. **`maintainability/mixed-role-file`**, per module: when it exports at least two declarations
    outside the family of its own role. The families are React code (component, hook, style), pure

@@ -940,10 +940,18 @@ report them.
   its loose files, and is mixed when two sides or more each hold at least `roles.min_minority` (2)
   of its loose files with a role. Its largest side stays, the view side on a tie; the finding is
   located at the first file of the other sides, lists the next ones as related locations, and
-  suggests a subdirectory for each side to move: the name, among `model`, `models`, `hooks`,
-  `state`, `logic`, `domain`, `services`, `lib`, `utils` (model) or `ui`, `components`, `views`,
-  `parts`, `widgets` (view), that most directories of the repository holding at least two files,
-  all on that side, have, with the first such directory as an example; else the first name.
+  says where each side to move goes. A **home** of a side is a directory named `hooks`, `model`,
+  `models`, `state`, `store`, `stores` or `logic` (model) or `components` or `views` (view) whose
+  files with a side, at any depth, are all on that side, at least two of them. When every home of
+  the side sits beside the mixed directory or one of its ancestors (role first: `src/hooks` beside
+  `src/components`), the files go into the home with the most files, or into its subdirectory
+  named after the mixed directory's feature (`src/hooks/taxes` for `src/components/taxes`) when
+  the home has subdirectories. Otherwise, as when a feature or the mixed directory holds a home of
+  its own (feature first: `components/plan/model`), the finding suggests a subdirectory: the name,
+  among `model`, `models`, `hooks`, `state`, `logic`, `domain`, `services`, `lib`, `utils` (model)
+  or `ui`, `components`, `views`, `parts`, `widgets` (view), that most directories of the
+  repository holding at least two files, all on that side, have, with the first such directory as
+  an example; else the first name.
 - **Mixed-role file** (`maintainability/mixed-role-file`). The **families** of export roles are
   React code (`component`, `hook`, `style`), pure logic (`logic`) and I/O (`adapter`); `types`
   belongs to none. A production module is mixed when at least two of its exports are of another

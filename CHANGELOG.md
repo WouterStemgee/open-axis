@@ -10,6 +10,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- **Mixed-role advice follows the layout.** In a repository that keeps hooks or model code in
+  role directories beside its views (`src/hooks` next to `src/components`), and nests none in its
+  features, `architecture/mixed-roles` says to move the files there (`src/hooks/taxes/` when the
+  role directory has subdirectories), instead of into a new subdirectory of the mixed directory.
 - **File roles.** Every file now has a role: `component`, `hook`, `style`, `logic`, `adapter`
   (I/O), `types`, `test`, `story` or `i18n`, read from JavaScript and TypeScript source text and
   from paths, plus roles a project defines in `[roles]`. Three new rules read them:

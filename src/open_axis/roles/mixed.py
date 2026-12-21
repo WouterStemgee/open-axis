@@ -19,6 +19,7 @@ from open_axis.architecture import breakdown
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.roles.classify import MODEL, VIEW, FileRole, Settings
+from open_axis.roles.homes import Homes
 from open_axis.roles.placed import Placed
 
 RULE = "architecture/mixed-roles"
@@ -77,10 +78,22 @@ def _sides(files: list[FileRole], settings: Settings) -> dict[str, list[FileRole
     return dict(sorted(sides.items()))
 
 
+@dataclass(frozen=True)
+class Conventions:
+    """How the repository names and places each side's directories."""
+
+    names: dict[str, tuple[str, str]]
+    homes: Homes
+
+    @classmethod
+    def of(cls, placed: Placed, settings: Settings) -> Conventions:
+        return cls(_names_in_use(placed, settings), Homes.of(placed, settings))
+
+
 def findings(snapshot: Snapshot, placed: Placed, settings: Settings) -> list[Finding]:
     """One finding per mixed directory, weighted by the LOC of the files to move."""
-    names = _names_in_use(placed, settings)
-    return [_finding(snapshot, mixed, names) for mixed in mixed_directories(placed, settings)]
+    conventions = Conventions.of(placed, settings)
+    return [_finding(snapshot, mixed, conventions) for mixed in mixed_directories(placed, settings)]
 
 
 def severity(snapshot: Snapshot, mixed: Mixed) -> str:
@@ -88,7 +101,7 @@ def severity(snapshot: Snapshot, mixed: Mixed) -> str:
     return "medium" if mixed.code_files > breakdown.limit(snapshot.model) else "low"
 
 
-def _finding(snapshot: Snapshot, mixed: Mixed, names: dict[str, tuple[str, str]]) -> Finding:
+def _finding(snapshot: Snapshot, mixed: Mixed, conventions: Conventions) -> Finding:
     moving = mixed.moving
     loc = snapshot.module_loc()
     total = snapshot.volume().loc
@@ -103,7 +116,7 @@ def _finding(snapshot: Snapshot, mixed: Mixed, names: dict[str, tuple[str, str]]
         related=tuple(_at(item.path, mixed.path) for item in moving[1:][:RELATED_LIMIT]),
         measure=Measure("files_to_move", len(moving), 0),
         weight=weight,
-        message=message(mixed, names),
+        message=message(mixed, conventions),
     )
 
 
@@ -111,14 +124,15 @@ def _at(path: str, directory: str) -> Location:
     return Location(path, 1, 1, None, directory)
 
 
-def message(mixed: Mixed, names: dict[str, tuple[str, str]]) -> str:
+def message(mixed: Mixed, conventions: Conventions) -> str:
     """What the directory mixes, and where its other files could go."""
     staying = mixed.staying
     others = [side for side in mixed.sides if side != staying]
     files = ", ".join(PurePosixPath(item.path).name for item in mixed.moving)
     held = f"Directory {mixed.path} holds {_counted(mixed, staying)} files"
     mixes = " and ".join(f"{_counted(mixed, side)} files" for side in others)
-    return f"{held} next to {mixes}: {files}. {_advice(others, names)}"
+    advice = " and ".join(_advice(mixed.path, side, conventions) for side in others)
+    return f"{held} next to {mixes}: {files}. Move {advice}."
 
 
 def _counted(mixed: Mixed, side: str) -> str:
@@ -127,14 +141,16 @@ def _counted(mixed: Mixed, side: str) -> str:
     return f"{side} ({detail})"
 
 
-def _advice(sides: list[str], names: dict[str, tuple[str, str]]) -> str:
-    """Name a subdirectory per side to move, after a directory the repository already has."""
-    parts = []
-    for side in sides:
-        name, example = names.get(side, (NAMES.get(side, (side,))[0], ""))
-        used = f", a name this repository already uses ({example})" if example else ""
-        parts.append(f"the {side} files into a subdirectory such as {name}/{used}")
-    return f"Move {' and '.join(parts)}."
+def _advice(directory: str, side: str, conventions: Conventions) -> str:
+    """Where one side's files go: the role-first home the repository keeps for that side, or
+    else a subdirectory named after a directory the repository already has."""
+    found = conventions.homes.target(directory, side)
+    if found is not None:
+        target, home = found
+        return f"the {side} files into {target}/, where this repository keeps them ({home})"
+    name, example = conventions.names.get(side, (NAMES.get(side, (side,))[0], ""))
+    used = f", a name this repository already uses ({example})" if example else ""
+    return f"the {side} files into a subdirectory such as {name}/{used}"
 
 
 def _names_in_use(placed: Placed, settings: Settings) -> dict[str, tuple[str, str]]:

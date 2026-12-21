@@ -203,8 +203,10 @@ apps/web/src/components/taxes  mixed roles
 
 Components and styles are the view side; hooks, logic and adapters the model side; types, tests,
 stories and catalogues are neutral. A directory with at least 6 code files and at least 2 files on
-each of two sides gets an `architecture/mixed-roles` finding, which names the files to move and a
-subdirectory name the repository already uses. A module that exports two or more declarations of
+each of two sides gets an `architecture/mixed-roles` finding, which names the files to move and
+where they go. It follows your layout: grouped by feature (`components/plan/model`), it suggests a
+subdirectory named as you already name them; grouped by role (`src/hooks` beside
+`src/components`), it points to that role directory. A module that exports two or more declarations of
 another family than its own (React code, pure logic, I/O) gets `maintainability/mixed-role-file`;
 a file named in another casing than three or more siblings of the same role gets
 `maintainability/file-name-casing`.
