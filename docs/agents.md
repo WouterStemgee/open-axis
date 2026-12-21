@@ -161,4 +161,10 @@ repos:
   command that proposes subdirectories. Switch it off with `[agent] code_breakdown = false`. For a
   directory that is flat on purpose, such as database migrations, leave it out of the scope
   (`scope.exclude`) or declare it as a component (`architecture.components`) instead.
+- The mixed-roles warning: the stop hook also reports a directory the session made mix view
+  files (components, styles) with model files (hooks, logic, adapters), or mix more of them, and
+  says where the files go. Switch it off with `[agent] mixed_roles = false`, or teach Open Axis
+  your layout in `[roles]`. The maintainability rules on roles (a module mixing React code, pure
+  logic and I/O; a file named in another casing than its siblings) come with the maintainability
+  check.
 - For one shell or session: `OPEN_AXIS_DISABLE=1`.

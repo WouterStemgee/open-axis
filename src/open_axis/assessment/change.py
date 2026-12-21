@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from open_axis.architecture import architecture_rules, breakdown, drift
@@ -23,13 +24,21 @@ from open_axis.maintainability.analysis import (
     scope_rules,
 )
 from open_axis.open_source import open_source_change
+from open_axis.roles import casing, mixed, modules
+from open_axis.roles.classify import settings_of as role_settings
+from open_axis.roles.touched import Found, Touched
 from open_axis.security import findings_models, scanners
 from open_axis.security.security import FINDINGS_MODELS, above
 
 MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
 AVAILABLE_MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
-# One rule of the architecture model that agent hooks ask for on its own (SPEC §12.2).
+# Rules of the architecture model that agent hooks ask for on their own (SPEC §12.2).
 CODE_BREAKDOWN = breakdown.RULE
+MIXED_ROLES = mixed.RULE
+ARCHITECTURE_RULES = (CODE_BREAKDOWN, MIXED_ROLES)
+# The rules on file roles, a heuristic: their findings never fail a check through `--fail-on`
+# with a severity (SPEC §11.4).
+ROLE_RULES = (mixed.RULE, modules.RULE, casing.RULE)
 
 
 @dataclass(frozen=True)
@@ -137,9 +146,9 @@ def run_check(
     *,
     models: tuple[str, ...] = ("maintainability",),
 ) -> CheckResult:
-    """Run the change check for the requested models, and `CODE_BREAKDOWN` alone when it is
-    requested without the architecture model. Requested models that are not available yet are
-    listed in the notes as not run."""
+    """Run the change check for the requested models, and `CODE_BREAKDOWN` and `MIXED_ROLES`
+    alone when they are requested without the architecture model. Requested models that are not
+    available yet are listed in the notes as not run."""
     notes = [f"not run: {name} arrives in a later release" for name in _unavailable(models)]
     result = CheckResult(change, model.label, [], [], [], [], {}, notes)
     if len(_unavailable(models)) == len(models):
@@ -152,13 +161,13 @@ def run_check(
 
 
 def _unavailable(models: tuple[str, ...]) -> list[str]:
-    return [name for name in models if name not in (*AVAILABLE_MODELS, CODE_BREAKDOWN)]
+    return [name for name in models if name not in (*AVAILABLE_MODELS, *ARCHITECTURE_RULES)]
 
 
 def _requested(models: tuple[str, ...]) -> tuple[str, ...]:
-    """The checks to run: the architecture model already includes code breakdown."""
+    """The checks to run: the architecture model already includes its rules."""
     if "architecture" in models:
-        return tuple(name for name in models if name != CODE_BREAKDOWN)
+        return tuple(name for name in models if name not in ARCHITECTURE_RULES)
     return models
 
 
@@ -172,14 +181,28 @@ class _Check:
     change: Change
     sides: tuple[Snapshot, Snapshot]
 
+    @cached_property
+    def touched(self) -> Touched:
+        """The change as the role rules see it (SPEC §9.2.9), shared by the checks that read
+        roles."""
+        return Touched(self.change, self.sides, role_settings(self.config))
+
 
 def _check_maintainability(check: _Check, _model: str, result: CheckResult) -> None:
     judged = maintainability_change.check(check.change, check.sides, check.config)
-    result.findings += judged.worse
+    named, renamed = _role_file_findings(check.touched)
+    result.findings += judged.worse + named
     result.unchanged += judged.unchanged
-    result.resolved += judged.better
+    result.resolved += judged.better + renamed
     result.verdicts.append(Verdict("maintainability", *judged.verdict))
     result.ratings = judged.ratings
+
+
+def _role_file_findings(touched: Touched) -> Found:
+    """The maintainability rules on file roles (SPEC §9.2.9): changed modules that mix more roles
+    or fewer, and changed files that break, or stop breaking, their siblings' casing."""
+    spread, named = modules.change_findings(touched), casing.change_findings(touched)
+    return spread[0] + named[0], spread[1] + named[1]
 
 
 def _check_findings_model(check: _Check, model: str, result: CheckResult) -> None:
@@ -267,23 +290,24 @@ def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None
     found = drift.drift(renames, changed, drift.Sides(*check.sides, rules))
     worse, better = drift.findings(found)
     loose, tidied = breakdown.findings(change, check.sides)
-    result.findings += worse + loose
-    result.resolved += better + tidied
-    status = "worsened" if worse or loose else "achieved"
-    result.verdicts.append(
-        Verdict("architecture", status, False, _architecture_detail(worse, loose))
-    )
+    mixing, sorted_out = mixed.change_findings(check.touched)
+    result.findings += worse + loose + mixing
+    result.resolved += better + tidied + sorted_out
+    status = "worsened" if worse or loose or mixing else "achieved"
+    detail = _architecture_detail((worse, loose, mixing))
+    result.verdicts.append(Verdict("architecture", status, False, detail))
 
 
-def _architecture_detail(dependencies: list[Finding], loose: list[Finding]) -> str:
-    """The architecture verdict's detail: what the change introduced or worsened."""
-    found = [
-        f"{len(dependencies)} dependency finding(s)" if dependencies else "",
-        f"{len(loose)} loose-files finding(s)" if loose else "",
+def _architecture_detail(found: tuple[list[Finding], list[Finding], list[Finding]]) -> str:
+    """The architecture verdict's detail: what the change introduced or worsened, by kind:
+    dependencies, loose files and mixed roles."""
+    kinds = ("dependency", "loose-files", "mixed-roles")
+    counted = [
+        f"{len(items)} {kind} finding(s)" for kind, items in zip(kinds, found, strict=True) if items
     ]
-    if not any(found):
+    if not counted:
         return "no architecture drift"
-    return " and ".join(filter(None, found)) + (
+    return " and ".join(counted) + (
         " introduced or worsened; advisory unless --fail-on architecture"
     )
 
@@ -295,11 +319,19 @@ def _check_code_breakdown(check: _Check, _model: str, result: CheckResult) -> No
     result.resolved += tidied
 
 
+def _check_mixed_roles(check: _Check, _model: str, result: CheckResult) -> None:
+    """The architecture model's mixed-roles rule on its own: findings, and no verdict."""
+    mixing, sorted_out = mixed.change_findings(check.touched)
+    result.findings += mixing
+    result.resolved += sorted_out
+
+
 # Each model's check, in the order of their verdicts.
 _CHECKS: tuple[tuple[str, Callable[[_Check, str, CheckResult], None]], ...] = (
     ("maintainability", _check_maintainability),
     ("architecture", _check_architecture),
     (CODE_BREAKDOWN, _check_code_breakdown),
+    (MIXED_ROLES, _check_mixed_roles),
     *((name, _check_findings_model) for name in FINDINGS_MODELS),
     ("open-source", _check_open_source),
 )

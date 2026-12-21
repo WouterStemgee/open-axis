@@ -33,6 +33,12 @@ Judge the change's dependencies against the base branch and act on what it intro
      several files share its purpose. If the directory as a whole needs regrouping, run
      `open-axis architecture split <directory>` and show the user the proposal instead of moving
      many files unasked.
+   - `architecture/mixed-roles`: the change put view files (components, styles) and model files
+     (hooks, logic, adapters) side by side in one directory, or added to a directory that already
+     mixed them. Put the files the change added where the message says that side lives (a
+     `model/` subdirectory, or the repository's `hooks/` directory). Moving files the change did
+     not add is the user's call: name them instead. `open-axis architecture roles <directory>`
+     shows each file's role; if a role is wrong, fix it in `[roles]` rather than moving code.
 3. Run the check again until only intended new dependencies remain.
 
 ## Report

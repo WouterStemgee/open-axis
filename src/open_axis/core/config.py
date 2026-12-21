@@ -132,6 +132,7 @@ DEFAULTS: dict[str, Any] = {
         "report_touched": False,
         "session_context": False,
         "code_breakdown": True,
+        "mixed_roles": True,
         "nudges": {
             "guardrails": True,
             "architecture_explorer": True,

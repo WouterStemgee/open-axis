@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from open_axis.agents.session import SessionState, load, save, session_key
-from open_axis.assessment.change import CODE_BREAKDOWN, CheckResult, detect_change, run_check
+from open_axis.assessment.change import (
+    CODE_BREAKDOWN,
+    MIXED_ROLES,
+    CheckResult,
+    detect_change,
+    run_check,
+)
 from open_axis.assessment.queries import guardrails_check
 from open_axis.core import git
 from open_axis.core.config import Config, ConfigError, load_config
@@ -310,10 +316,10 @@ def _stop_check(call: HookCall, state: SessionState) -> tuple[CheckResult | None
 
 
 def _stop_models(config: Config) -> tuple[str, ...]:
-    """Maintainability, and the code-breakdown rule unless `agent.code_breakdown` is off."""
-    if config.get("agent", "code_breakdown"):
-        return ("maintainability", CODE_BREAKDOWN)
-    return ("maintainability",)
+    """Maintainability, and the code-breakdown and mixed-roles rules unless `agent.code_breakdown`
+    or `agent.mixed_roles` is off."""
+    rules = {CODE_BREAKDOWN: "code_breakdown", MIXED_ROLES: "mixed_roles"}
+    return ("maintainability", *(rule for rule, key in rules.items() if config.get("agent", key)))
 
 
 def _stop_outcome(
