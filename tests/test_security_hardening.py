@@ -608,7 +608,7 @@ def test_sarif_output_has_a_run_per_tool_with_security_metadata(
 
 # Test code: test values are not credentials, published test vectors are not secrets.
 
-_GENERIC = "Zm9vYmFy" + "YmF6cXV4" + "MTIzZm9v"  # a made-up token, base64 of nonsense
+_GENERIC = "q8Rw2LmZ" + "vT5nKp3X" + "dH7cYb4J"  # a made-up token
 
 
 @GITLEAKS
