@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any
 
+from open_axis.architecture.direction.stability import Stability, shared_prefix, stabilities
 from open_axis.architecture.history import Commit
 from open_axis.core.layout import DEFINED, DIRECTORY, GROUP, ROOT, Layout, tree
 from open_axis.core.model import Model
@@ -61,6 +62,7 @@ class Component:
     structure: float | None = None
     # Changed lines per opaque author key in the history period, kept in memory only.
     authors: dict[str, int] = field(default_factory=dict)
+    stability: Stability = field(default_factory=Stability)  # report-only (SPEC §9.2.10)
 
 
 @dataclass(frozen=True)
@@ -202,16 +204,6 @@ def module_weights(graph: DependencyGraph) -> dict[tuple[str, str], int]:
     return dict(weights)
 
 
-def _shared(first: list[str], second: list[str]) -> int:
-    """The number of leading components two chains share."""
-    count = 0
-    for left, right in zip(first, second, strict=False):
-        if left != right:
-            break
-        count += 1
-    return count
-
-
 @dataclass(frozen=True)
 class _Side:
     """One end of a module dependency, seen from that end."""
@@ -230,7 +222,7 @@ def _traffic(
 ) -> dict[str, _Traffic]:
     traffic: dict[str, _Traffic] = defaultdict(_Traffic)
     for (source, target), weight in weights.items():
-        shared = _shared(chains[source], chains[target])
+        shared = shared_prefix(chains[source], chains[target])
         for component in chains[source][:shared]:
             traffic[component].internal += weight
         for inside, outside in ((source, target), (target, source)):
@@ -426,8 +418,10 @@ def analyse(
     values = _values(
         (graph, modules), (components, module_chains), evidence, settings if process else None
     )
+    measured = stabilities(graph, module_chains)
     for component in components.values():
         component.values = values[component.path]
+        component.stability = measured.get(component.path, Stability())
     for component in _bottom_up(components):
         _rate(component, model, components)
     roots = _roots(components, settings.layout.tree_roots)
@@ -559,13 +553,10 @@ def internal_view(
     result: ArchitectureResult, graph: DependencyGraph, path: str | None
 ) -> dict[str, Any]:
     """The children of a component, their LOC, and the dependencies among them (SPEC §12.6)."""
-    children = _view_children(result, path)
-    lines = _Between(result.chains, {child.path for child in children}).lines(graph)
+    children = view_children(result, path)
+    lines = sibling_lines(result, children, graph)
     return {
-        "components": [
-            {"path": child.path, "kind": child.kind, "loc": child.loc, "utility": child.utility}
-            for child in children
-        ],
+        "components": [_row(child) for child in children],
         "dependencies": [
             {"source": source, "target": target, "count": count}
             for (source, target), count in sorted(lines.items())
@@ -573,9 +564,26 @@ def internal_view(
     }
 
 
-def _view_children(result: ArchitectureResult, path: str | None) -> list[Component]:
+def _row(component: Component) -> dict[str, Any]:
+    return {
+        "path": component.path,
+        "kind": component.kind,
+        "loc": component.loc,
+        "utility": component.utility,
+        "stability": component.stability.to_dict(),
+    }
+
+
+def view_children(result: ArchitectureResult, path: str | None) -> list[Component]:
     """The components an internal view shows: the top level, or the children at a path."""
     return _children_at(result, path) if path and _normalised(path) != ROOT else result.top_level()
+
+
+def sibling_lines(
+    result: ArchitectureResult, components: list[Component], graph: DependencyGraph
+) -> dict[tuple[str, str], int]:
+    """The weight of the dependencies from each of some components to each other one."""
+    return _Between(result.chains, {component.path for component in components}).lines(graph)
 
 
 @dataclass(frozen=True)
@@ -646,6 +654,7 @@ def ratings_of(component: Component, identities: Mapping[str, str] | None = None
         "utility": component.utility,
         "architecture": component.architecture,
         "structure": component.structure,
+        "stability": component.stability.to_dict(),
         "sub_characteristics": component.sub_characteristics,
         "properties": {
             prop: {"value": component.values.get(prop), "rating": component.ratings.get(prop)}

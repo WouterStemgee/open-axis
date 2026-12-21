@@ -19,6 +19,16 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   type, give no edge. Imports of modules outside the repository and Apple's SDKs are external
   dependencies. The reader works on tokens with comments and strings blanked: no Swift grammar
   ships as a wheel.
+- **Dependency direction without configuration.** Every component now has a stability in
+  `architecture internal`, `architecture worst` and their MCP tools: afferent and efferent modules
+  and Martin's instability, reported, not rated (abstractness is left out: source text does not
+  say soundly which types are abstract). A new advisory rule, `architecture/unstable-dependency`,
+  marks a component that depends on a sibling at least 0.4 less stable (Stable Dependencies
+  Principle), so a shared UI layer that imports a screen component is found with no rules.
+  `open-axis architecture propose-layers [path] [--depth N]` and the new MCP tool
+  `architecture_get_layer_proposal` infer a layering from the dependencies and names, print the
+  `[architecture] layers = [...]` lines to paste, and list the existing dependencies that would
+  break it, lightest first (ADR 0031).
 - **Rules on external packages and file roles.** An `architecture.rules` entry can now say
   `to_package = "^(react|next|@nestjs/.*)$"` to forbid modules to import an external package, and
   `from_role` / `to_role` to match file roles instead of, or as well as, paths:

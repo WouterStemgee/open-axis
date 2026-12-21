@@ -812,10 +812,12 @@ module that imports it, weighing one reference per importing module; in `archite
 and `architecture_get_findings` its `target` and `target_component` are the package name and
 `external` is true.
 
-Cyclic dependencies between components are flagged automatically. Without rules or layers,
-dependency direction is not checked: `ratings` says so under the architecture rating, and
-`architecture findings` and `architecture_get_findings` give `rules: 0` with a `note`, so that no
-findings is not read as a clean layering.
+Cyclic dependencies between components are flagged automatically, and so are dependencies on a
+markedly less stable component ([§9.2.10](#9210-dependency-direction-without-rules)). Without
+rules or layers, dependency direction is not checked against an intended layering: `ratings` says
+so under the architecture rating, and `architecture findings` and `architecture_get_findings` give
+`rules: 0` with a `note`, so that no findings is not read as a clean layering. `open-axis
+architecture propose-layers` proposes one.
 
 In a change check, Open Axis builds the edges of changed modules at the base revision and in the
 working tree and classifies every edge whose weight changed, in this order of precedence:
@@ -1014,6 +1016,65 @@ what a change did to them in the directories and files it touched
 
 `open-axis architecture roles [path]` lists the directories at or below `path` with each file's
 role, side and exports, and the mixed directories.
+
+#### 9.2.10 Dependency direction without rules
+
+Without configuration, Open Axis still reads which way dependencies point
+([ADR 0031](adr/0031-direction-without-configuration.md)).
+
+**Stability.** Every component gets Martin's instability, I = Ce ÷ (Ca + Ce), counted in modules
+from the `CODE_CALL` and `INTERFACE_CALL` edges, type-only references included (a type is a
+design dependency): Ca (afferent) is the number of modules outside the component that depend on a
+module in it, Ce (efferent) the number of modules outside it that its modules depend on. I is 0
+for a component that only others depend on (stable) and 1 for one that depends on others and that
+nothing depends on (unstable); a component with neither has none. Components with the utility role
+count like any other. `architecture internal`, `architecture worst` (text and JSON),
+`architecture_get_internal` and `architecture_get_worst_dirs` give each component's `stability`:
+`afferent`, `efferent` and `instability` (two decimals). Stability is reported, not rated.
+
+Abstractness, and with it the distance from the main sequence, is not measured: it needs to know
+which types are abstract and how much of a component they are, which source text alone does not
+say soundly for most of the languages Open Axis reads (a TypeScript `interface` or a Python
+protocol is not declared as such everywhere, and a Go interface is satisfied implicitly).
+
+**Stable Dependencies Principle.** A component should depend only on components at least as stable
+as itself. For every module dependency, the two components just below the lowest common ancestor
+of its modules are siblings; a dependency between two siblings whose target's instability is at
+least 0.4 higher than its source's, when both have at least 5 couplings (Ca + Ce), is an
+`architecture/unstable-dependency` finding, one per pair of components. Below 5 couplings, one
+import moves I by a fifth or more; on seven repositories, the pairs with a gap of 0.4 or more were
+each a shared layer that imports a screen or feature layer, and the next ones, between 0.25 and
+0.30, judgement calls (ADR 0031). The finding is advisory (`low`), located at the heaviest module
+dependency's first line, and names both instabilities. It is reported in the analysis of the
+whole system, `findings`, and as `unstable` in `architecture findings` and
+`architecture_get_findings`, with each side's stability, the references and the importing
+modules; the change check does not report it.
+
+**Proposed layers.** `open-axis architecture propose-layers [path] [--depth N]` and the MCP tool
+`architecture_get_layer_proposal` infer a layering of the top-level components, or of the
+children of `path`, `N` levels down (default 1; a component without children stays):
+
+1. The communication lines between the components are the edges of a graph; components with no
+   line to the others are left out (`unlayered`), and the components on a cycle are listed
+   (`cycles`).
+2. The components are put in an order, top first, with the Eades-Lin-Smyth heuristic for a
+   minimum feedback arc set: a component that depends on none of the remaining ones goes to the
+   bottom, one that none depends on to the top, and otherwise the one with the most outgoing over
+   incoming reference weight goes to the top. Then neighbours are swapped while that lowers the
+   weight pointing upwards. Ties are broken by name: `app`, `apps`, `cli`, `main`, `pages`,
+   `routes`, `screens`, `web`, `frontend` and `client` above `ui`, `view(s)`, `components`,
+   `presentation`, `api`, `controllers` and `server`, above `application`, `service(s)`,
+   `usecases` and `features`, above names without a hint, above `infra(structure)`, `adapters`,
+   `db`, `database`, `persistence` and `platform`, above `model(s)`, `domain`, `core` and
+   `entities`.
+3. Each component sits one layer above the highest one it depends on further down the order, so
+   components that do not depend on each other share a layer.
+
+The result lists the layers with a regular expression each (a directory's path; a defined
+component's or group's modules), the `open-axis.toml` lines that set them as
+`architecture.layers`, and the existing module dependencies that `architecture.layers` would then
+report, between the layers with the fewest references first (at most `--limit`, default 25, with
+`total` and `truncated`). It is advice: nothing is written.
 
 ### 9.3 Security
 
@@ -1475,6 +1536,7 @@ absolute paths, timestamps, user names or environment details.
 | `maintainability/component-entanglement` | a violating communication line ([§9.1.6](#916-component-entanglement)) | cyclic `medium`; indirect cyclic and transitive `low` | violation weight ÷ total line weight |
 | `architecture/undesirable-dependency` | a dependency that matches a rule ([§9.2.7](#927-rules-and-drift)) | `medium` | — |
 | `architecture/cyclic-dependency` | a dependency in a cycle between top-level components | `medium` | — |
+| `architecture/unstable-dependency` | a dependency of a component on a sibling at least 0.4 less stable ([§9.2.10](#9210-dependency-direction-without-rules)) | `low` | — |
 | `architecture/bypassed-gateway` | a change's dependency that skips a component's entry modules | `low` | — |
 | `architecture/new-dependency` | a change's dependency between components that had none | `information` | — |
 | `architecture/code-breakdown` | a directory component with more loose files than the code-breakdown limit ([§9.2.4](#924-architecture-properties)); in a change check, a change that adds loose files to such a directory ([§11.3](#113-findings-in-a-change)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` at 2 stars, `high` at 1 star ([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)) | LOC of its loose files ÷ system LOC |
@@ -1767,10 +1829,11 @@ desktop app) or an `mcpServers` entry, and exits.
 | `opensource_get_vulnerabilities` | `severity_min` (default `medium`), `limit` | vulnerabilities ranked by CVSS, with affected, next and latest versions |
 | `get_finding` | `finding_id` | one finding with its full triage history |
 | `update_finding` | `finding_id`, `status`, `remark`, `evidence` (required for `ACCEPTED` and `FALSE_POSITIVE`), `impact` and `exploitability` (together) | records a triage decision ([§10.4](#104-statuses-and-triage)) |
-| `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind and LOC, and the dependencies among them with counts |
+| `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind, LOC and `stability` ([§9.2.10](#9210-dependency-direction-without-rules)), and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
-| `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move |
+| `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind, property ratings and `stability`; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move; `unstable`: dependencies on a markedly less stable sibling ([§9.2.10](#9210-dependency-direction-without-rules)) |
+| `architecture_get_layer_proposal` | `path` (default: top-level components), `depth` (default 1) | a proposed layering ([§9.2.10](#9210-dependency-direction-without-rules)): `layers` top first with their components and `pattern`, `unlayered`, `cycles`, the `snippet` for `open-axis.toml`, and the module dependencies that would break it (`breaking`, `total`, `truncated`) |
 | `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
 
 ### 12.7 Plugin: skills and agents
@@ -1858,7 +1921,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale), with the accepted findings per property; `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
 | `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized`, `--history <id>`, `--format`. `findings add` records a manual security or reliability finding. |
 | `open-axis delta <from> <to>` | Delta quality between two revisions ([§9.1.11](#9111-delta-quality)). |
-| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING \| --seed GROUPING]`, `roles [path]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
+| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING \| --seed GROUPING]`, `roles [path]` (text or JSON), `propose-layers [path] [--depth N] [--limit N]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
 | `open-axis open-source` | Open-source health of the inventory, and the AI technology inventory. |
 | `open-axis sbom` | Write an SBOM: `--format cyclonedx-json|spdx-json`. |
 | `open-axis triage <id>` | Record a triage decision: `--status`, `--impact`, `--exploitability`, `--remark`, `--evidence`. |
@@ -2350,6 +2413,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 | `maintainability_get_ratings`, `maintainability_get_findings` | Yes | M2 |
 | `architecture_get_internal`, `architecture_get_external_deps`, `architecture_get_worst_dirs`, `architecture_get_findings` | Yes | M3 |
 | Split proposals for loose files (`architecture split`, `architecture_get_split_proposal`) | Yes, Open Axis's own | 0.10.0 |
+| Proposed layers (`architecture propose-layers`, `architecture_get_layer_proposal`) | Yes, Open Axis's own | 0.13.0 |
 | `security_get_findings`, `reliability_get_findings` | Yes | M4 |
 | `opensource_get_risks`, `opensource_get_vulnerabilities` | Yes | M5 |
 | Skills `setup`, `change-feedback`, `diagnose`, `autofix` | Yes ([§12.7](#127-plugin-skills-and-agents)) | M2 |

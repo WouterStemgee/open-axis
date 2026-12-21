@@ -107,6 +107,18 @@ RULES: dict[str, Rule] = {
             "invert it through an interface owned by the depending component.",
         ),
         Rule(
+            "architecture/unstable-dependency",
+            "architecture",
+            "Unstable dependency",
+            "A dependency of a component on a sibling that is markedly less stable: its "
+            "instability (efferent ÷ afferent plus efferent modules) is at least 0.4 higher "
+            "(Stable Dependencies Principle).",
+            "Move what the stable component needs down into it or into a component both use, or "
+            "invert the dependency through an interface the stable component owns. If the order "
+            "is intended, write it down as architecture.layers; `open-axis architecture "
+            "propose-layers` proposes them.",
+        ),
+        Rule(
             "architecture/bypassed-gateway",
             "architecture",
             "Bypassed gateway",
