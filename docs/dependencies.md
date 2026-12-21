@@ -42,7 +42,12 @@ edges. Test, generated and vendored code is not in the graph.
   the defining module, also through `export *`), `export { a as b }` of imported names, CommonJS
   `const x = require("y")` and `const { a } = require("y")`, and TypeScript
   `import x = require("y")`.
-- Uses include JSX elements and `namespace.member` in values and types.
+- Uses include JSX elements and `namespace.member` in values and types. A JSX closing tag repeats
+  its opening tag and is not a second use.
+- A use as a type, or in a type query (`typeof x`), is marked type-only: it counts for the graph but
+  not for fan-in (SPEC §9.1.4).
+- A name forwarded from a package (`export { eq } from "drizzle-orm"`, or an imported package name
+  exported again) is external: its uses give no edge to the forwarding module.
 - Specifiers resolve as TypeScript and bundlers do:
   - relative paths with the usual extensions and `index` files;
   - `.js` written for a `.ts` source;
@@ -55,6 +60,7 @@ edges. Test, generated and vendored code is not in the graph.
 **Not resolved:**
 
 - dynamic `import()`;
+- uses inside parameter lists: type annotations and default values;
 - `require` whose result is not assigned to a declaration;
 - path aliases from bundler configuration other than `tsconfig.json`.
 

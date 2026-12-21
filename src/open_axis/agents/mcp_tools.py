@@ -21,7 +21,7 @@ from open_axis.assessment.queries import (
     record_fixed,
     triaged,
 )
-from open_axis.assessment.system import analyse_repository, severity_counts
+from open_axis.assessment.system import accepted_counts, analyse_repository, severity_counts
 from open_axis.core import git
 from open_axis.core.config import RELIABILITY_MODELS, SECURITY_MODELS, Config, load_config
 from open_axis.core.findings import Finding, severity_rank
@@ -179,6 +179,7 @@ def _ratings_tool(context: _Context) -> Tool:
             "model": result.snapshot.model.label,
             "revision": result.revision,
             **ratings_summary(result.ratings),
+            "accepted_findings": accepted_counts(triaged(context.repo, result)),
         }
         if arguments.get("component"):
             payload["components"] = component_ratings(result.snapshot)
@@ -190,7 +191,8 @@ def _ratings_tool(context: _Context) -> Tool:
     description = (
         "Maintainability ratings (0.5-5.5) of the working tree per property, "
         "sub-characteristic and "
-        "overall; optionally per top-level component and per language."
+        "overall, with the findings accepted as is per model and property; optionally per "
+        "top-level component and per language."
     )
     return Tool(
         "maintainability_get_ratings", "Maintainability ratings", description, schema, handler

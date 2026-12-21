@@ -17,6 +17,7 @@ from open_axis.dependencies.syntax import (
     Import,
     ModuleSyntax,
     Use,
+    ancestors,
     captures,
     is_field,
     line,
@@ -46,6 +47,8 @@ _BINDER_QUERY = """
 (for_in_statement left: (_) @binder)
 (variable_declarator name: (_) @declared)
 """
+# Values only appear inside a type through these; everything below them is erased.
+_TYPE_CONTEXTS = frozenset({"type_query", "nested_type_identifier"})
 _NOT_BINDING_FIELDS = ("value", "type", "right", "default")
 _DECLARATIONS = frozenset(
     {
@@ -321,17 +324,37 @@ def _use(node: Node, statements: list[tuple[int, int]]) -> Use | None:
         return None
     if parent.type in ("pair", "pair_pattern") and is_field(node, parent, "key"):
         return None
+    if _closes_element(node):
+        return None
     members: tuple[str, ...] = ()
     if parent.type == "member_expression" and is_field(node, parent, "object"):
         members = (text(parent.child_by_field_name("property")),)
     elif parent.type == "nested_type_identifier" and is_field(node, parent, "module"):
         members = (text(parent.child_by_field_name("name")),)
-    return Use(text(node), members, line(node))
+    return Use(text(node), members, line(node), _in_type_position(node))
+
+
+def _closes_element(node: Node) -> bool:
+    """A name in a JSX closing tag (`</Button>`), which repeats its opening tag's reference."""
+    parent = node.parent
+    while parent is not None and parent.type == "member_expression":
+        parent = parent.parent
+    return parent is not None and parent.type == "jsx_closing_element"
+
+
+def _in_type_position(node: Node) -> bool:
+    """Whether a name is used as a type, which compiles away: a type name, a namespace in a
+    qualified type name (`ns.Type`) or a name in a type query (`typeof x`)."""
+    if node.type == "type_identifier":
+        return True
+    return any(above.type in _TYPE_CONTEXTS for above in ancestors(node))
 
 
 # -- resolution --------------------------------------------------------------------------------
 
 Target = tuple[str, int | None]
+# A name a module forwards from a package outside the repository: no module in the graph defines it.
+OUTSIDE: Target = ("", None)
 _Options = tuple[str, str, dict[str, Any]]  # config directory, baseUrl, paths
 
 
@@ -494,13 +517,13 @@ class JavaScriptResolver:
         if name in syntax.definitions:
             return (module, syntax.definitions[name])
         stars = [
-            found
+            star
             for item in syntax.imports
             if item.kind == "reexport-star"
             and (target := self.resolve(module, item.source)) is not None
-            and (found := self.member(target, name))[1] is not None
+            and ((star := self.member(target, name))[1] is not None or star == OUTSIDE)
         ]
-        if len({found[0] for found in stars}) == 1:
+        if len({star[0] for star in stars}) == 1:
             return stars[0]
         return (module, None)
 
@@ -508,7 +531,7 @@ class JavaScriptResolver:
         if item.kind == "reexport" and item.exported == name:
             target = self.resolve(module, item.source)
             if target is None:
-                return None
+                return OUTSIDE
             return (target, None) if item.member is None else self.member(target, item.member)
         if item.kind == "export" and item.exported == name:
             local = item.local
@@ -517,7 +540,7 @@ class JavaScriptResolver:
                 return (module, syntax.definitions[local])
             for binding in syntax.imports:
                 if binding.kind == "import" and binding.local == local:
-                    return self._binding(module, binding)
+                    return self._binding(module, binding) or OUTSIDE
         return None
 
     def _binding(self, importer: str, item: Import) -> Target | None:
@@ -537,7 +560,7 @@ class JavaScriptResolver:
         for use in syntax.uses:
             targets = {self._use_target(path, item, use) for item in bindings.get(use.name, [])}
             if len(targets) == 1 and (target := targets.pop()) is not None:
-                yield Reference(use.line, *target)
+                yield Reference(use.line, *target, type_only=use.type_only)
 
     def _use_target(self, path: str, item: Import, use: Use) -> Target | None:
         if item.member is None:

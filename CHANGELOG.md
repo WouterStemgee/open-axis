@@ -10,6 +10,13 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- **Accepted findings are visible.** `ratings` shows `accepted: N` next to each maintainability
+  property (and `; accepted: N` after the open security and reliability findings), and its JSON,
+  `maintainability_get_ratings` and snapshots give `accepted_findings` per model and property.
+  `analyze` applies triage statuses and inline acceptances: accepted findings leave its refactoring
+  candidates and carry their status in `latest.json`. An `open-axis: accept
+  maintainability/module-coupling -- <reason>` comment may now sit on any line of the module, not
+  only its first (ADR 0024).
 - **Snapshot an earlier commit.** `open-axis snapshot --revision REV` analyses a commit in a
   temporary worktree, with the current configuration and without running git hooks, and writes
   its snapshot next to the others, so `report` can show progress from a baseline that nobody
@@ -27,6 +34,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   out of `worst`, whose structure rating its coupling and cohesion lifted (ADR 0022).
 
 ### Changed
+
+- **Module coupling counts runtime references (TypeScript).** A statement that only uses
+  TypeScript types (annotations, `extends` of an interface, `implements`, `as`, type arguments,
+  `typeof x` in a type) no longer adds fan-in; graph exports keep the statement and give
+  `type_only_weight` per edge. Names a barrel forwards from a package (`export { eq } from
+  "drizzle-orm"`) no longer give the barrel an edge from every use, and a JSX closing tag no
+  longer counts as a second reference. On a 95k-LOC monorepo module coupling findings went from 134
+  to 116 (high 41 to 36) and the module coupling rating from 3.21 to 3.29; the high ones left are
+  runtime hubs, to split or accept with a reason (ADR 0024).
 
 - **Severe candidates first.** `analyze` heads its candidates with the open findings per severity
   (`Top refactoring candidates: 45 high, 820 medium, 3076 low (3941 in all)`) and lists them most

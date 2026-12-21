@@ -193,3 +193,37 @@ def test_lowering_fan_in_a_category_is_improved_with_the_new_value(git_repo: Git
         )
         for f in improved
     ] == [("improved", "moderate", 15, 25)]
+
+
+def test_an_accepted_hub_is_counted_in_ratings_and_left_out_of_candidates(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A module-level acceptance comment can sit anywhere in the module (SPEC §10.4)."""
+    hub = (
+        "def helper():\n    return 1\n\n\n"
+        "# open-axis: accept maintainability/module-coupling -- every caller needs the helper\n"
+    )
+    repo = git_repo(
+        {
+            **CORE,
+            "src/core/util.py": hub,
+            **_callers(12),
+            "open-axis.toml": '[project]\nsource_roots = ["src"]\n',
+        }
+    )
+
+    assert main(["-C", str(repo), "ratings"]) == 0
+    text = capsys.readouterr().out
+    assert next(line for line in text.splitlines() if "module_coupling" in line).endswith(
+        "accepted: 1"
+    )
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == 0
+    ratings = json.loads(capsys.readouterr().out)
+    assert ratings["accepted_findings"] == {"maintainability": {"module_coupling": 1}}
+
+    assert main(["-C", str(repo), "analyze"]) == 0
+    assert "referenced from 12 statements" not in capsys.readouterr().out
+    report = json.loads((repo / ".open-axis" / "reports" / "latest.json").read_text("utf-8"))
+    coupling = [f for f in report["findings"] if f["rule"] == "maintainability/module-coupling"]
+    assert [f["status"] for f in coupling] == ["ACCEPTED"]
+    assert "every caller needs the helper" in coupling[0]["remark"]

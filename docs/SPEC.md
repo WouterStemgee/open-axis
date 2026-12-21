@@ -389,7 +389,16 @@ excluded too. Blank and comment-only lines are not lines of code, so a clone may
 
 A module's **fan-in** is the number of references from other production modules into it, counted
 per referencing statement over the `CODE_CALL` and `INTERFACE_CALL` edges of the dependency graph
-([§9.2.1](#921-dependency-graph)).
+([§9.2.1](#921-dependency-graph)). A statement whose references into the module all compile away
+does not count: in TypeScript, a name used as a type (annotations, `interface` and `implements`
+clauses, type arguments, `as` and `satisfies` types, `ns.Type`) or in a type query (`typeof x` in
+a type). Such a statement is still an edge line, so it counts for the architecture properties
+([ADR 0024](adr/0024-runtime-references-in-module-coupling.md)).
+
+A hub that is meant to be one (a translation function, a schema, shared formatters) stays a
+finding: its coupling is real, and every change to it reaches its users. Accept it with a reason
+([§10.4](#104-statuses-and-triage)); `ratings` shows the accepted findings next to the property,
+whose rating still counts them.
 
 #### 9.1.5 Component independence
 
@@ -520,10 +529,14 @@ documented in [dependencies.md](dependencies.md).
   interface implementation, and type references, resolved through the language's import system to a
   module in the repository.
 - An import alone, without a use of the imported name, creates no edge. Re-exports (barrel files,
-  `__init__.py` re-exports, facades that only re-export) are followed to the defining module.
+  `__init__.py` re-exports, facades that only re-export) are followed to the defining module. A
+  name a module forwards from a package outside the repository (`export { eq } from "drizzle-orm"`)
+  is defined outside it, so its uses create no edge to the forwarding module.
 - References that cannot be resolved to exactly one module (dynamic dispatch, dependency injection,
   reflection, string-based lookups, ambiguous names) create no edge. **The graph under-reports and
   never over-reports**: a missing edge means "not measured", not "independent".
+- Each edge records which of its statements only refer to types that compile away
+  ([§9.1.4](#914-module-coupling)); the JSON export gives their number as `type_only_weight`.
 - Edge types: `CODE_CALL` (resolved in-process reference), `INTERFACE_CALL` (an HTTP call whose
   path matches a route declared elsewhere in the repository, for supported frameworks; see below),
   `DATA_ACCESS` (a module reading or writing a detected data entity, [§9.2.3](#923-data-stores)),
@@ -1358,8 +1371,13 @@ Rules can be disabled for a repository (`security.disabled_rules`, `reliability.
 Findings of a disabled rule are no longer reported; their ledger history is kept.
 
 Maintainability and architecture findings can also be accepted inline, with a comment on the unit's
-first line or the line above it: `open-axis: accept <rule> -- <reason>`. A suppression without a
+first line or the line above it: `open-axis: accept <rule> -- <reason>`. A module coupling finding
+covers its whole module, so its comment may be on any line of the module. A suppression without a
 reason is ignored and reported as `note: suppression without reason`.
+
+Accepted findings stay visible: `ratings` (text and JSON `accepted_findings`), the
+`maintainability_get_ratings` tool and snapshots count them per model and property; `analyze`
+leaves them out of its refactoring candidates and writes their status to its report.
 
 ## 11. Change check
 
@@ -1562,7 +1580,7 @@ desktop app) or an `mcpServers` entry, and exits.
 |---|---|---|
 | `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass. No rating. |
 | `check_changes` | `models`, `base` | the change check ([§11](#11-change-check)) |
-| `maintainability_get_ratings` | `component` (bool), `technology` (bool) | ratings per property, sub-characteristic and overall, optionally per top-level component and per language, with the model name and calibration status |
+| `maintainability_get_ratings` | `component` (bool), `technology` (bool) | ratings per property, sub-characteristic and overall, the accepted findings per model and property (`accepted_findings`), optionally per top-level component and per language, with the model name and calibration status |
 | `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates, most severe first and by weight within a severity, each with its fingerprint as `id`; `total` and `by_severity` |
 | `security_get_findings` | `severity_min` (default `low`), `model`, `path_prefix`, `limit` (≤ 100, default 25), `status` (default `RAW`, `REFINED`, `WILL_FIX`) | findings ranked by severity, then exploitability, with CWE, categories and location |
 | `reliability_get_findings` | as `security_get_findings` | reliability findings |
@@ -1658,7 +1676,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis init` | Detect languages, source roots, base branch and scope patterns; write `open-axis.toml`; add local paths to `.gitignore`; mark the triage ledger `merge=union` in `.gitattributes`; `--agents-md` adds standing instructions for agents to `AGENTS.md` (or `CLAUDE.md`). |
 | `open-axis check` | Change check ([§11](#11-change-check)). Options: `--base`, `--staged`, `--models`, `--format`, `--out <dir>`, `--sarif-models` (the models in `report.sarif`; `none` for none), `--detail-level default|full`, `--fail-on`, `--max-findings`. |
 | `open-axis analyze` | Full analysis of the system; writes `.open-axis/reports/latest.json`. |
-| `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale); `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
+| `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale), with the accepted findings per property; `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
 | `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized`, `--history <id>`, `--format`. `findings add` records a manual security or reliability finding. |
 | `open-axis delta <from> <to>` | Delta quality between two revisions ([§9.1.11](#9111-delta-quality)). |
 | `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |

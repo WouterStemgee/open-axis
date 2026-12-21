@@ -26,7 +26,13 @@ from open_axis.maintainability.analysis import (
 from open_axis.maintainability.maintainability import MaintainabilityRatings
 from open_axis.maintainability.maintainability_change import compare
 from open_axis.security.findings_models import change_findings
-from open_axis.triage.triage import apply, inline_acceptance, read, reconcile
+from open_axis.triage.triage import (
+    apply,
+    inline_acceptance,
+    module_acceptance,
+    read,
+    reconcile,
+)
 
 # The rules whose findings a full analysis detects: their absence means fixed.
 ANALYSED_RULES = (
@@ -66,15 +72,29 @@ def triaged(repo: Path, result: SystemResult) -> list[Finding]:
     return [_inline(result.snapshot, finding) for finding in findings]
 
 
+def with_triage(repo: Path, result: SystemResult) -> SystemResult:
+    """The analysis with its findings' triage statuses, so reports leave accepted ones out."""
+    return replace(result, findings=triaged(repo, result))
+
+
 _INLINE_MODELS = ("maintainability", "architecture")  # SPEC §10.4
+# Rules with one finding per module: their acceptance comment can be anywhere in the module.
+_MODULE_RULES = ("maintainability/module-coupling",)
 
 
 def _inline(snapshot: Snapshot, finding: Finding) -> Finding:
     item = snapshot.files.get(finding.location.path)
     if item is None or finding.status != "RAW" or finding.model not in _INLINE_MODELS:
         return finding
-    reason = inline_acceptance(item.lines, finding.location.start_line, finding.rule)
+    reason = _acceptance(item.lines, finding)
     return replace(finding, status="ACCEPTED", remark=reason) if reason else finding
+
+
+def _acceptance(lines: tuple[str, ...], finding: Finding) -> str | None:
+    """The reason of the finding's inline acceptance comment, if any."""
+    if finding.rule in _MODULE_RULES:
+        return module_acceptance(lines, finding.rule)
+    return inline_acceptance(lines, finding.location.start_line, finding.rule)
 
 
 def ratings_summary(ratings: MaintainabilityRatings) -> dict[str, Any]:
