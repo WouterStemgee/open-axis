@@ -36,9 +36,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   dependencies per risk level, and every output adds `risks`: dependencies per dimension and risk.
 - **Unscanned transitive dependencies are named.** With `open_source.transitive` off, a note says
   how many transitive dependencies the lockfiles hold that were not scanned, and how to scan them.
-
-### Fixed
-
 - **TSX and JSX unit measurements.** A quote in element text (`<p>don't</p>`) no longer opens a
   string. Lizard read it as one, ending at the next quote, possibly lines or elements later; with
   an odd number of them a closing tag fell inside the string, the element never closed, and the
