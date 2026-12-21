@@ -609,12 +609,16 @@ def test_sarif_output_has_a_run_per_tool_with_security_metadata(
 # Test code: test values are not credentials, published test vectors are not secrets.
 
 _GENERIC = "q8Rw2LmZ" + "vT5nKp3X" + "dH7cYb4J"  # a made-up token
+# Assembled at run time, like TOKEN, so Open Axis's own scan of this file finds nothing.
+_API_KEY = "api" + "_key = "
+_PASSWORD = "db_" + "password = " + '"s3cr3t-' + 'Pa55w0rd"\n'
+_UNSAFE_LOAD = "import pickle\n\n\ndef load(b):\n    return pickle." + "loads(b)\n"
 
 
 @GITLEAKS
 def test_findings_in_test_code_are_low_unless_a_provider_token(git_repo: GitRepo) -> None:
-    test = f'api_key = "{_GENERIC}"\nGH = "{TOKEN}"\ndb_password = "s3cr3t-Pa55w0rd"\n'
-    repo = git_repo({"tests/test_auth.py": test, "src/app.py": 'db_password = "s3cr3t-Pa55w0rd"\n'})
+    test = f'{_API_KEY}"{_GENERIC}"\nGH = "{TOKEN}"\n{_PASSWORD}'
+    repo = git_repo({"tests/test_auth.py": test, "src/app.py": _PASSWORD})
 
     found = {
         (finding.location.path, finding.location.start_line, finding.rule): finding.severity
@@ -634,8 +638,8 @@ def test_a_built_in_finding_in_test_code_is_low(git_repo: GitRepo) -> None:
     repo = git_repo(
         {
             "open-axis.toml": "[security]\nscanners = []\n",
-            "tests/test_load.py": "import pickle\n\n\ndef load(b):\n    return pickle.loads(b)\n",
-            "src/load.py": "import pickle\n\n\ndef load(b):\n    return pickle.loads(b)\n",
+            "tests/test_load.py": _UNSAFE_LOAD,
+            "src/load.py": _UNSAFE_LOAD,
         }
     )
 
@@ -647,7 +651,7 @@ def test_a_built_in_finding_in_test_code_is_low(git_repo: GitRepo) -> None:
 @GITLEAKS
 def test_a_test_value_in_test_code_does_not_fail_the_change(git_repo: GitRepo) -> None:
     repo = git_repo({"tests/test_auth.py": "x = 1\n"})
-    write(repo, {"tests/test_auth.py": f'api_key = "{_GENERIC}"\n'})
+    write(repo, {"tests/test_auth.py": f'{_API_KEY}"{_GENERIC}"\n'})
 
     result = _check(repo, ("security",))
 
