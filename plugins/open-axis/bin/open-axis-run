@@ -5,7 +5,7 @@
 #   3. otherwise, only with OPEN_AXIS_PLUGIN_DOWNLOAD=1, the plugin's version fetched through uvx.
 # Hooks must never break the agent: when no engine can run, a hook prints a one-line notice and
 # exits 0.
-OPEN_AXIS_PLUGIN_VERSION="0.12.0"
+OPEN_AXIS_PLUGIN_VERSION="0.13.0"
 SOURCE="open-axis @ git+https://github.com/WouterStemgee/open-axis@v${OPEN_AXIS_PLUGIN_VERSION}"
 INSTALL="uv tool install git+https://github.com/WouterStemgee/open-axis@v${OPEN_AXIS_PLUGIN_VERSION}"
 

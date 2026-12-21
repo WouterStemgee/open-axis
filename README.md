@@ -43,7 +43,7 @@ Open Axis is not on PyPI yet. With [uv](https://docs.astral.sh/uv/) you can run 
 this repository:
 
 ```bash
-uv tool install git+https://github.com/WouterStemgee/open-axis@v0.12.0
+uv tool install git+https://github.com/WouterStemgee/open-axis@v0.13.0
 ```
 
 Then, in any git repository:

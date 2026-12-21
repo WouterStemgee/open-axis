@@ -8,6 +8,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-21
+
 ### Added
 
 - **Swift dependency resolver.** Swift files now get dependency edges, so module coupling,
@@ -553,7 +555,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `open-axis` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/WouterStemgee/open-axis/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/WouterStemgee/open-axis/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/WouterStemgee/open-axis/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/WouterStemgee/open-axis/compare/v0.10.0...v0.11.0
