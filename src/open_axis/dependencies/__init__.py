@@ -1,7 +1,7 @@
 """Dependency extraction: from source files to the dependency graph (SPEC §8, §9.2.1).
 
-Languages with a resolver are Python, TypeScript, JavaScript, Java, Kotlin, C#, Go, Rust, PHP
-and Ruby.
+Languages with a resolver are Python, TypeScript, JavaScript, Java, Kotlin, C#, Go, Rust, PHP,
+Ruby and Swift.
 Production modules in other languages are listed as `partial`: they are measured for units and
 duplication but not for the properties that need the graph.
 """
@@ -23,6 +23,7 @@ from open_axis.dependencies import (
     python,
     ruby,
     rust,
+    swift,
 )
 from open_axis.dependencies.graph import (
     CODE_CALL,
@@ -43,6 +44,7 @@ RESOLVED_LANGUAGES = frozenset(
         *rust.LANGUAGES,
         *php.LANGUAGES,
         *ruby.LANGUAGES,
+        *swift.LANGUAGES,
     }
 )
 
@@ -88,6 +90,7 @@ _READERS = (
     ("go", golang),
     ("php", php),
     ("ruby", ruby),
+    ("swift", swift),
 )
 
 
@@ -110,7 +113,7 @@ def build_graph(
 
 
 Groups = dict[str, dict[str, ModuleSyntax]]
-_GROUPS = ("python", "javascript", "jvm", "csharp", "go", "rust", "php", "ruby")
+_GROUPS = ("python", "javascript", "jvm", "csharp", "go", "rust", "php", "ruby", "swift")
 
 
 def _read_groups(graph: DependencyGraph, modules: list[SourceModule]) -> Groups:
@@ -142,6 +145,7 @@ def _resolvers(
         (groups["rust"], lambda: rust.RustResolver(groups["rust"], config_files)),
         (groups["php"], lambda: php.PhpResolver(groups["php"])),
         (groups["ruby"], lambda: ruby.RubyResolver(groups["ruby"])),
+        (groups["swift"], lambda: swift.SwiftResolver(groups["swift"], config_files)),
     ]
 
 

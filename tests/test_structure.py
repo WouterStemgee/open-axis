@@ -88,9 +88,9 @@ def test_a_cycle_between_components_is_an_entanglement_finding() -> None:
 
 
 def test_code_without_a_resolver_leaves_the_graph_properties_unmeasured() -> None:
-    snapshot = _snapshot({"src/app.swift": "func run() -> Int {\n    return 1\n}\n"})
+    snapshot = _snapshot({"src/App.scala": "object App {\n  def run(): Int = 1\n}\n"})
     assert "module_coupling" not in snapshot.ratings().properties
-    assert snapshot.graph().partial == {"src/app.swift": "swift"}
+    assert snapshot.graph().partial == {"src/App.scala": "scala"}
 
 
 def test_a_change_that_raises_fan_in_into_moderate_risk_is_introduced(git_repo: GitRepo) -> None:

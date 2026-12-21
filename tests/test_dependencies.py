@@ -30,6 +30,7 @@ _LANGUAGES = {
     "go": "go",
     "rb": "ruby",
     "swift": "swift",
+    "scala": "scala",
 }
 
 
@@ -396,8 +397,8 @@ def test_go_external_modules() -> None:
 
 
 def test_languages_without_a_resolver_are_partial() -> None:
-    graph = _graph({"a.swift": "import Foundation\n", "b.py": ""})
-    assert graph.partial == {"a.swift": "swift"}
+    graph = _graph({"a.scala": "import scala.util.Try\n", "b.py": ""})
+    assert graph.partial == {"a.scala": "scala"}
     assert set(graph.modules) == {"b.py"}
 
 
@@ -1003,3 +1004,127 @@ def test_ruby_requires_reopened_classes_and_externals() -> None:
     }
     assert not [key for key in _edges(graph) if key[0] == "lib/uses.rb"]  # reopened: ambiguous
     assert graph.external["lib/acme.rb"] == {"faraday"}
+
+
+# -- Swift -------------------------------------------------------------------------------------
+
+SWIFT_FIXTURE = Path(__file__).parent / "fixtures" / "coupling" / "swift"
+
+
+def test_swift_fixture_resolves_within_targets_and_through_imports() -> None:
+    """A Swift package and an Xcode project: each edge with its line pairs (see the fixture's
+    README for the cases that must create no edge)."""
+    files = {
+        path.relative_to(SWIFT_FIXTURE).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(SWIFT_FIXTURE.rglob("*.swift"))
+    }
+    configs = {
+        path: (SWIFT_FIXTURE / path).read_text(encoding="utf-8")
+        for path in ("Package.swift", "apps/ios/Shop.xcodeproj/project.pbxproj")
+    }
+    expected = json.loads((SWIFT_FIXTURE / "expected.json").read_text(encoding="utf-8"))
+
+    graph = _graph(files, configs)
+
+    edges = [
+        {
+            "source": edge.source,
+            "target": edge.target,
+            "lines": [list(pair) for pair in sorted(edge.lines)],
+        }
+        for _, edge in sorted(graph.edges.items())
+    ]
+    assert edges == expected["edges"]
+    assert graph.to_dict()["external"] == expected["external"]
+    assert not graph.partial
+
+
+def test_swift_blanks_comments_and_strings_but_keeps_interpolations() -> None:
+    graph = _graph(
+        {
+            "Kit/Model.swift": 'struct Model {}\nfunc render() -> String { "" }\n',
+            "Kit/View.swift": (
+                "// Model\n"
+                "/* Model /* nested */ Model */\n"
+                'let a = "Model \\(render())"\n'
+                'let b = """\n  Model "quoted" \\("Model")\n  """\n'
+                'let c = ##"Model \\#(text) \\##(render()) "# Model"##\n'
+                "let d: Model? = nil\n"
+            ),
+        }
+    )
+
+    assert _lines(graph, "Kit/View.swift", "Kit/Model.swift") == {(3, 2), (7, 2), (8, 1)}
+
+
+def test_swift_bound_names_shadow_the_module() -> None:
+    graph = _graph(
+        {
+            "Kit/Decl.swift": "func total() -> Int { 0 }\nstruct Item {}\nlet limit = 3\n",
+            "Kit/Use.swift": (
+                "struct Box<Item> {\n"
+                "    let value: Item\n"
+                "    func run(limit: Int) -> Int { limit }\n"
+                "}\n"
+                "func sum(_ xs: [Int]) -> Int {\n"
+                "    for total in xs { _ = total }\n"
+                "    return 0\n"
+                "}\n"
+            ),
+            "Kit/Calls.swift": "func go() -> Int { total() }\n",
+            "Kit/Modes.swift": "enum Mode { case fast, slow(Int)\n case off }\nfunc off() {}\n",
+            "Kit/Switch.swift": "func pick() { fast(); slow(); off() }\n",
+            "Kit/Speed.swift": "func fast() {}\nfunc slow() {}\n",
+        }
+    )
+
+    # enum cases are members: `fast`, `slow` and `off` are ambiguous with them
+    assert _edges(graph) == {("Kit/Calls.swift", "Kit/Decl.swift"): 1}
+
+
+def test_swift_imports_resolve_only_to_local_modules_and_list_externals() -> None:
+    graph = _graph(
+        {
+            "Sources/Core/Money.swift": "public struct Money {}\n",
+            "Sources/Feature/Screen.swift": (
+                "import Core\nimport SwiftUI\nimport Alamofire\n\nlet m = Money()\n"
+            ),
+            "Sources/Other/Screen.swift": "let m = Money()\n",
+        },
+        {"Package.swift": 'let p = Package(name: "P", targets: [])\n'},
+    )
+
+    assert _edges(graph) == {("Sources/Feature/Screen.swift", "Sources/Core/Money.swift"): 1}
+    assert graph.external["Sources/Feature/Screen.swift"] == {"Alamofire"}
+
+
+def test_swift_files_outside_a_package_or_project_form_a_module_per_directory() -> None:
+    graph = _graph(
+        {
+            "scripts/a.swift": "struct Tool {}\n",
+            "scripts/b.swift": "let t = Tool()\n",
+            "scripts/sub/c.swift": "let t = Tool()\n",
+        }
+    )
+
+    assert _edges(graph) == {("scripts/b.swift", "scripts/a.swift"): 1}
+
+
+def test_swift_xcode_projects_reach_the_resolver(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The analysis hands the Xcode project to the resolver, so the app folder is one module."""
+    repo = git_repo(
+        {
+            "ios/App.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n{\n}\n",
+            "ios/App/Root.swift": "struct Root { let s = Session() }\n",
+            "ios/App/Sub/Session.swift": "struct Session {}\n",
+        }
+    )
+
+    assert main(["-C", str(repo), "architecture", "graph", "--format", "json"]) == 0
+    edges = json.loads(capsys.readouterr().out)["edges"]
+
+    assert [(edge["source"], edge["target"]) for edge in edges] == [
+        ("ios/App/Root.swift", "ios/App/Sub/Session.swift")
+    ]
