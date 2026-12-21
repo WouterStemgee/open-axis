@@ -24,7 +24,7 @@ from open_axis.assessment.system import (
 from open_axis.cli import cli_agent, cli_architecture, cli_findings, cli_reports
 from open_axis.cli.cli_findings import with_activity
 from open_axis.cli.setup import add_agent_instructions, diagnose, initialise
-from open_axis.core import git, rating
+from open_axis.core import git
 from open_axis.core.config import Config, ConfigError, load_config
 from open_axis.core.findings import RULES, UNTRIAGED_MODEL, Finding, severity_rank
 from open_axis.core.model import Model, ModelError, load_model
@@ -418,7 +418,7 @@ def _cmd_open_source(args: argparse.Namespace) -> int:
             f"{item.dependency.purl}  ({item.dependency.manifest})"
             + (f"  {risks}" if risks else "")
         )
-    print(f"\nOpen-source health: {rating.star_text(result.ratings.overall)}")
+    print(f"\nOpen-source health: {result.ratings.text()}")
     for note in result.notes:
         print(f"  {note}")
     _print_ai(result.ai)

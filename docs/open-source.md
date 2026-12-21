@@ -94,7 +94,10 @@ are skipped.
 | Freshness | with network access | how long a newer release has been available, measured to the committer date of `HEAD`: `none` latest, `low` up to 1 year, `medium` over 1, `high` over 2, `critical` over 3.5 years |
 | Activity | with network access | time since the project's latest release: `none` up to 1 year, `low` over 1, `medium` over 2, `high` over 4, `critical` over 5.5 years, or deprecated, discontinued or abandoned at the registry |
 
-Dimensions without data are `not measured`, never `none`.
+Dimensions without data are `not measured`, never `none`. When a rated dimension is not measured,
+the overall rating is partial: `open-axis ratings` shows it without stars and names what is
+missing, such as `5.5 (partial: vulnerability, license, freshness, activity not measured)`.
+Stability is measured but not rated; it shows as `not rated` with its dependencies per risk.
 
 ### Network access and vulnerabilities
 

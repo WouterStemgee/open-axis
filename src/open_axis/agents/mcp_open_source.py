@@ -117,8 +117,7 @@ def _risks_tool(repo: Path) -> Tool:
         ]
         matching.sort(key=lambda item: (-_worst(item, dimensions), item.dependency.purl))
         return {
-            "rating": result.ratings.overall,
-            "dimensions": result.ratings.dimensions,
+            **result.ratings.to_dict(),
             "total": len(matching),
             "truncated": len(matching) > limit,
             "dependencies": [_summary(item) for item in matching[:limit]],

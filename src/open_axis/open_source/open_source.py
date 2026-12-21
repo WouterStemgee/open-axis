@@ -22,7 +22,7 @@ from open_axis.core.config import OPEN_SOURCE_DIMENSIONS, Config, ConfigError
 from open_axis.core.findings import Finding, Location, Measure, fingerprint, quoted, register
 from open_axis.core.findings import Rule as RuleDocumentation
 from open_axis.core.network import Client
-from open_axis.core.rating import PERCENT, Scale, geometric_mean, rate
+from open_axis.core.rating import PERCENT, Scale, display, geometric_mean, rate, star_text
 from open_axis.inventory import Dependency, inventory, merged
 from open_axis.maintainability.analysis import LIBRARY_CATEGORIES, Snapshot
 from open_axis.open_source import sbom, spdx
@@ -676,12 +676,57 @@ def _above(risks: Sequence[str], level: str) -> bool:
     return any(RISKS.index(risk) > RISKS.index(level) for risk in risks)
 
 
+UNRATED = ("stability",)  # measured and reported, but not rated (SPEC §9.5.3)
+
+
 @dataclass(frozen=True)
 class Ratings:
     """Open-source health ratings per dimension (``None``: not measured) and overall."""
 
     dimensions: dict[str, float | None] = field(default_factory=dict)
     overall: float | None = None
+
+    @property
+    def not_measured(self) -> list[str]:
+        """Rated dimensions without a rating: the overall rating leaves them out."""
+        return [
+            dimension
+            for dimension, value in self.dimensions.items()
+            if value is None and dimension not in UNRATED
+        ]
+
+    @property
+    def partial(self) -> bool:
+        """Whether the overall rating stands on only some of the rated dimensions."""
+        return self.overall is not None and bool(self.not_measured)
+
+    def text(self) -> str:
+        """The overall rating for humans: without stars when it is partial."""
+        if self.partial and self.overall is not None:
+            return f"{display(self.overall)} (partial: {', '.join(self.not_measured)} not measured)"
+        return star_text(self.overall)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rating": self.overall,
+            "partial": self.partial,
+            "not_measured": self.not_measured,
+            "dimensions": self.dimensions,
+        }
+
+
+def risk_counts(assessments: Iterable[Assessment]) -> dict[str, dict[str, int]]:
+    """Dependencies per dimension and risk above `none`, counting only risks that count."""
+    counts: dict[str, dict[str, int]] = {dimension: {} for dimension in DIMENSIONS}
+    for item in assessments:
+        for dimension in DIMENSIONS:
+            risk = item.counted(dimension)
+            if risk not in (None, "none"):
+                counts[dimension][risk] = counts[dimension].get(risk, 0) + 1
+    return {
+        dimension: {level: found[level] for level in RISKS if level in found}
+        for dimension, found in counts.items()
+    }
 
 
 def ratings(assessments: Sequence[Assessment]) -> Ratings:
@@ -774,8 +819,8 @@ class OpenSourceResult:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "rating": self.ratings.overall,
-            "dimensions": self.ratings.dimensions,
+            **self.ratings.to_dict(),
+            "risks": risk_counts(self.assessments),
             "dependencies": [
                 {
                     "purl": item.dependency.purl,
@@ -806,6 +851,7 @@ def analyse(snapshot: Snapshot, settings: Settings = Settings()) -> OpenSourceRe
     declared = merged([*scanned, *settings.sbom])
     notes = [*settings.notes, *notes]
     if not settings.transitive:
+        notes += _transitive_note(declared)
         declared = [dependency for dependency in declared if dependency.direct]
     copies = unmanaged(
         {path: _head_lines(snapshot, path) for path in unmanaged_candidates(snapshot)}
@@ -818,6 +864,17 @@ def analyse(snapshot: Snapshot, settings: Settings = Settings()) -> OpenSourceRe
         notes.append("not run: freshness and activity need a commit to date them")
     result = OpenSourceResult(assessments, findings(assessments), ratings(assessments), notes, ai)
     return dataclasses.replace(result, vulnerabilities_measured=data.advisories_measured)
+
+
+def _transitive_note(declared: Sequence[Dependency]) -> list[str]:
+    """Say how many transitive dependencies the lockfiles hold that are not scanned."""
+    skipped = sum(1 for dependency in declared if not dependency.direct)
+    if not skipped:
+        return []
+    return [
+        f"not scanned: {skipped} transitive dependencies in lockfiles "
+        "(scan them for vulnerabilities and licenses with open_source.transitive = true)"
+    ]
 
 
 def _release_dict(history: Releases | None) -> dict[str, object]:

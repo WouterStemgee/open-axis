@@ -26,6 +26,16 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **Open-source health no longer shows stars it has not earned.** Without network access only
+  management and sometimes license are measured, yet the rating read `5.5 (5★)`; with `--network`
+  the same repository rated 4.2. A rating that leaves out a rated dimension is now partial: text
+  shows `5.5 (partial: vulnerability, license, freshness, activity not measured)`, and JSON adds
+  `partial` and `not_measured`.
+- **Stability is shown as not rated.** `dimensions.stability` was `null`, which read as not
+  measured while dependencies carried stability risks. Text now says `not rated` with the
+  dependencies per risk level, and every output adds `risks`: dependencies per dimension and risk.
+- **Unscanned transitive dependencies are named.** With `open_source.transitive` off, a note says
+  how many transitive dependencies the lockfiles hold that were not scanned, and how to scan them.
 - **TSX and JSX unit measurements.** A quote in element text (`<p>don't</p>`) no longer opens a
   string. Lizard read it as one, ending at the next quote, possibly lines or elements later; with
   an odd number of them a closing tag fell inside the string, the element never closed, and the
