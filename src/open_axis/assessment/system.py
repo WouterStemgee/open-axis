@@ -178,7 +178,7 @@ def ratings_dict(result: SystemResult) -> dict[str, Any]:
             "by_language": dict(result.snapshot.volume().loc_by_language),
         },
         "test_code_ratio": result.test_code_ratio,
-        "architecture": architecture_dict(result.architecture),
+        "architecture": architecture_dict(result.architecture, _rule_count(result)),
         **{name: findings_model_dict(found) for name, found in result.models.items()},
         "open_source": _open_source_ratings(result.open_source),
     }
@@ -230,11 +230,19 @@ def findings_model_dict(result: ModelFindings) -> dict[str, Any]:
     }
 
 
-def architecture_dict(result: ArchitectureResult | None) -> dict[str, Any] | None:
-    """The architecture rating and the top-level components' ratings."""
+def _rule_count(result: SystemResult) -> int:
+    """How many architecture rules (layers included) the configuration defines."""
+    return len(architecture_rules_of(result.config)) if result.config is not None else 0
+
+
+def architecture_dict(result: ArchitectureResult | None, rules: int = 0) -> dict[str, Any] | None:
+    """The architecture rating, the top-level components' ratings, the components with the
+    utility role and how many rules check dependency direction."""
     if result is None:
         return None
     return {
+        "utility": result.utilities(),
+        "rules": rules,
         "rating": result.system,
         "process_metrics": result.process_metrics,
         "components": [architecture.ratings_of(component) for component in result.top_level()],
@@ -266,7 +274,7 @@ def render_ratings_text(result: SystemResult) -> str:
     """Ratings for humans."""
     return (
         _maintainability_text(result)
-        + _architecture_text(result.architecture)
+        + _architecture_text(result.architecture, _rule_count(result))
         + "".join(_findings_model_text(found) for found in result.models.values())
         + _open_source_text(result.open_source)
     )
@@ -308,7 +316,7 @@ def _findings_model_text(result: ModelFindings) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _architecture_text(result: ArchitectureResult | None) -> str:
+def _architecture_text(result: ArchitectureResult | None, rules: int) -> str:
     if result is None:
         return ""
     lines = ["", f"Architecture: {star_text(result.system)}"]
@@ -319,7 +327,29 @@ def _architecture_text(result: ArchitectureResult | None) -> str:
         + ("  utility" if component.utility else "")
         for component in result.top_level()
     ]
-    return "\n".join(lines + _flat_text(result)) + "\n"
+    return "\n".join(lines + _flat_text(result) + _premises_text(result, rules)) + "\n"
+
+
+UTILITY_SHOWN = 8
+
+
+def _premises_text(result: ArchitectureResult, rules: int) -> list[str]:
+    """What the rating takes for granted: which components are utilities (their edges are not
+    coupling) and whether rules check dependency direction (SPEC §9.2.2, §9.2.7)."""
+    utilities = result.utilities()
+    lines = []
+    if utilities:
+        more = len(utilities) - UTILITY_SHOWN
+        shown = ", ".join(utilities[:UTILITY_SHOWN]) + (f" and {more} more" if more > 0 else "")
+        lines.append(f"  utility role (architecture.utility): {shown}")
+    if rules:
+        lines.append(f"  dependency direction: {rules} rules")
+    else:
+        lines.append(
+            "  dependency direction: not checked (no architecture.rules or architecture.layers); "
+            "only cycles are found"
+        )
+    return lines
 
 
 FLAT_SHOWN = 5

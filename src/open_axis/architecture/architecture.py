@@ -117,6 +117,20 @@ class ArchitectureResult:
         candidates.sort(key=lambda component: (component.structure or 0.0, component.path))
         return candidates[:count]
 
+    def utilities(self) -> list[str]:
+        """The outermost components with the utility role: edges to them are not coupling."""
+        inside = {
+            child
+            for component in self.components.values()
+            if component.utility
+            for child in component.children
+        }
+        return sorted(
+            path
+            for path, component in self.components.items()
+            if component.utility and path not in inside
+        )
+
     def flat(self) -> list[Component]:
         """Directories with more loose files than the code-breakdown guideline, most first."""
         if self.loose_file_limit is None:

@@ -594,7 +594,8 @@ defined component), or an ancestor's, matches `architecture.utility` (default: a
 named `common`, `core`, `shared`, `util`, `utils`, `lib`, `libs`, `helper`, `helpers` or
 `framework`). Source roots and groups never have it. Utility components are not rated on component
 coupling or component adjacency, and edges to them do not count towards other components' coupling
-or adjacency.
+or adjacency. Because that changes every rating around them, `ratings` names the outermost
+components with the utility role (JSON `architecture.utility`), and `architecture worst` marks them.
 
 #### 9.2.3 Data stores
 
@@ -745,7 +746,10 @@ Teams express the intended architecture as rules in `architecture.rules`:
 - **Layers** (shorthand for a set of undesirable dependencies): an ordered list of path regular
   expressions, top layer first, where a layer may only depend on layers below it.
 
-Cyclic dependencies between components are flagged automatically.
+Cyclic dependencies between components are flagged automatically. Without rules or layers,
+dependency direction is not checked: `ratings` says so under the architecture rating, and
+`architecture findings` and `architecture_get_findings` give `rules: 0` with a `note`, so that no
+findings is not read as a clean layering.
 
 In a change check, Open Axis builds the edges of changed modules at the base revision and in the
 working tree and classifies every edge whose weight changed, in this order of precedence:
@@ -1534,7 +1538,7 @@ desktop app) or an `mcpServers` entry, and exits.
 | `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind and LOC, and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
 | `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated`; `flat`: directories over the code-breakdown limit with their loose files and severity |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity |
 | `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, and the dependencies between the groups with what entanglement would mark |
 
 ### 12.7 Plugin: skills and agents

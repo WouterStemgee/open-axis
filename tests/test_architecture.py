@@ -464,3 +464,41 @@ def test_mcp_results_say_which_revision_they_describe(git_repo: GitRepo) -> None
     content = response["result"]["structuredContent"]
     assert len(content["revision"]) >= 40
     assert content["uncommitted_changes"] is True
+
+
+def test_ratings_state_the_utility_role_and_unchecked_direction(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _repo(git_repo)
+
+    assert main(["-C", str(repo), "ratings"]) == 0
+    text = capsys.readouterr().out
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == 0
+    ratings = json.loads(capsys.readouterr().out)["architecture"]
+    assert main(["-C", str(repo), "architecture", "findings"]) == 0
+    findings = json.loads(capsys.readouterr().out)
+
+    assert (ratings["utility"], ratings["rules"]) == (["src/shared"], 0)
+    assert "  utility role (architecture.utility): src/shared\n" in text
+    assert "  dependency direction: not checked" in text
+    assert (findings["rules"], findings["note"].startswith("no architecture.rules")) == (0, True)
+
+
+def test_configured_rules_are_counted_and_the_note_goes(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = (
+        '[project]\nsource_roots = ["src"]\n\n[architecture]\n'
+        'layers = ["^src/api/", "^src/service/"]\n'
+        'rules = [{ from = "^src/db/", to = "^src/api/" }]\n'
+    )
+    repo = git_repo({**FILES, "open-axis.toml": config})
+
+    assert main(["-C", str(repo), "ratings"]) == 0
+    text = capsys.readouterr().out
+    assert main(["-C", str(repo), "architecture", "findings"]) == 0
+    findings = json.loads(capsys.readouterr().out)
+
+    assert "  dependency direction: 2 rules\n" in text
+    assert findings["rules"] == 2
+    assert "note" not in findings
