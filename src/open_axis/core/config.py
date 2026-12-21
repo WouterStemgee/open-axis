@@ -74,7 +74,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "maintainability": {"component_depth": 1},
     "architecture": {
-        "utility": ["(^|/)(common|core|shared|utils?|libs?|helpers?|framework)(/|$)"],
+        "utility": ["(^|/)(common|shared|utils?|libs?|helpers?|framework)(/|$)"],
         "rules": [],
         "layers": [],
         "components": [],
