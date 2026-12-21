@@ -314,6 +314,60 @@ def test_tests_count_once_they_are_not_neutral() -> None:
     assert _rules(snapshot, Settings(neutral=("types",))) == ["architecture/mixed-roles"]
 
 
+def _mixed_components(directory: str = "src/components/taxes") -> dict[str, str]:
+    views = {f"{directory}/V{index}.tsx": _component(f"V{index}") for index in range(5)}
+    return {
+        **views,
+        f"{directory}/a.ts": "export const f = (x: number) => x;\n",
+        f"{directory}/b.ts": "export function useB() { return 1; }\n",
+    }
+
+
+def _hooks(directory: str) -> dict[str, str]:
+    return {
+        f"{directory}/useOne.ts": "export function useOne() { return 1; }\n",
+        f"{directory}/useTwo.ts": "export function useTwo() { return 2; }\n",
+    }
+
+
+def _advice(snapshot: Snapshot) -> str:
+    found = roles.findings(snapshot, SETTINGS)
+    return next(f.message for f in found if f.rule == "architecture/mixed-roles").split(". ")[-1]
+
+
+def test_a_role_first_repository_is_told_to_use_its_role_directory() -> None:
+    flat = _snapshot({**_mixed_components(), **_hooks("src/hooks")})
+    nested = _snapshot({**_mixed_components(), **_hooks("src/hooks/plan")})
+
+    assert _advice(flat) == (
+        "Move the model files into src/hooks/, where this repository keeps them (src/hooks)."
+    )
+    assert _advice(nested) == (
+        "Move the model files into src/hooks/taxes/, where this repository keeps them (src/hooks)."
+    )
+
+
+def test_a_repository_that_nests_model_code_in_features_is_told_to_nest() -> None:
+    snapshot = _snapshot(
+        {
+            **_mixed_components(),
+            **_hooks("src/hooks"),
+            **_hooks("src/components/plan/model"),
+        }
+    )
+
+    assert _advice(snapshot) == (
+        "Move the model files into a subdirectory such as model/, a name this repository already "
+        "uses (src/components/plan/model)."
+    )
+
+
+def test_a_utility_directory_is_not_a_role_directory() -> None:
+    snapshot = _snapshot({**_mixed_components(), **_hooks("src/lib")})
+
+    assert _advice(snapshot).startswith("Move the model files into a subdirectory such as ")
+
+
 # -- the module rule ---------------------------------------------------------------------------
 
 
