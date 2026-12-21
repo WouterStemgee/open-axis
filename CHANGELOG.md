@@ -45,7 +45,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 - **Published test vectors are not secrets.** The HOTP and TOTP seeds of RFC 4226 and RFC 6238 no
   longer raise `security/secret` or `hardcoded-credential`.
-
 ### Fixed
 
 - **Deliberate empty catches.** `reliability/open-axis/swallowed-exception` no longer reports a
