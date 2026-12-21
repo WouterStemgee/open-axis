@@ -307,6 +307,18 @@ Definitions that depend on the language:
 - **Parameters** are the declared parameters of a unit, excluding a leading receiver parameter
   (`self`, `cls`, `this`, `&self`, `&mut self`). A variadic parameter counts as one. Type parameters
   do not count.
+- **Unit size** is a unit's LOC, except in TSX and JSX files (`.tsx`, `.jsx`), where it leaves out
+  the unit's lines of code that hold only JSX markup: opening, closing and self-closing tags,
+  attributes whose values are string literals or bare names, element text, and expression
+  containers that hold only a bare name or member access (`{user.name}`), a spread of one
+  (`{...props}`), a string or number literal (`{" "}`) or a comment. Every other line counts: a
+  line with code outside JSX, or with a container that holds more (a call, an operator, a
+  ternary, `&&`, an arrow function, `.map(`), or with the punctuation that closes one (`))}`).
+  The reference extractor's JSX tokenizer decides what is markup, whichever reader counted the
+  file's lines ([ADR 0029](adr/0029-tsx-unit-size-counts-logic-lines.md)). Only the unit size
+  changes: the unit's LOC, the file's LOC, volume and duplication stay as above, and a unit's
+  weight in every risk profile and finding stays its LOC. The fixtures `markup.tsx` and
+  `logic.tsx` give each unit's LOC and `markup`, the lines that unit size leaves out.
 
 ## 9. Quality models
 
@@ -334,7 +346,7 @@ onto the maintainability sub-characteristics, and combined into one rating.
 | Property | Level | Measures | Rated |
 |---|---|---|---|
 | Duplication | system | share of redundant LOC in clones | yes |
-| Unit size | unit | LOC per unit | yes, by risk profile |
+| Unit size | unit | LOC per unit; in TSX and JSX without lines of only markup ([§8](#8-language-support)) | yes, by risk profile |
 | Unit complexity | unit | McCabe complexity per unit | yes, by risk profile |
 | Unit interfacing | unit | parameters per unit | yes, by risk profile |
 | Module coupling | module | fan-in per module | yes, by risk profile |
@@ -362,7 +374,9 @@ Each unit (or module, for module coupling) gets a risk category from its metric 
 These category edges are the ones used in published maintainability guidance and literature
 ([§21](#21-references)). The **risk profile** of a property is the percentage of the system's
 production LOC in units (or modules) of each category. LOC outside units counts in no unit profile.
-For module coupling, a module's weight is its LOC.
+A unit's weight is its LOC in all three unit profiles, also when its unit size leaves out JSX
+markup ([§8](#8-language-support)): the markup lines are still code of the unit. For module
+coupling, a module's weight is its LOC.
 
 #### 9.1.3 Duplication
 

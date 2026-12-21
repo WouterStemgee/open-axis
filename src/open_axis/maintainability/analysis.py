@@ -508,10 +508,16 @@ def unit_finding(snapshot: Snapshot, path: str, unit: Unit, prop: str) -> Findin
         ),
         measure=Measure(METRIC_OF[prop], value, edges[0]),
         weight=unit.loc / total_loc if total_loc else 0.0,
-        message=(
-            f"{unit.name} has {value} {_METRIC_LABEL[prop]}; the guideline is at most {edges[0]}."
-        ),
+        message=f"{unit.name} has {_measured(unit, prop)}; the guideline is at most {edges[0]}.",
     )
+
+
+def _measured(unit: Unit, prop: str) -> str:
+    """The metric in words, saying how many lines of JSX markup unit size left out."""
+    measured = f"{metric_value(unit, prop)} {_METRIC_LABEL[prop]}"
+    if prop == "unit_size" and unit.markup:
+        return f"{measured} besides {unit.markup} lines of JSX markup"
+    return measured
 
 
 def module_coupling_findings(snapshot: Snapshot) -> list[Finding]:

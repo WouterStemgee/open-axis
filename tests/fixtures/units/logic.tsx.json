@@ -1,0 +1,77 @@
+{
+  "loc": 30,
+  "units": [
+    {
+      "name": "HoldingList",
+      "start_line": 7,
+      "end_line": 33,
+      "loc": 21,
+      "mccabe": 5,
+      "parameters": 1,
+      "markup": 2
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 11,
+      "end_line": 11,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 1,
+      "markup": 0
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 11,
+      "end_line": 11,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0,
+      "markup": 0
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 17,
+      "end_line": 17,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 2,
+      "markup": 0
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 20,
+      "end_line": 20,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 1,
+      "markup": 0
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 24,
+      "end_line": 28,
+      "loc": 5,
+      "mccabe": 1,
+      "parameters": 1,
+      "markup": 3
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 30,
+      "end_line": 30,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0,
+      "markup": 0
+    },
+    {
+      "name": "Details",
+      "start_line": 35,
+      "end_line": 37,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 1,
+      "markup": 0
+    }
+  ]
+}

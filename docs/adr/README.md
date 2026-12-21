@@ -47,4 +47,5 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0026](0026-cycle-free-role-aware-splits.md) | Propose splits without new cycles, by role, and from the user's seeds | Accepted |
 | [0027](0027-core-is-not-a-utility-by-default.md) | `core` is not a utility by default | Accepted |
 | [0028](0028-file-roles-in-the-change-check.md) | Report the file-role rules in the change check and the stop hook | Accepted |
+| [0029](0029-tsx-unit-size-counts-logic-lines.md) | Unit size in TSX and JSX counts logic lines, not markup | Accepted |
 | [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |

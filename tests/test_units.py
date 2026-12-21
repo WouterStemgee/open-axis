@@ -9,7 +9,8 @@ from pathlib import Path
 import lizard
 import pytest
 
-from open_axis.maintainability.units import extract
+from open_axis.maintainability.maintainability import LocatedUnit, risk_profile
+from open_axis.maintainability.units import Unit, extract
 
 FIXTURES = Path(__file__).parent / "fixtures" / "units"
 SOURCES = sorted(path for path in FIXTURES.iterdir() if path.suffix != ".json")
@@ -21,7 +22,9 @@ def test_units_match_the_fixture(source: Path) -> None:
     facts = extract(source.name, source.read_text(encoding="utf-8"))
 
     assert facts.loc == expected["loc"]
-    assert [dataclasses.asdict(unit) for unit in facts.units] == expected["units"]
+    # `markup` (JSX markup lines, SPEC §8) is left out of a fixture outside TSX and JSX: it is 0.
+    units = [{"markup": 0, **unit} for unit in expected["units"]]
+    assert [dataclasses.asdict(unit) for unit in facts.units] == units
 
 
 # Where Open Axis reads a file differently from Lizard, on purpose: in sample.tsx Lizard reads the
@@ -217,3 +220,64 @@ def test_an_apostrophe_in_jsx_text_does_not_fold_the_rest_of_the_file_into_one_u
     }
 
     assert units == {"Privacy": (1, 9, 1), "Short": (11, 13, 1), "After": (15, 20, 2)}
+
+
+COMPONENT = (
+    "export function Card({ title, items }) {\n"
+    "  return (\n"
+    '    <section className="card">\n'
+    "      <h2>{title}</h2>\n"
+    "      <p>{items.length}</p>\n"
+    "      <p>{items.length > 0 ? 'some' : 'none'}</p>\n"
+    "    </section>\n"
+    "  );\n"
+    "}\n"
+)
+
+
+# Analysis reads a TSX file with the TypeScript reader and a JSX file with the JavaScript one
+# (`source.ts`, `source.js`); they count the markup lines the JSX reader leaves out.
+@pytest.mark.parametrize(
+    ("name", "reader", "expected"),
+    [
+        ("a.tsx", None, (8, 3, 5)),
+        ("a.jsx", None, (8, 3, 5)),
+        ("a.tsx", "source.ts", (9, 4, 5)),
+        ("a.jsx", "source.js", (9, 4, 5)),
+    ],
+)
+def test_unit_size_leaves_out_lines_that_hold_only_jsx_markup(
+    name: str, reader: str | None, expected: tuple[int, int, int]
+) -> None:
+    (unit,) = extract(name, COMPONENT, reader).units
+
+    assert (unit.loc, unit.markup, unit.size) == expected
+
+
+@pytest.mark.parametrize("name", ["markup.tsx", "logic.tsx"])
+def test_unit_size_does_not_depend_on_the_reader_that_counted_the_lines(name: str) -> None:
+    text = (FIXTURES / name).read_text(encoding="utf-8")
+
+    def sizes(reader: str | None) -> dict[str, int]:
+        units = extract(name, text, reader).units
+        return {unit.name: unit.size for unit in units if unit.name != "(anonymous)"}
+
+    assert sizes("source.ts") == sizes(None)
+
+
+def test_unit_size_is_the_unit_loc_outside_tsx_and_jsx() -> None:
+    (unit,) = extract("a.js", COMPONENT).units
+
+    assert (unit.markup, unit.size) == (0, unit.loc)
+
+
+def test_markup_moves_a_unit_into_a_lower_size_category_but_keeps_its_weight() -> None:
+    # HoldingCard in markup.tsx: 31 LOC, 27 of them markup only (ADR 0029).
+    card = Unit("HoldingCard", 7, 45, loc=31, mccabe=11, parameters=1, markup=27)
+    units = [LocatedUnit("markup.tsx", "typescript", card)]
+
+    size = risk_profile(units, "unit_size", (15, 30, 60), 62)
+    complexity = risk_profile(units, "unit_complexity", (5, 10, 25), 62)
+
+    assert size == {"moderate": 0.0, "high": 0.0, "very_high": 0.0}
+    assert complexity == {"moderate": 0.0, "high": 50.0, "very_high": 0.0}

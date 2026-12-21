@@ -68,6 +68,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   lockfile's transitive production dependencies, as `pnpm audit` does. Their licenses still count
   only with `open_source.transitive = true`, and no other dimension counts them. Repositories with
   vulnerable transitive dependencies get new findings (ADR 0032).
+- **Unit size in TSX and JSX counts logic, not markup: TSX and JSX unit size ratings change.** A
+  line of a `.tsx` or `.jsx` unit that holds only JSX markup (tags, attributes with string values
+  or bare names, element text, `{name}` or `{a.b}` containers) no longer counts towards the
+  unit's size; a line with a call, an operator, a ternary, `&&`, an arrow function or `.map(` in
+  it still does. Before, a component of 50 lines of markup rated like 50 lines of branching code.
+  File LOC, volume, duplication, complexity and parameters do not change, and a unit's weight in
+  risk profiles and findings stays its LOC. A unit-size finding's message says how many lines of
+  markup it left out. On a 95k-LOC monorepo unit size went from 2.4 (high 23.5%, very high 7.0%)
+  to 3.5 (high 20.4%, very high 2.7%) and maintainability from 3.4 to 3.6 (ADR 0029).
 - **`core` no longer gets the utility role by default.** The default `architecture.utility`
   pattern dropped `core`, which names a project's domain as often as its shared base. Edges into a
   `core` directory now count as coupling, so ratings of repositories with one may change a little.

@@ -10,16 +10,19 @@ from open_axis.core.model import UNIT_PROPERTIES, Model
 from open_axis.core.rating import PERCENT, Risk, geometric_mean, mean, rate, risk_category
 from open_axis.maintainability.units import Unit
 
+# The metric each unit property measures, as findings name it, and the unit attribute that holds
+# it: unit size is the unit's LOC without lines that hold only JSX markup (SPEC §8).
 METRIC_OF: dict[str, str] = {
     "unit_size": "loc",
     "unit_complexity": "mccabe",
     "unit_interfacing": "parameters",
 }
+_ATTRIBUTE_OF = {"unit_size": "size", "unit_complexity": "mccabe", "unit_interfacing": "parameters"}
 
 
 def metric_value(unit: Unit, prop: str) -> int:
     """Return the metric of a unit for a unit property."""
-    value: int = getattr(unit, METRIC_OF[prop])
+    value: int = getattr(unit, _ATTRIBUTE_OF[prop])
     return value
 
 

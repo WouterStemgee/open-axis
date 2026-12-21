@@ -35,7 +35,8 @@ RULES: dict[str, Rule] = {
             "maintainability/unit-size",
             "maintainability",
             "Unit size",
-            "A unit (function, method, constructor) with more than 15 lines of code.",
+            "A unit (function, method, constructor) with more than 15 lines of code. In TSX "
+            "and JSX, lines that hold only JSX markup do not count.",
             "Split the unit into smaller units that each do one thing, named after what they do.",
         ),
         Rule(
