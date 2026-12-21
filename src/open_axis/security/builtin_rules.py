@@ -9,7 +9,7 @@ the CWE benchmark gives a finding its score (SPEC §9.3.3).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,6 +43,8 @@ class Rule:
     unless: tuple[re.Pattern[str], ...] = ()
     requires: tuple[re.Pattern[str], ...] = ()  # must also appear somewhere on the line
     files: re.Pattern[str] | None = None  # only files whose path matches
+    # Clears a match from the lines around it: the file and the 1-based line number.
+    cleared: Callable[[SourceFile, int], bool] | None = None
 
     @property
     def rule_id(self) -> str:
@@ -59,6 +61,13 @@ class Rule:
         return (self.files is None or bool(self.files.search(source.path))) and self.matches(
             source.language, line
         )
+
+    def reports(self, source: SourceFile, number: int) -> bool:
+        """Whether the rule reports a line, its surroundings considered."""
+        line = source.lines[number - 1] if number <= len(source.lines) else ""
+        if not self.applies(source, line):
+            return False
+        return self.cleared is None or not self.cleared(source, number)
 
     def _hit(self, language: str, line: str) -> re.Match[str] | None:
         """The first match of the language's patterns on the line."""
@@ -281,6 +290,7 @@ RULES: tuple[Rule, ...] = (
             PYTHON: _p(r"^\s*except\b[^:]*:\s*pass\s*$"),  # a comment saying why clears it
             SCRIPT: _p(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"),
         },
+        cleared=lambda source, number: _deliberate(source, number),  # noqa: PLW0108 - defined below
     ),
 )
 RULES_BY_ID = {rule.rule_id: rule for rule in RULES}
@@ -357,9 +367,48 @@ def _hits(source: SourceFile, rules: list[Rule]) -> list[Hit]:
     """Each rule that reports a code line of the file, line by line."""
     found: list[Hit] = []
     for number in sorted(source.code_lines):
-        text = source.lines[number - 1] if number <= len(source.lines) else ""
-        found += [(rule, source, number) for rule in rules if rule.applies(source, text)]
+        found += [(rule, source, number) for rule in rules if rule.reports(source, number)]
     return found
+
+
+# -- swallowed exceptions ----------------------------------------------------------------------
+
+_STRING = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`")
+_COMMENT_START = re.compile(r"^\s*(?://|/\*|\*|#)")
+_TRAILING_COMMENT = re.compile(r"(?://|/\*|#).*$")
+_TRY = re.compile(r"^\s*try\b")
+
+
+def _deliberate(source: SourceFile, number: int) -> bool:
+    """An empty catch that is not code (inside a string on its line, such as an inline script)
+    or that a comment explains: after it on its line, on the line above, or on the line above
+    the `try` it closes (SPEC §9.4)."""
+    line = source.lines[number - 1]
+    rule = RULES_BY_ID["reliability/open-axis/swallowed-exception"]
+    if not rule.matches(source.language, _STRING.sub('""', line)):
+        return True
+    return _explained(source.lines, number)
+
+
+def _explained(lines: Sequence[str], number: int) -> bool:
+    line = lines[number - 1]
+    if _TRAILING_COMMENT.search(_STRING.sub('""', line).split("catch", 1)[-1]):
+        return True
+    opened = _try_line(lines, number)
+    return any(_COMMENT_START.match(lines[at - 2]) for at in {number, opened} if at > 1)
+
+
+def _try_line(lines: Sequence[str], number: int) -> int:
+    """The line of the `try` an empty catch closes: the nearest one above at the same indent."""
+    indent = _indent(lines[number - 1])
+    for at in range(number, 0, -1):
+        if _TRY.match(lines[at - 1]) and _indent(lines[at - 1]) <= indent:
+            return at
+    return number
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
 
 
 def _fingerprints(hits: list[Hit], sources: list[SourceFile]) -> list[str]:

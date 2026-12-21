@@ -218,3 +218,41 @@ def test_scan_reports_code_lines_only_with_stable_fingerprints() -> None:
 def test_disabled_rules_are_skipped() -> None:
     source = SourceFile("a.py", "python", ["eval(x)"], frozenset({1}))
     assert scan([source], "security", frozenset({"security/open-axis/code-injection"})) == []
+
+
+_SWALLOWED = "reliability/open-axis/swallowed-exception"
+
+
+def _swallowed(language: str, code: str) -> list[int]:
+    lines = code.split("\n")
+    source = SourceFile("a", language, lines, frozenset(range(1, len(lines) + 1)))
+    return [finding.location.start_line for finding in scan([source], "reliability")]
+
+
+@pytest.mark.parametrize(
+    ("code", "flagged"),
+    [
+        ("try { a(); } catch {}", [1]),
+        ("try { a(); } catch {} // storage a private window blocks", []),
+        ("// storage a private window blocks\ntry { a(); } catch {}", []),
+        (
+            "function f() {\n  // best effort: reporting must never throw\n"
+            "  try {\n    a();\n  } catch {}\n}",
+            [],
+        ),
+        ("function f() {\n  try {\n    a();\n  } catch {}\n}", [4]),
+        ("const s = `(function(){try{go()}catch(e){}})()`;", []),
+        ("const s = `catch {}`; try { a(); } catch {}", [1]),
+    ],
+)
+def test_a_catch_that_says_why_or_is_not_code_is_not_swallowed(
+    code: str, flagged: list[int]
+) -> None:
+    assert _swallowed("typescript", code) == flagged
+
+
+def test_a_python_except_explained_on_the_line_above_is_not_swallowed() -> None:
+    explained = "try:\n    a()\n# absent is fine\nexcept KeyError: pass\n"
+    silent = "try:\n    a()\nexcept KeyError: pass\n"
+
+    assert (_swallowed("python", explained), _swallowed("python", silent)) == ([], [3])

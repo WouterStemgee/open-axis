@@ -31,6 +31,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **Deliberate empty catches.** `reliability/open-axis/swallowed-exception` no longer reports a
+  `catch {}` or `except …: pass` that a comment explains on the line above it or above its `try`,
+  or after it on its line (before, only Python's same-line comment counted), nor one inside a
+  string, such as an inline script in a template literal.
 - **Open-source health no longer shows stars it has not earned.** Without network access only
   management and sometimes license are measured, yet the rating read `5.5 (5★)`; with `--network`
   the same repository rated 4.2. A rating that leaves out a rated dimension is now partial: text

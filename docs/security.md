@@ -86,7 +86,9 @@ A hard-coded credential is flagged only when all of these hold:
 - the value is not a placeholder, a path, a URL, a pattern or a template;
 - the value contains a digit, or a symbol other than `-` and `_`.
 
-A swallowed exception (`except KeyError: pass`) is not flagged when a comment on the line says why.
+A swallowed exception (`except KeyError: pass`, `catch {}`) is not flagged when a comment says why:
+after it on its line, on the line above it, or on the line above the `try` it closes. Nor is an
+empty catch inside a string on its line, such as an inline script a page writes into its HTML.
 
 ## Scope
 
