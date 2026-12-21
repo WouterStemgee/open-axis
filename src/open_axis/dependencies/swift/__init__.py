@@ -1,7 +1,7 @@
 """Swift: targets, imports and references to declarations of the same module (SPEC §9.2.1).
 
 A Swift file imports no other files: every file of a module (a Swift package target, or the
-folder of an app in an Xcode project, see `swift_targets`) sees every top-level declaration of
+folder of an app in an Xcode project, see `targets`) sees every top-level declaration of
 the module, and `import X` brings in module `X`. So a name a file uses refers, in this order, to a
 declaration of its own, to the one file of its module that declares it at the top level, or to
 the one file of an imported module of the repository that does. A name declared in several files,
@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 
 from open_axis.dependencies.graph import Reference
-from open_axis.dependencies.swift_names import KEYWORDS, SYSTEM_MODULES
-from open_axis.dependencies.swift_targets import Target, targets
-from open_axis.dependencies.swift_text import Token, blank, tokens
+from open_axis.dependencies.swift.names import KEYWORDS, SYSTEM_MODULES
+from open_axis.dependencies.swift.targets import Target, targets
+from open_axis.dependencies.swift.text import Token, blank, tokens
 from open_axis.dependencies.syntax import Import, ModuleSyntax, Use
 
 LANGUAGES = ("swift",)
@@ -128,12 +128,15 @@ class _Reader:
             self.opens_type = keyword in _TYPES
         if keyword in _DECLARATIONS:
             self._declaration(index + 1)
-        elif keyword == "case" and self.bodies and self.bodies[-1]:
+        elif keyword in _STATEMENTS:
+            _STATEMENTS[keyword](self, index)
+
+    def _case(self, index: int) -> None:
+        if self.bodies and self.bodies[-1]:
             self._enum_cases(index + 1)
-        elif keyword == "for":
-            self.since = []
-        elif keyword == "in":
-            self._parameters(index)
+
+    def _for(self, _index: int) -> None:
+        self.since = []
 
     def _declaration(self, index: int) -> None:
         """The name after `func`, `let`, `struct` and the like, or the names of `let (a, b)`."""
@@ -243,6 +246,14 @@ class SwiftResolver:
             and item.source not in SYSTEM_MODULES
             and not item.source.startswith("_")
         }
+
+
+# Keywords that start what binds names: enum cases, `for` loops, and parameters before `in`.
+_STATEMENTS: dict[str, Callable[[_Reader, int], None]] = {
+    "case": _Reader._case,
+    "for": _Reader._for,
+    "in": _Reader._parameters,
+}
 
 
 @dataclass

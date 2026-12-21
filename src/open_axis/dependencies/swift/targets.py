@@ -21,7 +21,7 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 
-from open_axis.dependencies.swift_text import blank
+from open_axis.dependencies.swift.text import blank
 
 _TARGET = re.compile(r"\.(target|executableTarget|testTarget|macro)\s*\(")
 _NAME = re.compile(r'\bname\s*:\s*"([^"]+)"')
