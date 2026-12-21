@@ -230,6 +230,29 @@ define = [
 
 A defined role wins over what the source text says. SPEC §9.2.9 has the full rules.
 
+## Check dependency direction
+
+Without rules, Open Axis checks only cycles between top-level components; `ratings` and
+`architecture findings` say that direction is not checked. Write the direction down in
+`open-axis.toml`:
+
+```toml
+[architecture]
+layers = ["^apps/", "^packages/server/", "^packages/db/", "^packages/core/"]   # top first
+rules = [
+  { from = "^apps/web/", to = "^packages/(server|db)/", reason = "the web app talks to the API" },
+  { from = "^packages/core/", to_package = "^(react|next|@nestjs/.*|drizzle-orm|postgres)$", reason = "the domain stays framework-free" },
+  { from_role = "logic", to_package = "^react$", reason = "logic stays out of React" },
+  { from_role = "component", to_role = "adapter", reason = "views don't do I/O" },
+]
+```
+
+`from` and `to` match module paths, `to_package` the name of an imported external package
+(`react`, `@nestjs/common`), and `from_role` and `to_role` the file roles above. Each dependency a
+rule forbids is an `architecture/undesirable-dependency` finding; `open-axis architecture findings`
+lists them with their lines, and the change check reports the ones a change adds. SPEC §9.2.7 has
+the details.
+
 ## Seeing the result
 
 `open-axis architecture internal` lists the top-level components, and

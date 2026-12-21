@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from open_axis.architecture import architecture_rules, breakdown, drift
+from open_axis.architecture import breakdown, drift
+from open_axis.assessment.system import architecture_rules_of, role_lookup
 from open_axis.core import git
 from open_axis.core.config import Config
 from open_axis.core.findings import SECRET_RULE, Finding
@@ -284,10 +285,10 @@ def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None
     changed = {item.path for item in change.files} | {
         item.base_path for item in change.files if item.base_path
     }
-    rules = architecture_rules.rules_from(
-        config.get("architecture", "rules"), config.get("architecture", "layers")
-    )
-    found = drift.drift(renames, changed, drift.Sides(*check.sides, rules))
+    rules = architecture_rules_of(config)
+    settings = role_settings(config)
+    roles = (role_lookup(check.sides[0], settings), role_lookup(check.sides[1], settings))
+    found = drift.drift(renames, changed, drift.Sides(*check.sides, rules, roles))
     worse, better = drift.findings(found)
     loose, tidied = breakdown.findings(change, check.sides)
     mixing, sorted_out = mixed.change_findings(check.touched)

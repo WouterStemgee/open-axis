@@ -1,0 +1,6 @@
+[architecture]
+rules = [
+  { from = "^packages/core/", to_package = "^(react|next|@nestjs/.*|drizzle-orm|postgres)$", reason = "the domain stays framework-free" },
+  { from_role = "logic", to_package = "^react$", reason = "logic stays out of React" },
+  { from_role = "component", to_role = "adapter", reason = "views don't do I/O" },
+]

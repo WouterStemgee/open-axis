@@ -92,9 +92,11 @@ RULES: dict[str, Rule] = {
             "architecture/undesirable-dependency",
             "architecture",
             "Undesirable dependency",
-            "A dependency that an architecture rule or layer in open-axis.toml forbids.",
+            "A dependency on a module, or an import of an external package, that an architecture "
+            "rule or layer in open-axis.toml forbids.",
             "Route the call through the component the rule allows, or move the code to the side "
-            "of the boundary where it belongs. If the rule is out of date, change the rule.",
+            "of the boundary where it belongs; for a package, put the code that needs it behind "
+            "an interface in an outer layer. If the rule is out of date, change the rule.",
         ),
         Rule(
             "architecture/cyclic-dependency",

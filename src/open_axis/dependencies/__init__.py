@@ -156,6 +156,27 @@ def _resolve_all(
         for reference in resolver.references(path):
             graph.add(path, reference)
         graph.external[path] = resolver.externals(path)
+        graph.external_lines[path] = import_lines(syntaxes[path], graph.external[path])
+
+
+_PACKAGE_SEPARATORS = ("/", ".", "::", "\\")
+
+
+def import_lines(syntax: ModuleSyntax, packages: Iterable[str]) -> dict[str, int]:
+    """The first line of an import of each package, for the packages an import statement names
+    (the package itself or a module below it)."""
+    found = {package: _first_import(syntax, package) for package in packages}
+    return {package: line for package, line in found.items() if line is not None}
+
+
+def _first_import(syntax: ModuleSyntax, package: str) -> int | None:
+    below = tuple(f"{package}{separator}" for separator in _PACKAGE_SEPARATORS)
+    lines = (
+        item.line
+        for item in syntax.imports
+        if item.source == package or item.source.startswith(below)
+    )
+    return min(lines, default=None)
 
 
 def _group(language: str) -> str:

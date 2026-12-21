@@ -173,15 +173,16 @@ def _findings(analysis: _Analysis) -> Tool:
         if not isinstance(limit, int):
             raise ToolError("limit must be an integer")
         config, snapshot, _ = analysis.run()
-        rules = architecture_rules_of(config)
+        rules = architecture_rules_of(config, snapshot)
         view = findings_view(snapshot.graph(), rules, snapshot.component_of, path=path, limit=limit)
         mixed = mixed_view(snapshot, role_settings(config), path)
         return view | breakdown.flat_view(snapshot, path) | mixed
 
     return _tool(
         ("architecture_get_findings", "Architecture: dependencies and directory layout"),
-        "Module dependencies that an architecture rule forbids or that are part of a cycle "
-        "between top-level components, with the components they connect and the call-site lines; "
+        "Module dependencies and external package imports that an architecture rule forbids, "
+        "and module dependencies on a cycle between top-level components, with the components "
+        "they connect and the call-site lines; "
         "directories with more loose files than the code-breakdown guideline, most first; and "
         "directories that mix view files (components, styles) with model files (hooks, logic, "
         "I/O adapters), with the files to move.",

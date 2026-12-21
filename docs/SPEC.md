@@ -781,8 +781,34 @@ Teams express the intended architecture as rules in `architecture.rules`:
 
 - **Undesirable dependencies**: `{ from = "<regex>", to = "<regex>", type = "CODE_CALL", bidirectional = false, reason = "…" }`,
   where `from` and `to` are regular expressions matched against repository-relative module paths.
+  `from_role` and `to_role` name a file role ([§9.2.9](#929-file-roles)), built in or defined in
+  `roles.define`, that the module at that end must have; with a path as well, both must hold. A
+  rule has `from` or `from_role` (or both), and `to` or `to_role` (or both).
+- **Forbidden packages**: `to_package = "<regex>"` instead of `to` and `to_role` forbids the
+  modules that `from` and `from_role` match to import an external package whose name the
+  expression matches ([ADR 0030](adr/0030-rules-on-packages-and-roles.md)). Package names are
+  the ones the dependency graph records as external dependencies ([§9.2.1](#921-dependency-graph)):
+  the npm package (`react`, `@nestjs/common`, not `react/jsx-runtime`), the top-level Python
+  package, the Go module, the crate, and so on. Such a rule goes one way (`bidirectional` must be
+  false). Examples:
+
+  ```toml
+  rules = [
+    { from = "^packages/core/", to_package = "^(react|next|@nestjs/.*|drizzle-orm|postgres)$", reason = "the domain stays framework-free" },
+    { from_role = "logic", to_package = "^react$", reason = "logic stays out of React" },
+    { from_role = "component", to_role = "adapter", reason = "views don't do I/O" },
+  ]
+  ```
 - **Layers** (shorthand for a set of undesirable dependencies): an ordered list of path regular
   expressions, top layer first, where a layer may only depend on layers below it.
+
+A malformed rule is a configuration error that names it (`architecture.rules[2].to_role: unknown
+role 'adaptor'`). The first rule that forbids a dependency gives its finding. A forbidden package
+import is an `architecture/undesirable-dependency` finding on the importing component and the
+package (its fingerprint's target component is the package name), at the first line of the
+module that imports it, weighing one reference per importing module; in `architecture findings`
+and `architecture_get_findings` its `target` and `target_component` are the package name and
+`external` is true.
 
 Cyclic dependencies between components are flagged automatically. Without rules or layers,
 dependency direction is not checked: `ratings` says so under the architecture rating, and
@@ -794,7 +820,7 @@ working tree and classifies every edge whose weight changed, in this order of pr
 
 | Qualification | When |
 |---|---|
-| `UNDESIRABLE` | the edge matches a rule |
+| `UNDESIRABLE` | the edge matches a rule, read with the file roles of its own version; a forbidden package import counts as an edge from the importing module to the package, of weight 1 |
 | `CYCLIC` | the edge is part of a cycle between top-level components ([§4](#4-concepts-and-definitions)) |
 | `BYPASSED_GATEWAY` | at the base revision, the target component receives at least 80% of its incoming references (at least 5 of them) through at most 3 entry modules, and the edge targets a different module |
 | `NEW` | no edge existed between the two components, in that direction, at the base revision |
@@ -1742,7 +1768,7 @@ desktop app) or an `mcpServers` entry, and exits.
 | `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind and LOC, and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
 | `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move |
 | `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
 
 ### 12.7 Plugin: skills and agents
@@ -1892,6 +1918,7 @@ component_depth = 1              # top-level components (§4)
 [architecture]
 utility = ['(^|/)(common|shared|utils?|libs?|helpers?|framework)(/|$)']
 rules = []                       # [{ from = "^src/ui/", to = "^src/db/", reason = "UI goes through services" }]
+                                 # [{ from_role = "logic", to_package = "^react$" }] (§9.2.7)
 layers = []                      # ["^src/ui/", "^src/services/", "^src/db/"]
 components = []                  # [{ name = "api", include = ["src/api/"], exclude = [] }]
 groups = []                      # [{ name = "frontend", include = ["web/", "mobile/"] }]
@@ -1962,7 +1989,8 @@ enabled = false                  # §16
 `exclude` lists of components, groups and defined roles are gitignore-style globs ([§6.2](#62-categories)); a glob
 that does not compile is a configuration error. `architecture.utility`,
 `architecture.rules`, `architecture.layers` and `open_source.blocklist` are regular expressions
-matched against repository-relative paths (or package names, for the blocklist), and
+matched against repository-relative paths (or package names, for the blocklist and a rule's
+`to_package`), and
 `roles.io_modules` against import specifiers.
 
 **Precedence.** Command-line flags, then environment variables, then the configuration file, then
