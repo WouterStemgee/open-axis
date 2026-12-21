@@ -184,6 +184,7 @@ each uses only subpackages further down the table:
 | `assessment` | Whole-system analysis, the change check and the questions agents ask ([§11](#11-change-check)) |
 | `security` | The findings-based models: security and reliability ([§9.3](#93-security), [§9.4](#94-reliability)) |
 | `triage` | The triage ledger, finding activity and prioritised findings ([§10.4](#104-statuses-and-triage)) |
+| `roles` | File roles and the findings on them ([§9.2.9](#929-file-roles)) |
 | `architecture` | The architecture model ([§9.2](#92-architecture)) |
 | `open_source` | The open-source health model and the data it looks up ([§9.5](#95-open-source-health)) |
 | `maintainability` | The maintainability model and the analysis of source files it rests on ([§9.1](#91-maintainability)) |
@@ -883,6 +884,82 @@ The proposal sees structure and vocabulary, not intent. The split benchmark
 subdirectories of open-source packages and groupings of this repository made by hand. Moving files
 changes import paths, which a library may publish as API; review each group before acting on it.
 
+#### 9.2.9 File roles
+
+Every file gets a **role** ([ADR 0025](adr/0025-file-roles.md)), read from its path, its category
+and, for JavaScript and TypeScript, its source text; nothing is type-checked or run. A file gets
+the first role that applies:
+
+1. `test` for test code ([§6.2](#62-categories)); `story` for `*.stories.*` and `*.story.*`;
+2. the first role of `roles.define` whose `include` globs match it and `exclude` globs do not;
+3. `style` for a stylesheet (`.css`, `.scss`, `.sass`, `.less`, `.styl`); `i18n` for a message
+   catalogue: a `.po`, `.pot`, `.arb`, `.xlf` or `.xliff` file, or a data, JavaScript or
+   TypeScript file below a directory named `locales`, `locale`, `i18n`, `l10n`, `translations`,
+   `lang`, `langs`, `messages` or `intl` when it or a directory between them is named after a
+   locale (`locales/nl.json`, `i18n/nl/taxes.ts`);
+4. for a JavaScript or TypeScript module: `types` for a declaration file (`.d.ts`); otherwise the
+   first of `component`, `hook`, `adapter`, `style` and `logic` that one of its exports has, and
+   `types` when it exports nothing else. A barrel, whose exports all come from other modules, has
+   no role, and neither do other files.
+
+Each exported top-level declaration of a module gets the first role that applies:
+
+| Role | When |
+|---|---|
+| `types` | a type alias, interface or enum; or constant data: a literal (object, array, string, number, template) with no function in it, also behind `as const` or `satisfies`, or a value named in upper case that is not a function |
+| `hook` | it is named `use` followed by a capital or digit |
+| `component` | it holds JSX or calls `createElement`; it is a class extending `Component` or `PureComponent`; or it is a call (`memo`, `forwardRef`) on a component of the module |
+| `style` | it uses a name imported from a stylesheet or a CSS-in-JS library (`styled-components`, `@emotion/*`, `@vanilla-extract/css`, `@stitches/*`, `goober`, `@linaria/*`) |
+| `component` | in a `.tsx` or `.jsx` file, it is named in PascalCase and is not a `createContext` call |
+| `hook` | it calls a `use…` function, or uses a name imported from React or a React library (`react`, `react-dom`, `preact`, `react-*`, `*/react`, `next`, `swr`, `zustand`, `jotai`, `recoil`): a context, a higher-order component |
+| `adapter` | it uses `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, or a name imported from a module that `roles.io_modules` matches |
+| `logic` | anything else: pure logic |
+
+What a declaration uses includes what the module's own top-level declarations it uses do, at any
+depth, and leaves out names in type annotations. A module without exports of its own (a script) is
+read as one declaration of its whole text. `roles.io_modules` holds regular expressions matched
+against import specifiers; by default Node's `fs`, `http`, `https`, `http2`, `net`, `dgram`,
+`tls`, `dns` and `child_process`, HTTP clients (`axios`, `ky`, `got`, `node-fetch`, `cross-fetch`,
+`isomorphic-fetch`, `undici`, `superagent`, `ofetch`), database drivers and clients (`pg`,
+`postgres`, `mysql`, `mysql2`, `sqlite3`, `better-sqlite3`, `mongodb`, `redis`, `ioredis`, `knex`,
+`@prisma/client`, `@supabase/supabase-js`), cloud SDKs (`firebase`, `@aws-sdk/*`,
+`@google-cloud/*`), and any module whose last path segment is `api`, `api-client`, `apiClient`,
+`http`, `http-client`, `httpClient`, `db` or `database` (`../lib/api`, `@acme/db`).
+
+Roles fall on **sides**: `component` and `style` on the `view` side, `hook`, `logic` and `adapter`
+on the `model` side. Roles in `roles.neutral` (default `types`, `test`, `story`, `i18n`) are on
+none. A defined role is on the side its `side` names (`view`, `model` or `neutral`); without one,
+a defined role with a built-in name keeps that role's side, and any other is a side of its own, as
+is a built-in role removed from `roles.neutral`.
+
+Three rules read the roles. Their findings are in every analysis; the change check does not
+report them.
+
+- **Mixed roles** (`architecture/mixed-roles`). A directory component (not a defined component or
+  a group) is checked when at least `roles.min_files` (6) production code files with a role are
+  its loose files, and is mixed when two sides or more each hold at least `roles.min_minority` (2)
+  of its loose files with a role. Its largest side stays, the view side on a tie; the finding is
+  located at the first file of the other sides, lists the next ones as related locations, and
+  suggests a subdirectory for each side to move: the name, among `model`, `models`, `hooks`,
+  `state`, `logic`, `domain`, `services`, `lib`, `utils` (model) or `ui`, `components`, `views`,
+  `parts`, `widgets` (view), that most directories of the repository holding at least two files,
+  all on that side, have, with the first such directory as an example; else the first name.
+- **Mixed-role file** (`maintainability/mixed-role-file`). The **families** of export roles are
+  React code (`component`, `hook`, `style`), pure logic (`logic`) and I/O (`adapter`); `types`
+  belongs to none. A production module is mixed when at least two of its exports are of another
+  family than its own role's. The finding is located at the first of them, with the next four as
+  related locations.
+- **File name casing** (`maintainability/file-name-casing`). A file name's stem, up to its first
+  dot, is written in PascalCase (`TobBlock`, `Tip`), camelCase (`useTaxData`), kebab-case
+  (`export-lines`) or snake_case (`export_lines`); a single lower-case word, a name in upper case
+  and the Next.js file names `global-error`, `not-found`, `global-not-found`, `opengraph-image`,
+  `twitter-image` and `apple-icon` have no casing. Among the loose files of a directory with one
+  role other than `test`, `story` and `i18n`, when at least three share a casing and they are at
+  least three quarters of those with one, each file in another casing is an outlier.
+
+`open-axis architecture roles [path]` lists the directories at or below `path` with each file's
+role, side and exports, and the mixed directories.
+
 ### 9.3 Security
 
 Security is findings-based.
@@ -1342,6 +1419,9 @@ absolute paths, timestamps, user names or environment details.
 | `architecture/bypassed-gateway` | a change's dependency that skips a component's entry modules | `low` | — |
 | `architecture/new-dependency` | a change's dependency between components that had none | `information` | — |
 | `architecture/code-breakdown` | a directory component with more loose files than the code-breakdown limit ([§9.2.4](#924-architecture-properties)); in a change check, a change that adds loose files to such a directory ([§11.3](#113-findings-in-a-change)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` at 2 stars, `high` at 1 star ([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)) | LOC of its loose files ÷ system LOC |
+| `architecture/mixed-roles` | a directory whose files sit on two sides ([§9.2.9](#929-file-roles)) | `low`; `medium` when the directory also holds more code files than the code-breakdown limit | LOC of the files to move ÷ system LOC |
+| `maintainability/mixed-role-file` | a module with at least two exports of another family than its role's ([§9.2.9](#929-file-roles)) | `low`; `medium` when its exports span all three families | module LOC ÷ system LOC |
+| `maintainability/file-name-casing` | a file named in another casing than its siblings of the same role ([§9.2.9](#929-file-roles)) | `low` | — |
 | `security/<engine>/<rule>` | an external security finding | [§9.3.3](#933-severity) | — |
 | `security/open-axis/<rule>` | a built-in security rule | [§9.3.3](#933-severity) | — |
 | `security/secret` | a secret in source or in the change's commits | `critical`; `low` in test code when a generic rule matched it ([§9.3.3](#933-severity)) | — |
@@ -1357,7 +1437,8 @@ the SHA-256 of a canonical string:
   units of the same file with the same name and parameter count (by start line). The qualified name
   is the reference extractor's name, qualified with the enclosing classes where it leaves them out
   (Python, from indentation) and with the receiver type for Go methods;
-- module findings: rule, path;
+- module findings, mixed-role files and file name casing: rule, path;
+- mixed roles: rule, directory;
 - duplication: rule and the sorted hashes of the clone class's duplicated windows;
 - component entanglement and architecture: rule, source component, target component;
 - security and reliability: rule ID (whose engine part is `opengrep` for both Opengrep and Semgrep),
@@ -1628,7 +1709,7 @@ desktop app) or an `mcpServers` entry, and exits.
 | `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind and LOC, and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
 | `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move |
 | `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
 
 ### 12.7 Plugin: skills and agents
@@ -1716,7 +1797,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale), with the accepted findings per property; `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
 | `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized`, `--history <id>`, `--format`. `findings add` records a manual security or reliability finding. |
 | `open-axis delta <from> <to>` | Delta quality between two revisions ([§9.1.11](#9111-delta-quality)). |
-| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING \| --seed GROUPING]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
+| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING \| --seed GROUPING]`, `roles [path]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
 | `open-axis open-source` | Open-source health of the inventory, and the AI technology inventory. |
 | `open-axis sbom` | Write an SBOM: `--format cyclonedx-json|spdx-json`. |
 | `open-axis triage <id>` | Record a triage decision: `--status`, `--impact`, `--exploitability`, `--remark`, `--evidence`. |
@@ -1788,6 +1869,13 @@ merge_data_stores = []           # [{ name = "main", stores = ["default", "ShopC
 history_months = 12
 process_metrics = true
 
+[roles]                          # file roles (§9.2.9)
+min_files = 6                    # code files a directory needs before mixed roles are checked
+min_minority = 2                 # files each of two sides needs for a directory to mix them
+neutral = ["types", "test", "story", "i18n"]
+io_modules = [...]               # regexes of import specifiers that do I/O (§9.2.9)
+define = []                      # [{ name = "model", include = ["**/model/**"], side = "model" }]
+
 [security]
 model = "owasp-top10-2021"
 model_file = ""                  # a team model in the repository, instead of model (§9.3.2)
@@ -1836,10 +1924,11 @@ enabled = false                  # §16
 
 **Pattern syntax.** Keys in `[scope]`, `security.include`, `security.exclude`,
 `reliability.include`, `reliability.exclude`, `architecture.flatten`, and the `include` and
-`exclude` lists of components and groups are gitignore-style globs ([§6.2](#62-categories)); a glob
+`exclude` lists of components, groups and defined roles are gitignore-style globs ([§6.2](#62-categories)); a glob
 that does not compile is a configuration error. `architecture.utility`,
 `architecture.rules`, `architecture.layers` and `open_source.blocklist` are regular expressions
-matched against repository-relative paths (or package names, for the blocklist).
+matched against repository-relative paths (or package names, for the blocklist), and
+`roles.io_modules` against import specifiers.
 
 **Precedence.** Command-line flags, then environment variables, then the configuration file, then
 the file named by `extends`, then defaults. `extends` takes a local path (never a URL), resolved
@@ -2113,6 +2202,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 | Five architecture sub-characteristics with recursive, volume-weighted aggregation | Yes | M3 |
 | Benchmarked architecture ratings | Equivalent: published 4-star limits, open benchmark | M3, M7 |
 | Utility role, detected by name and configurable | Yes | M3 |
+| File roles (component, hook, style, logic, adapter, types), mixed directories and modules, file name casing | Yes, JavaScript and TypeScript ([§9.2.9](#929-file-roles)) | M3 |
 | Undesirable dependency rules with type and direction | Yes, plus layers | M3 |
 | Automatic cyclic dependency flagging | Yes | M3 |
 | Manual corrections: add and remove dependencies, merge data stores, flatten directories, groups | Yes | M3 |

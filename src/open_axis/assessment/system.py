@@ -8,7 +8,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
-from open_axis import __version__
+from open_axis import __version__, roles
 from open_axis.architecture import architecture, architecture_rules, breakdown, history
 from open_axis.architecture.architecture import ArchitectureResult, Evidence, Settings
 from open_axis.core import git
@@ -32,6 +32,7 @@ from open_axis.maintainability.analysis import (
 from open_axis.maintainability.maintainability import MaintainabilityRatings
 from open_axis.open_source import open_source
 from open_axis.open_source.open_source import OpenSourceResult
+from open_axis.roles.classify import settings_of as role_settings
 from open_axis.security import findings_models as findings_models_module
 from open_axis.security.deadlines import summary
 from open_axis.security.findings_models import ModelFindings, enabled
@@ -116,6 +117,7 @@ def analyse_repository(
         *entanglement_findings(snapshot),
         *architecture_rules.findings(snapshot.graph(), rules, snapshot.component_of),
         *breakdown.standing_findings(snapshot),
+        *roles.findings(snapshot, role_settings(config)),
         *(finding for result in models.values() for finding in result.findings),
         *health.findings,
     ]

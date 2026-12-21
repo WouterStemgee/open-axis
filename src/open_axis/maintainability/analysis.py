@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, TypeVar
 
 from open_axis import datastores, interfaces
 from open_axis.core import git
@@ -54,6 +54,8 @@ from open_axis.sources.scope import (
     ScopeRules,
     classify,
 )
+
+_T = TypeVar("_T")
 
 _RULE_OF = {
     "unit_size": "maintainability/unit-size",
@@ -111,6 +113,13 @@ class Snapshot:
     _system_volume: CodeVolume | None = field(default=None, repr=False)
     _graph: DependencyGraph | None = field(default=None, repr=False)
     _memo: dict[str, Any] = field(default_factory=dict, repr=False)
+
+    def remembered(self, key: str, compute: Callable[[], _T]) -> _T:
+        """A value computed once per snapshot, for analyses outside this module."""
+        if key not in self._memo:
+            self._memo[key] = compute()
+        value: _T = self._memo[key]
+        return value
 
     def production(self) -> list[AnalysedFile]:
         return [item for item in self.files.values() if item.file.category is Category.PRODUCTION]

@@ -10,6 +10,17 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- **File roles.** Every file now has a role: `component`, `hook`, `style`, `logic`, `adapter`
+  (I/O), `types`, `test`, `story` or `i18n`, read from JavaScript and TypeScript source text and
+  from paths, plus roles a project defines in `[roles]`. Three new rules read them:
+  `architecture/mixed-roles` for a directory with view files (components, styles) next to model
+  files (hooks, logic, adapters), naming the files to move and a subdirectory name the repository
+  already uses; `maintainability/mixed-role-file` for a module that exports React code, pure logic
+  and I/O together; and `maintainability/file-name-casing` for a file named in another casing than
+  its siblings of the same role. `open-axis architecture roles [path]` shows each file's role, and
+  `architecture findings` and `architecture_get_findings` add `mixed_roles`. Before, a folder of
+  components, hooks, formatters and an API write side by side rated well and drew no finding
+  (ADR 0025).
 - **Accepted findings are visible.** `ratings` shows `accepted: N` next to each maintainability
   property (and `; accepted: N` after the open security and reliability findings), and its JSON,
   `maintainability_get_ratings` and snapshots give `accepted_findings` per model and property.
