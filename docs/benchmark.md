@@ -112,20 +112,25 @@ people made ([ADR 0015](adr/0015-split-benchmark.md)):
 
 - nine packages of the open benchmark whose authors split them into subdirectories. Every module
   below the package is treated as loose, and the proposal is compared with the real subdirectories;
-- Open Axis's own flat package at commit `f16fc80`, compared with three groupings made by hand
-  before anyone saw a proposal ([`benchmark/split/`](../benchmark/split/)).
+- Open Axis's own flat package at commit `f83cd1a` (`f16fc80` before the history was rewritten),
+  compared with three groupings made by hand before anyone saw a proposal
+  ([`benchmark/split/`](../benchmark/split/)).
 
 The score is pairwise F1: of the pairs of files the proposal puts together, how many people put
 together too, and the other way round. `uv run python scripts/split_benchmark.py --cache DIR`
-writes [`benchmark/split/results.json`](../benchmark/split/results.json) after `fetch`.
+writes [`benchmark/split/results.json`](../benchmark/split/results.json) after `fetch`. It also
+counts, over all cases, the cycles between the proposal's groups and its groups without a
+reference inside.
 
-| | Open Axis vs hand | People vs each other | Mean over all cases |
-|---|---|---|---|
-| ADR 0014 (first version) | 0.49 | 0.77 | 0.21 |
-| ADR 0015 | 0.49 | 0.77 | 0.44 |
+| | Open Axis vs hand | People vs each other | Mean over all cases | Cycles | Groups without references |
+|---|---|---|---|---|---|
+| ADR 0014 (first version) | 0.49 | 0.77 | 0.21 | | |
+| ADR 0015 | 0.49 | 0.77 | 0.44 | 24 | 12 |
+| ADR 0025 | 0.42 | 0.77 | 0.43 | 3 | 2 |
 
 Proposals are well below people on Open Axis's own package: people group by what each module is
-for, which references and words only partly show. Treat a proposal as a first draft, and check the
+for, which references and words only partly show. Since ADR 0025 proposals add no cycles between
+their groups, which the hand groupings have (7 to 14 each), so they cannot agree with those there. Treat a proposal as a first draft, and check the
 grouping you make with `--check`.
 
 ## Proposing a change

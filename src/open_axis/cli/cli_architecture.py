@@ -20,7 +20,7 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.architecture_rules import findings_view
-from open_axis.architecture.architecture_split import Sources, split_view
+from open_axis.architecture.architecture_split import Given, Sources, split_view
 from open_axis.assessment.system import (
     analyse_architecture,
     architecture_rules_of,
@@ -88,6 +88,13 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         metavar="GROUPING",
         help="check this grouping instead of proposing one: a TOML file of group = [files]",
     )
+    split.add_argument(
+        "--seed",
+        type=Path,
+        metavar="GROUPING",
+        help="start the proposal from these groups (a TOML file of group = [files]; "
+        "top = [files] stay) and place the other files around them",
+    )
     findings = views.add_parser("findings", help="undesirable and cyclic dependencies")
     findings.add_argument("--path", help="only dependencies with an end in this path")
     findings.add_argument("--limit", type=int, default=25)
@@ -137,11 +144,13 @@ def _deps(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespa
 
 def _split(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
     texts = {module.path: module.text for module in snapshot.source_modules()}
-    grouping = _grouping(args.check) if args.check else None
+    if args.check and args.seed:
+        raise CommandError("--check and --seed: give one grouping")
+    given = Given(_grouping(args.check)) if args.check else None
+    given = Given(_grouping(args.seed), seed=True) if args.seed else given
+    sources = Sources(snapshot.graph(), texts, snapshot.model)
     try:
-        view = split_view(
-            result, Sources(snapshot.graph(), texts, snapshot.model), args.path, grouping
-        )
+        view = split_view(result, sources, args.path, given)
     except ValueError as error:
         raise CommandError(str(error)) from error
     if args.format == "json":
@@ -161,7 +170,7 @@ def _grouping(path: Path) -> dict[str, list[str]]:
         for files in data.values()
     ):
         raise CommandError(f"{path}: every group must be a list of file names")
-    return {name: files for name, files in data.items() if name != "top"}
+    return data
 
 
 def _split_text(view: dict[str, Any]) -> str:
@@ -169,6 +178,7 @@ def _split_text(view: dict[str, Any]) -> str:
         f"{view['component']}: {view['loose_files']} loose files, code breakdown "
         f"{star_text(view['code_breakdown'])}; after this split {view['loose_files_after']}, "
         f"{star_text(view['code_breakdown_after'])}",
+        *_cycle_warning(view),
     ]
     for group in view["groups"]:
         lines += [
@@ -180,6 +190,18 @@ def _split_text(view: dict[str, Any]) -> str:
     lines += ["", f"stay ({len(view['staying'])})"]
     lines.append("  " + ", ".join(Path(file).name for file in view["staying"]))
     return "\n".join([*lines, *_between(view)]) + "\n"
+
+
+def _cycle_warning(view: dict[str, Any]) -> list[str]:
+    """A warning, before the groups, that some groups depend on each other in a cycle."""
+    if view.get("cycle_free", True):
+        return []
+    found = [
+        f"{item['source']} -> {item['target']}"
+        for item in view["dependencies"]["violations"]
+        if item["kind"] != "transitive"
+    ]
+    return [f"warning: these groups would depend on each other in a cycle: {', '.join(found)}"]
 
 
 def _between(view: dict[str, Any]) -> list[str]:

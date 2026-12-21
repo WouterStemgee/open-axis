@@ -11,7 +11,7 @@
 [[case]]
 name = "open-axis"
 repository = "self"
-commit = "f16fc80"
+commit = "f83cd1a"
 path = "src/open_axis"
 groupings = [
   "benchmark/split/open-axis-hand-1.toml",

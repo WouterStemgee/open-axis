@@ -49,18 +49,29 @@ def main() -> None:
     args = parser.parse_args()
     results = [_run(case, args.cache) for case in cases()]
     scores = [result["f1"] for result in results]
-    summary = {"cases": results, "mean_f1": round(sum(scores) / len(scores), 3)}
+    summary = {
+        "cases": results,
+        "mean_f1": round(sum(scores) / len(scores), 3),
+        "cycles": sum(result["cycles"] for result in results),
+        "groups_without_references": sum(r["groups_without_references"] for r in results),
+    }
     RESULT.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     for result in results:
         people = result.get("people_agree")
         extra = f"  (people agree {people:.2f})" if people is not None else ""
-        print(f"{result['name']:18} files {result['files']:3}  f1 {result['f1']:.2f}{extra}")
-    print(f"mean f1 {summary['mean_f1']:.3f}")
+        print(
+            f"{result['name']:18} files {result['files']:3}  f1 {result['f1']:.2f}  "
+            f"cycles {result['cycles']}  empty {result['groups_without_references']}{extra}"
+        )
+    print(
+        f"mean f1 {summary['mean_f1']:.3f}  cycles {summary['cycles']}  "
+        f"groups without references {summary['groups_without_references']}"
+    )
 
 
 def _run(case: dict[str, Any], cache: Path) -> dict[str, Any]:  # Any: TOML values
     repo = ROOT if case["repository"] == "self" else cache / case["repository"]
-    modules, proposal = _proposal(repo, case)
+    modules, proposal, quality = _proposal(repo, case)
     truths = [_hand(ROOT / path, modules) for path in case.get("groupings", [])]
     truths = truths or [_subdirectories(case["path"], modules)]
     scores = [_score(proposal, truth) for truth in truths]
@@ -70,7 +81,7 @@ def _run(case: dict[str, Any], cache: Path) -> dict[str, Any]:  # Any: TOML valu
         "precision": _mean([score[0] for score in scores]),
         "recall": _mean([score[1] for score in scores]),
         "f1": _mean([score[2] for score in scores]),
-    }
+    } | quality
     if len(truths) > 1:
         pairs = itertools.permutations(truths, 2)
         result["people_agree"] = _mean([_score(one, other)[2] for one, other in pairs])
@@ -98,11 +109,17 @@ def _read(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
     return handle.read() if handle else b""
 
 
-def _proposal(repo: Path, case: dict[str, Any]) -> tuple[list[str], Grouping]:  # Any: TOML
+def _proposal(  # Any: TOML values
+    repo: Path, case: dict[str, Any]
+) -> tuple[list[str], Grouping, dict[str, int]]:
     """The proposal for the case. With hand groupings, for the directory as it is: its loose
     files next to its subdirectories. Otherwise every module below the path counts as loose."""
     from open_axis.architecture.architecture import Component  # noqa: PLC0415 - from this checkout
-    from open_axis.architecture.architecture_split import Inputs, propose  # noqa: PLC0415
+    from open_axis.architecture.architecture_split import (  # noqa: PLC0415
+        Inputs,
+        dependencies,
+        propose,
+    )
     from open_axis.assessment.system import analyse_architecture  # noqa: PLC0415
 
     config, snapshot = _snapshot(repo, case)
@@ -118,7 +135,12 @@ def _proposal(repo: Path, case: dict[str, Any]) -> tuple[list[str], Grouping]:  
     found = propose(inputs)
     grouping: Grouping = dict.fromkeys(sorted(inputs.component.files))
     grouping |= {file: group.name for group in found.groups for file in group.files}
-    return sorted(grouping), grouping
+    marked = dependencies(inputs, found)["violations"]
+    quality = {
+        "cycles": sum(item["kind"] != "transitive" for item in marked),
+        "groups_without_references": sum(not group.internal for group in found.groups),
+    }
+    return sorted(grouping), grouping, quality
 
 
 def _snapshot(repo: Path, case: dict[str, Any]) -> tuple[Any, Any]:  # Any: imported late

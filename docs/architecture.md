@@ -140,10 +140,28 @@ between the groups: entanglement 0.0%
 ```
 
 Files whose names share a first word, or three or more a last word (`TimeoutError`,
-`ParseError`), go together; the rest join the files they reference, share neighbours with and
-resemble in wording. Package markers and files that much of the directory uses stay where they
-are. The last lines show what component entanglement would mark between the new subdirectories:
-cycles and transitive dependencies.
+`ParseError`), go together when they reference each other; the rest join the files they
+reference, share neighbours with and resemble in wording. A shared name alone makes no group, and
+a file that nothing in the directory references and that references nothing there stays. Package
+markers and files that much of the directory uses stay where they are. No merge puts two groups
+on a new cycle; when families depend on each other from the start, a warning says so before the
+groups. The last lines show what component entanglement would mark between the new
+subdirectories: cycles and transitive dependencies.
+
+In a directory of a user interface (views in `.tsx`, `.jsx`, `.vue` or `.svelte` files next to
+plain scripts), the logic and hooks go to a `model` group and the styles and the views most of the
+directory uses to a `ui` group, named as the repository already names such folders (`models/`,
+`views/`). The other views form a group per part, along the views that render each other.
+
+To keep groups you already know, seed the proposal with them; it places the other files around
+them:
+
+```text
+$ cat seed.toml
+top = ["config"]
+store = ["order_store", "user_store"]
+$ open-axis architecture split src/app --seed seed.toml
+```
 
 Treat the result as a first draft. The proposal sees references and words, not intent: on the
 split benchmark (`benchmark/split.toml`), its agreement with groupings of this repository made by
@@ -160,8 +178,8 @@ $ open-axis architecture split src/app --check grouping.toml
 
 Name files by path, file name or stem; files you don't name stay. Fix the cycles it reports before
 you move files, and keep import paths that others rely on. The MCP tool
-`architecture_get_split_proposal` does both for agents (pass `grouping` to check). SPEC §9.2.8 has
-the details.
+`architecture_get_split_proposal` does all three for agents (pass `grouping` to check, `seed` to
+seed). SPEC §9.2.8 has the details.
 
 ## Seeing the result
 
