@@ -1181,7 +1181,10 @@ open findings, and the dependency lines between components. The repository repor
 tables, and the HTML report also draws it: a **code map** (a treemap of components sized by LOC
 and coloured by maintainability stars) and a **component graph** (the 24 largest components on a
 circle, an arrow per dependency line, thicker for more references), as static SVG without scripts. Teams decide whether to commit snapshots or keep them as CI
-artifacts. `open-axis report` renders a static HTML or Markdown report with trends from the
+artifacts. `open-axis snapshot --revision REV` snapshots an earlier commit instead, such as the
+baseline before a refactoring: Open Axis checks it out in a temporary worktree with the
+repository's hooks turned off, analyses it with the current configuration so the two compare,
+writes `.open-axis/snapshots/<REV's commit>.json` in the repository, and removes the worktree. `open-axis report` renders a static HTML or Markdown report with trends from the
 snapshots it is given; given the latest snapshots of several repositories it renders a
 **multi-repository overview**: ratings per repository, objective progress, systems with critical or
 high findings, improving and declining systems, hotspots (repositories with high change activity,
@@ -1663,7 +1666,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis sbom` | Write an SBOM: `--format cyclonedx-json|spdx-json`. |
 | `open-axis triage <id>` | Record a triage decision: `--status`, `--impact`, `--exploitability`, `--remark`, `--evidence`. |
 | `open-axis import-sarif <file>` | Import SARIF as `--model security|reliability` findings. |
-| `open-axis snapshot` | Write a snapshot for trends. |
+| `open-axis snapshot` | Write a snapshot for trends; `--revision REV` of an earlier commit. |
 | `open-axis report` | Render an HTML or Markdown report from the last analysis and given snapshots, or a multi-repository overview. |
 | `open-axis explain <rule>` | A rule's definition, thresholds and fix guidance. |
 | `open-axis hook <event>` | Hook contract ([§12.1](#121-hook-contract)) and git hooks ([§12.10](#1210-git-hooks-and-pre-commit)). |

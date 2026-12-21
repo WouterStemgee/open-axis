@@ -10,6 +10,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Added
 
+- **Snapshot an earlier commit.** `open-axis snapshot --revision REV` analyses a commit in a
+  temporary worktree, with the current configuration and without running git hooks, and writes
+  its snapshot next to the others, so `report` can show progress from a baseline that nobody
+  snapshotted at the time.
 - **What the architecture rating takes for granted.** `ratings` names the components with the
   utility role, whose incoming edges do not count as coupling, and says when no
   `architecture.rules` or `architecture.layers` check dependency direction. `architecture findings`
