@@ -1073,8 +1073,17 @@ each rated separately, minimum taken.
 | 1.5 | at most 1 dependency `critical` | nothing `critical` |
 | 0.5 | otherwise | otherwise |
 
-Stability is not rated. The open-source health rating is the minimum of the vulnerability rating and
-the geometric mean of the other rated dimensions.
+Stability is not rated: it is reported as `not rated`, with its dependencies per risk level. The
+open-source health rating is the minimum of the vulnerability rating and the geometric mean of the
+other rated dimensions.
+
+When a rated dimension is not measured (without network access, freshness, activity and
+vulnerability are not), the rating stands on fewer dimensions than it describes. It is then
+**partial**: the JSON carries `partial: true` and the unmeasured dimensions in `not_measured`, and
+text shows the number without stars and names what is missing. Every output also gives `risks`:
+per dimension, the number of dependencies at each risk level above `none` that counts. When
+`open_source.transitive` is off and lockfiles hold transitive dependencies, a note says how many
+were not scanned.
 
 #### 9.5.4 SBOM
 

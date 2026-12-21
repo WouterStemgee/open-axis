@@ -205,8 +205,8 @@ def _open_source_ratings(result: OpenSourceResult | None) -> dict[str, Any] | No
     if result is None:
         return None
     return {
-        "rating": result.ratings.overall,
-        "dimensions": result.ratings.dimensions,
+        **result.ratings.to_dict(),
+        "risks": open_source.risk_counts(result.assessments),
         "dependencies": len(result.assessments),
         "notes": result.notes,
     }
@@ -277,16 +277,25 @@ def _open_source_text(result: OpenSourceResult | None) -> str:
         return ""
     lines = [
         "",
-        f"Open-source health: {star_text(result.ratings.overall)}   "
-        f"{len(result.assessments)} dependencies",
+        f"Open-source health: {result.ratings.text()}   {len(result.assessments)} dependencies",
     ]
+    counts = open_source.risk_counts(result.assessments)
     lines += [
-        f"  {dimension:<24} " + (star_text(value) if value is not None else "not measured")
+        f"  {dimension:<24} {_dimension_text(value, counts[dimension], dimension)}"
         for dimension, value in result.ratings.dimensions.items()
-        if dimension != "stability"
     ]
     lines += [f"  {note}" for note in result.notes]
     return "\n".join(lines) + "\n"
+
+
+def _dimension_text(value: float | None, counts: dict[str, int], dimension: str) -> str:
+    """A dimension's rating, or why there is none, with its dependencies at risk."""
+    if dimension in open_source.UNRATED:
+        shown = "not rated"
+    else:
+        shown = star_text(value) if value is not None else "not measured"
+    at_risk = ", ".join(f"{count} {level}" for level, count in reversed(counts.items()))
+    return f"{shown}   {at_risk}" if at_risk else shown
 
 
 def _findings_model_text(result: ModelFindings) -> str:

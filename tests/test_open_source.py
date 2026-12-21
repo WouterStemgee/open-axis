@@ -176,6 +176,46 @@ def test_ratings_leave_unmeasured_dimensions_out() -> None:
     assert result.overall == 5.5
 
 
+def test_a_rating_without_every_rated_dimension_is_partial_and_has_no_stars() -> None:
+    result = ratings(assess([Dependency("npm", "a", "1.0.0", "p", locked=True, license="MIT")]))
+
+    assert result.not_measured == ["vulnerability", "freshness", "activity"]
+    assert result.partial
+    assert result.text() == "5.5 (partial: vulnerability, freshness, activity not measured)"
+    assert result.to_dict()["partial"] is True
+    assert "★" not in result.text()
+
+
+def test_ratings_name_unrated_stability_with_its_risks(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lock = (
+        '{"lockfileVersion": 3, "packages": {"": {"dependencies": {"a": "0.3.0", "b": "^1"}},'
+        ' "node_modules/a": {"version": "0.3.0", "license": "MIT",'
+        ' "dependencies": {"c": "^2"}},'
+        ' "node_modules/b": {"version": "1.0.0", "license": "MIT"},'
+        ' "node_modules/c": {"version": "2.0.0", "license": "MIT"}}}'
+    )
+    repo = git_repo(
+        {
+            "package.json": '{"dependencies": {"a": "0.3.0", "b": "^1"}}',
+            "package-lock.json": lock,
+            "app.js": "module.exports = 1;\n",
+        }
+    )
+
+    assert main(["-C", str(repo), "ratings"]) == EXIT_OK
+    text = capsys.readouterr().out
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == EXIT_OK
+    health = json.loads(capsys.readouterr().out)["open_source"]
+
+    assert "  stability                not rated   1 medium\n" in text
+    assert "Open-source health: 5.5 (partial: vulnerability, freshness, activity" in text
+    assert "not scanned: 1 transitive dependencies in lockfiles" in text
+    assert health["risks"]["stability"] == {"medium": 1}
+    assert (health["partial"], health["dimensions"]["stability"]) == (True, None)
+
+
 def test_open_source_command(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
     files = {
         "package.json": '{"dependencies": {"left-pad": "^1.3.0"}}',
