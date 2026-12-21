@@ -33,6 +33,10 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
     parser.add_argument("--format", choices=("text", "json"), default="text")
     snapshot = commands.add_parser("snapshot", help="write a snapshot of this revision for trends")
     snapshot.add_argument("--output", type=Path, help="write here instead of .open-axis/snapshots/")
+    snapshot.add_argument(
+        "--revision",
+        help="snapshot this commit instead of the working tree, from a temporary checkout",
+    )
     report = commands.add_parser(
         "report", help="an HTML or Markdown report with trends, or a multi-repository overview"
     )
@@ -123,15 +127,25 @@ def _cmd_snapshot(args: argparse.Namespace) -> int:
     repo = git.repo_root(Path(args.repo).resolve())
     if repo is None:
         raise CommandError(f"not a git repository: {args.repo}")
-    config = load_config(repo)
-    model = load_model(str(config.get("model", "name")), config.get("model", "thresholds") or None)
     try:
-        data = snapshots.build(repo, config, analyse_repository(repo, config, model))
+        data = _snapshot_of(repo, args.revision) if args.revision else _snapshot_of(repo)
         target = snapshots.write(repo, data, args.output)
-    except snapshots.SnapshotError as error:
+    except (snapshots.SnapshotError, git.GitError) as error:
         raise CommandError(str(error)) from error
     print(f"wrote {target}")
     return EXIT_OK
+
+
+def _snapshot_of(repo: Path, revision: str | None = None) -> dict[str, Any]:
+    """The snapshot of the working tree, or of a revision checked out in a temporary folder with
+    this repository's configuration, so the two compare (SPEC §9.6)."""
+    config = load_config(repo)
+    model = load_model(str(config.get("model", "name")), config.get("model", "thresholds") or None)
+    if revision is None:
+        return snapshots.build(repo, config, analyse_repository(repo, config, model))
+    with git.temporary_worktree(repo, revision) as tree:
+        data = snapshots.build(tree, config, analyse_repository(tree, config, model))
+    return data | {"repository": repo.name, "uncommitted_changes": False}
 
 
 def _cmd_report(args: argparse.Namespace) -> int:

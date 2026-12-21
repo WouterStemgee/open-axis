@@ -138,6 +138,25 @@ def first_added(repo: Path, paths: tuple[str, ...], rev: str = "HEAD") -> int | 
     return min((int(seconds) for seconds in times), default=None)
 
 
+# Hooks are the repository's own scripts: a checkout Open Axis makes never runs them.
+_NO_HOOKS = ("-c", f"core.hooksPath={os.devnull}")
+
+
+@contextmanager
+def temporary_worktree(repo: Path, rev: str) -> Iterator[Path]:
+    """A detached checkout of a revision in a temporary folder, removed afterwards. It shares the
+    repository's history, so blame and the log work in it; checkout hooks do not run."""
+    if not rev_exists(repo, rev):
+        raise GitError(f"not a revision: {rev}")
+    with tempfile.TemporaryDirectory(prefix="open-axis-revision-") as folder:
+        tree = Path(folder) / "tree"
+        _git(repo, *_NO_HOOKS, "worktree", "add", "--quiet", "--detach", str(tree), rev)
+        try:
+            yield tree
+        finally:
+            _git(repo, "worktree", "remove", "--force", str(tree))
+
+
 def root_commit(repo: Path, rev: str = "HEAD") -> str | None:
     """The first root commit of a revision's history (the oldest commit without parents, by
     hash order when there are several): it identifies the repository across clones."""

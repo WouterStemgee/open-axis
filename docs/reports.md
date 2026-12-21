@@ -54,6 +54,11 @@ does not count), and the repository's root commit, which tells two repositories 
 folder name apart in an overview. A shallow clone has neither its root commit nor its history, so
 its snapshots record no repository identity and no change activity. Commit snapshots, or keep
 them as CI artifacts: run `open-axis snapshot` on every merge to the main branch, for example.
+
+To compare with a time before the first snapshot, such as the start of a refactoring, snapshot
+that commit: `open-axis snapshot --revision 937c3f5d^`. Open Axis checks it out in a temporary
+worktree (without running the repository's git hooks), analyses it with the current
+configuration, and removes the worktree; `open-axis report` then shows the trend from there.
 A snapshot is written whole or not at all.
 
 ## Reports
