@@ -191,9 +191,9 @@ def guardrails_check(
         {path: lines},
     )
     worse = compare(change, base, work).worse
-    security, _ = change_findings(
+    security = change_findings(
         repo, config, change, (base, work), model="security", secrets=False
-    )
+    ).introduced
     found = [finding for finding in worse if _involves(finding, path)]
     return GuardrailResult(path, base_commit, found, security, work.unmeasured_notes({path}))
 

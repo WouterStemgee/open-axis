@@ -34,7 +34,8 @@ tells the agent exactly what *its own change* made worse, at the moment it can s
 
 ## Quick start
 
-Install the command with [uv](https://docs.astral.sh/uv/) (Open Axis is not on PyPI yet):
+Install the command with [uv](https://docs.astral.sh/uv/) (Open Axis is not on PyPI yet). It needs
+git 2.31 or later:
 
 ```bash
 uv tool install git+https://github.com/WouterStemgee/open-axis@v0.13.0

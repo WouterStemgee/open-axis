@@ -258,7 +258,8 @@ A base named on the command line or in configuration that does not exist is a us
 2); Open Axis never silently falls back. The base revision is the merge base of `HEAD` and that ref.
 If there is none (unrelated histories, a repository without commits), every file is new. Open Axis
 MUST NOT fetch, pull or check out anything, and diffs ignore the user's git display settings (colour,
-external diff and text conversion drivers).
+external diff and text conversion drivers) and the repository's attributes that hide a file's lines
+(`-diff`, `binary`).
 
 ### 7.2 Changed files and lines
 
@@ -267,11 +268,16 @@ tree, including staged, unstaged and untracked non-ignored files. `--staged` res
 side to the index. For each changed file Open Axis records:
 
 - its status (`added`, `modified`, `deleted`, `renamed` with similarity ≥ 50%; renames to untracked
-  files are detected too, through a temporary copy of the index, so the user's index is never
+  files are detected too; git reads a temporary copy of the index, so the user's index is never
   changed),
 - the added and modified line ranges in the working version, and the working-version lines next
-  to which lines were deleted,
+  to which lines were deleted; every line when the content changed and git does not say where,
+  and none when only the name or the file mode changed,
 - the base path (for renames) and base content (read with `git show <base>:<path>`).
+
+A nested git repository that is not a submodule is not part of the change: its files belong to that
+repository. File names that are not UTF-8 are analysed like others; in output the bytes that cannot
+be shown are escaped.
 
 ### 7.3 Session scope
 
@@ -1144,8 +1150,13 @@ runs them in their own build and Open Axis imports the results.
 | Manual findings | any | `open-axis findings add`: a reviewer's finding with Impact and Exploitability labels, kept in `.open-axis/findings.jsonl` under the rule `<model>/manual`; it starts `REFINED`, follows its first line when lines move, and is never merged with a tool's finding |
 
 Tools are found on `PATH` or at paths given in the environment (`OPEN_AXIS__TOOLS__<NAME>`,
-[§14](#14-configuration)), never in repository configuration, and a program inside the repository
-runs only from a location git ignores (a local virtual environment). Scanners run with
+[§14](#14-configuration)), never in repository configuration, and a program inside any worktree of
+the repository runs only from a location git ignores (a local virtual environment). A link counts
+by where it is as well as by what it points to. Gitleaks reads the commits of a change from a
+temporary view of the history that has the repository's objects and none of its configuration or
+attributes ([ADR 0033](adr/0033-git-without-trusting-the-repository.md)). A scanner that fails is
+reported as `not run: <scanner> failed`, never as a scan without findings; for the secret scanner
+in the change check see [§11.4](#114-verdict). Scanners run with
 Open Axis's own settings: the repository's scanner configuration files (`.gitleaks.toml`,
 `.gitleaksignore`, `.semgrepignore`, `.bandit`) and inline suppressions (`# nosec`, `# noqa`,
 `nosemgrep`, `gitleaks:allow`) are ignored, so a security or reliability finding is accepted only
@@ -1472,9 +1483,11 @@ tables, and the HTML report also draws it: a **code map** (a treemap of componen
 and coloured by maintainability stars) and a **component graph** (the 24 largest components on a
 circle, an arrow per dependency line, thicker for more references), as static SVG without scripts. Teams decide whether to commit snapshots or keep them as CI
 artifacts. `open-axis snapshot --revision REV` snapshots an earlier commit instead, such as the
-baseline before a refactoring: Open Axis checks it out in a temporary worktree with the
-repository's hooks turned off, analyses it with the current configuration so the two compare,
-writes `.open-axis/snapshots/<REV's commit>.json` in the repository, and removes the worktree. `open-axis report` renders a static HTML or Markdown report with trends from the
+baseline before a refactoring: Open Axis writes its files to a temporary worktree straight from git
+objects, so no hook or content filter runs (files kept in Git LFS are their pointers), analyses it
+with the current configuration so the two compare, writes
+`.open-axis/snapshots/<REV's commit>.json` in the repository, and removes the worktree, also when
+the command is interrupted or terminated. `open-axis report` renders a static HTML or Markdown report with trends from the
 snapshots it is given; given the latest snapshots of several repositories it renders a
 **multi-repository overview**: ratings per repository, objective progress, systems with critical or
 high findings, improving and declining systems, hotspots (repositories with high change activity,
@@ -1753,7 +1766,7 @@ Each model gets a verdict, following the objectives ([§9.6.2](#962-objectives))
 | Model | Verdict |
 |---|---|
 | Maintainability | `achieved` if the new-and-changed-code rating meets the objective. Otherwise, if the change modified existing files, compare the changed code before and after: `improved`, `unchanged` or `worsened`; if it only added files, compare the new code with the system rating at the base revision. Ratings of a change and the system rating it is compared with use the code-level properties only (unit properties, duplication and module coupling, with fan-in measured on the whole system); component properties need the whole system and are not rated for part of it. Ratings are compared truncated to two decimals. `unknown` when no production files changed. **Fails only when `worsened`.** Per-property objectives are evaluated the same way. |
-| Security, reliability | **Fails** when an introduced finding is more severe than the max-severity objective. |
+| Security, reliability | **Fails** when an introduced finding is more severe than the max-severity objective. Security is `unknown`, and **fails**, when the secret scanner is installed and enabled but failed: the change may hold a secret. A scanner that is not installed or not enabled is a choice, stated in a note, and does not change the verdict. In the stop hook the user, not the agent, is told that secrets were not checked. |
 | Open-source health | **Fails** when an added or upgraded dependency violates an objective **and** one newer version fixes every violation; violations without a fix are reported as `needs investigation` and do not fail. `unknown` when a dimension that has an objective could not be measured. |
 | Architecture | Never fails, unless `--fail-on` names `architecture`. |
 
@@ -1765,7 +1778,8 @@ In CI, `--fail-on` makes the command exit with status 1. Its value is a comma-se
 - `objectives`: the overall verdict is `failed`;
 - a severity (`low`, `medium`, `high`, `critical`): an `introduced` or `worsened` finding has at
   least that severity (existing findings never count, and neither do findings of the file-role
-  rules of [§9.2.9](#929-file-roles), which rest on a heuristic);
+  rules of [§9.2.9](#929-file-roles), which rest on a heuristic), or the security verdict is
+  `unknown`, since a missed secret would be `critical`;
 - `architecture`: an `introduced` or `worsened` architecture finding exists.
 
 The command fails when any listed condition holds.
@@ -2175,7 +2189,8 @@ only (`ratings` are the maintainability model's).
    ([ADR 0004](adr/0004-local-first.md)).
 2. **Network off by default.** With `network.enabled = false` (and without `--network`) Open Axis
    and the scanners it runs make no network requests; scanners are started with their own network
-   features (registries, metrics, update checks) disabled.
+   features (registries, metrics, update checks) disabled, and git never downloads missing objects
+   or runs a content filter (Git LFS would contact the host the repository names).
    Capabilities that need the network print `not run: needs network`. When enabled, it only
    contacts: `api.osv.dev` (vulnerabilities), `api.deps.dev` (package metadata, licenses,
    versions), and the public registries of the ecosystems in use. It only sends package
@@ -2184,7 +2199,11 @@ only (`ratings` are the maintainability model's).
 3. **Never execute analysed code.** Open Axis reads files and git objects. It does not import,
    evaluate, build or test the repository, never runs package managers, and runs only external tools
    that do not load code, plugins or executable configuration from the repository
-   ([§9.3.1](#931-sources)), on explicit file lists.
+   ([§9.3.1](#931-sources)), on explicit file lists. That includes the programs git itself would
+   start: every git process runs with hooks, the file system monitor, content filters, text
+   conversion, external diffs and signature checks switched off, whichever configuration file
+   names them, and does not look inside submodules
+   ([ADR 0033](adr/0033-git-without-trusting-the-repository.md)). This needs git 2.31 or later.
 4. **Untrusted input.** Repository content is untrusted. Parsers have size and time limits;
    pathological input yields `not run: file too complex`, never a crash or a hang. A code file
    whose units cannot be extracted is left out of every measurement; `ratings` and `analyze` name
