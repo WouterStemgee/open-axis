@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from open_axis.core.config import DEFAULTS
 from open_axis.core.model import DEFAULT_MODEL, load_model
 from open_axis.core.rating import Scale
 from open_axis.maintainability.analysis import analyse_sources
@@ -87,9 +88,9 @@ def test_a_measurement_holds_cumulative_profiles_and_system_values() -> None:
     json.dumps(measured)  # results are JSON
 
 
-def test_the_default_model_is_calibrated() -> None:
-    assert load_model().label == DEFAULT_MODEL
-    assert DEFAULT_MODEL in CALIBRATED
+def test_the_newest_calibrated_model_is_the_default() -> None:
+    assert load_model().label == DEFAULT_MODEL == CALIBRATED[-1]
+    assert DEFAULTS["model"]["name"] == DEFAULT_MODEL
 
 
 @pytest.mark.parametrize("name", CALIBRATED)

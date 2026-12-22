@@ -78,12 +78,11 @@ The systems were measured twice, at the same commits:
 
 | Model | Measured with | |
 |---|---|---|
-| `open-axis-2026.1` | 0.8.0.dev0 | the default ([ADR 0012](adr/0012-first-calibrated-model.md)) |
-| `open-axis-2026.2` | 0.15.0.dev0 | after the corrections of 0.14.0 to units and dependencies; rates module coupling stricter ([ADR 0041](adr/0041-recalibrated-model.md) compares the two) |
+| `open-axis-2026.1` | 0.8.0.dev0 | the default until 0.15.0 ([ADR 0012](adr/0012-first-calibrated-model.md)) |
+| `open-axis-2026.2` | 0.15.0.dev0 | the default, measured after the corrections of 0.14.0 to units and dependencies; rates module coupling stricter ([ADR 0041](adr/0041-recalibrated-model.md) compares the two) |
 
-Set `model.name = "open-axis-2026.2"` to use the newer one.
-The uncalibrated `open-axis-2026` stays available: set `model.name = "open-axis-2026"` to keep
-earlier ratings comparable.
+Set `model.name = "open-axis-2026.1"` to keep the ratings of 0.8.0 to 0.14.0 comparable. The
+uncalibrated `open-axis-2026` stays available in the same way.
 
 ## Reproducing it
 

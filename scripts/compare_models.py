@@ -13,17 +13,20 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tomllib
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from open_axis.assessment.system import working_snapshot
-from open_axis.core.model import Model, load_model
-from open_axis.core.rating import Scale, stars
+from open_axis.core.rating import stars
+
+if TYPE_CHECKING:
+    from open_axis.maintainability.analysis import Snapshot
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import benchmark
+import calibrate
 
 COLUMNS = ("moderate or worse", "high or worse", "very high")
 OVERALL = "overall"
@@ -35,53 +38,48 @@ def main() -> None:
     parser.add_argument("--old", required=True)
     parser.add_argument("--new", required=True)
     args = parser.parse_args()
-    models = load_model(args.old), load_model(args.new)
-    _print_points(*models)
+    _print_points(_points(args.old), _points(args.new))
     repositories = benchmark.repositories()
     with ProcessPoolExecutor() as pool:  # keeps the order of the repositories
-        ratings = pool.map(partial(_both, args.cache.resolve(), models), repositories)
+        ratings = pool.map(partial(_both, args), repositories)
         rated = {item["name"]: pair for item, pair in zip(repositories, ratings, strict=True)}
     _print_properties(rated)
     _print_systems(rated)
 
 
-def _scales(model: Model) -> dict[str, Scale]:
-    """Every maintainability scale of a model by its row name."""
+def _points(name: str) -> dict[str, list[float]]:
+    """The 5-, 4-, 3- and 2-star points of a calibrated model by their row name."""
+    scales = tomllib.loads((calibrate.MODELS / f"{name}.toml").read_text(encoding="utf-8"))[
+        "scales"
+    ]
     profiles = {
-        f"{prop}, {column}": scale
-        for prop, scales in model.profile_scales.items()
-        for column, scale in zip(COLUMNS, scales, strict=True)
+        f"{prop}, {column}": row
+        for prop, rows in scales["profiles"].items()
+        for column, row in zip(COLUMNS, rows, strict=True)
     }
-    return profiles | model.system_scales
+    return profiles | scales["system"]
 
 
-def _print_points(old: Model, new: Model) -> None:
+def _print_points(old: dict[str, list[float]], new: dict[str, list[float]]) -> None:
     print("| Column | 5 stars | 4 | 3 | 2 |\n|---|---|---|---|---|")
-    after = _scales(new)
-    for name, scale in _scales(old).items():
-        pairs = zip(_maxima(scale), _maxima(after[name]), strict=True)
+    for name, points in old.items():
+        pairs = zip(points, new[name], strict=True)
         print(f"| {name} | " + " | ".join(_moved(*pair) for pair in pairs) + " |")
-
-
-def _maxima(scale: Scale) -> tuple[float, float, float, float]:
-    return scale.five, scale.four, scale.three, scale.two
 
 
 def _moved(old: float, new: float) -> str:
     return f"{old:.2f}" if old == new else f"{old:.2f} → {new:.2f}"
 
 
-def _both(
-    cache: Path, models: tuple[Model, Model], repository: dict[str, Any]
-) -> list[dict[str, float]]:
+def _both(args: argparse.Namespace, repository: dict[str, Any]) -> list[dict[str, float]]:
     """One system's ratings under the old and the new model."""
-    clone = benchmark.pinned_clone(cache, repository)
-    return [_ratings(clone, repository, model) for model in models]
+    clone = benchmark.pinned_clone(args.cache.resolve(), repository)
+    return [_ratings(benchmark.snapshot(clone, repository, name)) for name in (args.old, args.new)]
 
 
-def _ratings(clone: Path, repository: dict[str, Any], model: Model) -> dict[str, float]:
-    """The overall and property ratings of one system."""
-    ratings = working_snapshot(clone, benchmark.benchmark_config(repository), model).ratings()
+def _ratings(snapshot: Snapshot) -> dict[str, float]:
+    """The overall and property ratings of one system, without what was not measured."""
+    ratings = snapshot.ratings()
     values = {name: result.rating for name, result in ratings.properties.items()}
     return {
         name: value
@@ -94,8 +92,12 @@ def _print_properties(rated: dict[str, list[dict[str, float]]]) -> None:
     """Per property: how far the systems' ratings move, and how many change a star."""
     print("\n| Rating | Systems | Mean shift | Lowest | Highest | Other star level |")
     print("|---|---|---|---|---|---|")
-    for name in dict.fromkeys(name for old, _ in rated.values() for name in old):
-        print(_shift(name, [(old[name], new[name]) for old, new in rated.values() if name in old]))
+    pairs: dict[str, list[tuple[float, float]]] = {}
+    for old, new in rated.values():
+        for name, rating in old.items():
+            pairs.setdefault(name, []).append((rating, new[name]))
+    for name, ratings in pairs.items():
+        print(_shift(name, ratings))
 
 
 def _shift(name: str, pairs: list[tuple[float, float]]) -> str:

@@ -75,7 +75,7 @@ DEFAULTS: dict[str, Any] = {
         "vendored": [],
         "check_tests": False,
     },
-    "model": {"name": "open-axis-2026.1", "thresholds": {}},
+    "model": {"name": "open-axis-2026.2", "thresholds": {}},
     "objectives": {
         **dict.fromkeys(RATING_OBJECTIVES),
         **dict.fromkeys(SEVERITY_OBJECTIVES),

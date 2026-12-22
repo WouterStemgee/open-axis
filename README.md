@@ -53,7 +53,7 @@ open-axis init        # write open-axis.toml, only needed to change the defaults
 `check`, after a change took a function's complexity from 2 to 16:
 
 ```text
-open-axis: failed (base main, model open-axis-2026.1)
+open-axis: failed (base main, model open-axis-2026.2)
   maintainability  worsened: changed code 5.5 → 1.7, objective 3.5
   security         achieved: no introduced findings
   open-source      achieved: no added or upgraded packages

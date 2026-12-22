@@ -62,9 +62,10 @@ We will:
    to half a star too much for coupling, because the scale still holds the fan-in that the old
    engine counted. The other properties move little, but a model has one measurement, so they move too.
 2. **Leave `open-axis-2026.1` and its numbers as they are.** Whoever pins it keeps the same ratings.
-3. **Not change the default here.** That moves the ratings of everyone who pins nothing, a second
-   time after 0.14.0, and is a decision of its own. Until then, `model.name = "open-axis-2026.2"`
-   selects the new model.
+3. **Make `open-axis-2026.2` the default in 0.15.0**, in place of `open-axis-2026.1` (ADR 0012).
+   Without it, everyone who pins nothing keeps a coupling rating that is too high. It does move their
+   ratings a second time after 0.14.0, without a change to their code, so the changelog says so before
+   they upgrade, and `model.name = "open-axis-2026.1"` keeps the old scale.
 4. **Keep the results of every model** in `benchmark/results/<model>/`. Both models can be derived
    again from them, and a test does.
 5. **Add `scripts/compare_models.py`**, which prints the tables above for any two models.
@@ -78,7 +79,9 @@ architecture scales do not change.
   expected real corrections to move the points less. That did not hold everywhere: the 3-star point of
   unit complexity moved 2.7 percentage points where it expected at most 0.6, and the 5-star point of
   unit size moved 5.8 and became stricter, not looser. The effect on ratings is still small.
-- With `open-axis-2026.2`, code rates the same or lower for module coupling and unit size, and a little
+- From 0.15.0, a repository that pins no model is rated with `open-axis-2026.2`. An objective or a CI
+  gate on a rating can fail where it passed before.
+- Under `open-axis-2026.2`, code rates the same or lower for module coupling and unit size, and a little
   higher or lower for the other unit properties. A coupling rating of 3.5 or more does
   not change.
 - Ratings under the two models cannot be compared. Every report names its model.
@@ -94,6 +97,8 @@ architecture scales do not change.
   itself.
 - **Change the numbers of 2026.1.** Model names and ratings are public API: a pinned repository would
   move without a word.
+- **Ship the model without making it the default.** Nobody's ratings would move unasked, but the default
+  would stay a scale we know to be too lenient on coupling.
 - **Move module coupling only.** Smaller, but such a table is no longer what the rule gives for any one
   measurement, so nobody could derive it again.
 - **Add systems in the same step.** It would hide which differences come from the engine.

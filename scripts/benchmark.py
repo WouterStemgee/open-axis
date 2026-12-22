@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from open_axis.core.config import Config
+    from open_axis.maintainability.analysis import Snapshot
 
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / "benchmark" / "repositories.toml"
@@ -120,7 +121,7 @@ def pinned_clone(cache: Path, repository: dict[str, Any]) -> Path:
     return clone
 
 
-def benchmark_config(repository: dict[str, Any]) -> Config:
+def _config(repository: dict[str, Any]) -> Config:
     """The defaults for every repository, with its own non-production folders excluded."""
     from open_axis.core.config import load_config  # noqa: PLC0415 - from this checkout
 
@@ -129,13 +130,18 @@ def benchmark_config(repository: dict[str, Any]) -> Config:
         return load_config(Path(empty), environ={"OPEN_AXIS__SCOPE__EXCLUDE": exclude})
 
 
+def snapshot(clone: Path, repository: dict[str, Any], model: str | None = None) -> Snapshot:
+    """A clone as Open Axis's defaults see it, rated with a model (default: the default one)."""
+    from open_axis.assessment.system import working_snapshot  # noqa: PLC0415 - this checkout
+    from open_axis.core.model import DEFAULT_MODEL, load_model  # noqa: PLC0415
+
+    return working_snapshot(clone, _config(repository), load_model(model or DEFAULT_MODEL))
+
+
 def _measure(clone: Path, repository: dict[str, Any]) -> dict[str, object]:
     from open_axis import __version__  # noqa: PLC0415 - the package, from this checkout
-    from open_axis.assessment.system import working_snapshot  # noqa: PLC0415
-    from open_axis.core.model import load_model  # noqa: PLC0415
     from open_axis.maintainability.calibration import measurement  # noqa: PLC0415
 
-    snapshot = working_snapshot(clone, benchmark_config(repository), load_model())
     return {
         "repository": repository["name"],
         "url": repository["url"],
@@ -143,7 +149,7 @@ def _measure(clone: Path, repository: dict[str, Any]) -> dict[str, object]:
         "language": repository["language"],
         "open-axis": __version__,
         "exclude": list(repository.get("exclude", [])),
-        **measurement(snapshot),
+        **measurement(snapshot(clone, repository)),
     }
 
 
