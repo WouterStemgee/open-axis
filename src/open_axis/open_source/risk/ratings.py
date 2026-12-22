@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from open_axis.core.rating import PERCENT, Scale, display, geometric_mean, rate, star_text
+from open_axis.core.rating import PERCENT, Scale, geometric_mean, rate, rating_text
 from open_axis.open_source.open_source_data import Releases
 from open_axis.open_source.risk.assess import Assessment
 from open_axis.open_source.risk.levels import DIMENSIONS, RISKS
@@ -95,9 +95,7 @@ class Ratings:
 
     def text(self) -> str:
         """The overall rating for humans: without stars when it is partial."""
-        if self.partial and self.overall is not None:
-            return f"{display(self.overall)} (partial: {', '.join(self.not_measured)} not measured)"
-        return star_text(self.overall)
+        return rating_text(self.overall, self.not_measured)
 
     def to_dict(self) -> dict[str, object]:
         return {

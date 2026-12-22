@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -105,6 +106,14 @@ def display(rating: float) -> str:
 def star_text(value: float | None) -> str:
     """A rating with its star level, for humans."""
     return "n/a" if value is None else f"{display(value)} ({stars(value)}★)"
+
+
+def rating_text(value: float | None, not_measured: Iterable[str]) -> str:
+    """A model's rating for humans: without stars, and saying so, when part was not measured."""
+    missing = ", ".join(not_measured)
+    if value is None or not missing:
+        return star_text(value)
+    return f"{display(value)} (partial: {missing} not measured)"
 
 
 def geometric_mean(values: list[float]) -> float | None:

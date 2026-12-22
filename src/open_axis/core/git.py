@@ -436,7 +436,9 @@ def _intent_index(repo: Path, directory: Path, untracked: list[str]) -> dict[str
     index = directory / "index"
     git_path = _text(repo, "rev-parse", "--path-format=absolute", "--git-path", "index").strip()
     if Path(git_path).is_file():
-        shutil.copyfile(git_path, index)
+        # With its timestamp: git reads a file again when it is as new as the index, because an
+        # edit in the second of a commit can leave its size and time as they were.
+        shutil.copy2(git_path, index)
     env = {"GIT_INDEX_FILE": str(index)}
     _git(repo, "add", "--intent-to-add", "--", *untracked, env=env)
     return env

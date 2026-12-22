@@ -11,7 +11,7 @@ from typing import Any
 from open_axis.agents.mcp import Tool, ToolError
 from open_axis.agents.mcp_architecture import architecture_tools
 from open_axis.agents.mcp_open_source import open_source_tools
-from open_axis.assessment.change import MODELS, detect_change, run_check
+from open_axis.assessment.change import DEFAULT_CHECKS, detect_change, run_check
 from open_axis.assessment.queries import (
     component_ratings,
     guardrails_check,
@@ -28,8 +28,8 @@ from open_axis.assessment.system import (
 )
 from open_axis.core import git
 from open_axis.core.area import PathNotFoundError
-from open_axis.core.config import RELIABILITY_MODELS, SECURITY_MODELS, Config, load_config
-from open_axis.core.findings import Finding, severity_rank
+from open_axis.core.config import MODELS, RELIABILITY_MODELS, SECURITY_MODELS, Config, load_config
+from open_axis.core.findings import Finding, FindingIdError, resolve_id, severity_rank
 from open_axis.core.model import Model, load_model
 from open_axis.reports.report import render_json
 from open_axis.security.deadlines import deadlines
@@ -171,7 +171,9 @@ def _check_tool(context: _Context) -> Tool:
         }
     )
     description = (
-        "Run the change check on the current change: per-model verdicts, findings and ratings."
+        "Run the change check on the current change: per-model verdicts, findings and ratings. "
+        "By default: maintainability, security, open-source, new cycles and forbidden "
+        "dependencies. Name `architecture` or `reliability` for the rest of those models."
     )
     return Tool("check_changes", "Check changes", description, schema, handler)
 
@@ -428,10 +430,14 @@ def _all_findings(
 
 
 def _find(context: _Context, finding_id: str, *, reconcile: bool = False) -> Finding:
-    for finding in _all_findings(context, reconcile=reconcile):
-        if finding.fingerprint == finding_id:
-            return finding
-    raise ToolError(f"no current finding with id {finding_id}")
+    findings = {item.fingerprint: item for item in _all_findings(context, reconcile=reconcile)}
+    try:
+        found = resolve_id(finding_id, findings)
+    except FindingIdError as error:
+        raise ToolError(str(error)) from error
+    if found is None:
+        raise ToolError(f"no current finding with id {finding_id}")
+    return findings[found]
 
 
 def _language(context: _Context, finding: Finding) -> str | None:
@@ -462,7 +468,9 @@ def _finding_summary(finding: Finding) -> dict[str, Any]:
 
 
 def _models(arguments: dict[str, Any]) -> tuple[str, ...]:
-    requested = arguments.get("models") or ["maintainability"]
+    requested = arguments.get("models")
+    if requested is None:
+        return DEFAULT_CHECKS
     if not isinstance(requested, list) or not all(name in MODELS for name in requested):
         raise ToolError(f"models must be a list of: {', '.join(MODELS)}")
     return tuple(requested)

@@ -59,15 +59,19 @@ def _cmd_delta(args: argparse.Namespace) -> int:
         raise CommandError(f"not a git repository: {args.repo}")
     config = load_config(repo)
     model = load_model(str(config.get("model", "name")), config.get("model", "thresholds") or None)
-    try:
-        result = delta(repo, config, model, (args.start, args.end))
-    except git.GitError as error:
-        raise CommandError(f"unknown revision: {error}") from error
+    _require_revisions(repo, (args.start, args.end))
+    result = delta(repo, config, model, (args.start, args.end))
     if args.format == "json":
         print(json.dumps(delta_dict(result), indent=2, sort_keys=True))
     else:
         print(delta_text(result), end="")
     return EXIT_OK
+
+
+def _require_revisions(repo: Path, revisions: tuple[str, ...]) -> None:
+    unknown = [revision for revision in revisions if not git.rev_exists(repo, revision)]
+    if unknown:
+        raise CommandError(f"unknown revision: {', '.join(unknown)}")
 
 
 def delta_dict(result: DeltaResult) -> dict[str, Any]:

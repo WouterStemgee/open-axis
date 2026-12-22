@@ -391,13 +391,19 @@ def _open_source_text(result: OpenSourceResult | None) -> str:
         "",
         f"Open-source health: {result.ratings.text()}   {len(result.assessments)} dependencies",
     ]
-    counts = risk_counts(result.assessments)
-    lines += [
-        f"  {dimension:<24} {_dimension_text(value, counts[dimension], dimension)}"
-        for dimension, value in result.ratings.dimensions.items()
-    ]
+    lines += _dimension_lines(result)
     lines += [f"  {note}" for note in result.notes]
     return "\n".join(lines) + "\n"
+
+
+def _dimension_lines(result: OpenSourceResult) -> list[str]:
+    """The dimensions with something to say: the first line already names the unmeasured ones."""
+    counts = risk_counts(result.assessments)
+    return [
+        f"  {dimension:<24} {_dimension_text(value, counts[dimension], dimension)}"
+        for dimension, value in result.ratings.dimensions.items()
+        if value is not None or counts[dimension]
+    ]
 
 
 def _dimension_text(value: float | None, counts: dict[str, int], dimension: str) -> str:

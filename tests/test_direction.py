@@ -14,11 +14,10 @@ import pytest
 from conftest import GitRepo
 from open_axis.agents.mcp import repository_server
 from open_axis.architecture.architecture import Settings, analyse, internal_view, worst_view
-from open_axis.architecture.architecture_rules import rules_from, violations
+from open_axis.architecture.architecture_rules import CYCLIC, rules_from, violations
 from open_axis.architecture.direction import layering
 from open_axis.architecture.direction import stability as direction
 from open_axis.architecture.direction.stability import Stability
-from open_axis.architecture.standing import CYCLIC
 from open_axis.assessment.system import analyse_repository
 from open_axis.cli.cli import main
 from open_axis.core.config import load_config

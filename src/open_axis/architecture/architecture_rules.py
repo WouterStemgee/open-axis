@@ -19,6 +19,9 @@ from open_axis.core.config import ConfigError
 from open_axis.core.findings import fingerprint, quoted
 from open_axis.dependencies.graph import CODE_CALL, PACKAGE, DependencyGraph, Edge
 
+UNDESIRABLE = "architecture/undesirable-dependency"
+CYCLIC = "architecture/cyclic-dependency"
+
 RoleOf = Callable[[str], str | None]
 
 

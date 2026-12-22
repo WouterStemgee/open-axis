@@ -14,7 +14,7 @@ from itertools import pairwise
 from typing import Any
 
 from open_axis import __version__
-from open_axis.core.rating import display, stars
+from open_axis.core.rating import PERCENT, display, rating_text, stars
 from open_axis.reports.objectives import trend
 from open_axis.reports.report_figures import graph, treemap
 
@@ -39,6 +39,15 @@ def rating_of(snapshot: dict[str, Any], model: str) -> float | None:
 
 def _stars(value: float | None) -> str:
     return "not measured" if value is None else f"{display(value)} ({stars(value)}★)"
+
+
+def _model_text(snapshot: dict[str, Any], model: str) -> str:
+    """A model's rating; a partial one names the dimensions it leaves out, as `ratings` does."""
+    value = rating_of(snapshot, model)
+    if value is None or model != "open_source":  # the one model with a partial rating
+        return _stars(value)
+    missing = snapshot["ratings"][model].get("not_measured")
+    return rating_text(value, map(str, missing) if isinstance(missing, list) else ())
 
 
 def _open(snapshot: dict[str, Any], model: str, severities: Sequence[str]) -> int:
@@ -211,7 +220,7 @@ def _ratings_table(latest: Record, previous: Record | None) -> Table:
         "Ratings",
         ("Model", "Rating", "Change"),
         [
-            (TITLES[model], _stars(rating_of(latest, model)), _change(previous, latest, model))
+            (TITLES[model], _model_text(latest, model), _change(previous, latest, model))
             for model in MODELS
             if model == "maintainability" or model in rated
         ],
@@ -391,9 +400,8 @@ def _value(value: Any) -> str:
 def _profile(profile: Any) -> str:
     if not isinstance(profile, dict):
         return ""
-    return " / ".join(
-        f"{_number(profile.get(key)):.0f}" for key in ("low", "moderate", "high", "very_high")
-    )
+    above = [_number(profile.get(key)) for key in ("moderate", "high", "very_high")]
+    return " / ".join(f"{share:.0f}" for share in (max(0.0, PERCENT - sum(above)), *above))
 
 
 def _number(value: Any) -> float:
@@ -482,7 +490,7 @@ def _summary(name: str, snapshots: Sequence[dict[str, Any]]) -> _Summary:
     row = (
         name,
         _metadata(latest),
-        *(_stars(rating_of(latest, model)) for model in MODELS),
+        *(_model_text(latest, model) for model in MODELS),
         f"{met}/{len(objectives)}",
         str(severe),
     )

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from open_axis.architecture import breakdown, drift
+from open_axis.architecture import architecture_rules, breakdown, drift
 from open_axis.assessment.system import architecture_rules_of, role_lookup
 from open_axis.core import git
 from open_axis.core.config import Config
@@ -32,12 +32,15 @@ from open_axis.roles.touched import Found, Touched
 from open_axis.security import findings_models, scanners
 from open_axis.security.security import FINDINGS_MODELS, above
 
-MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
-AVAILABLE_MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
-# Rules of the architecture model that agent hooks ask for on their own (SPEC §12.2).
+# Rules of the architecture model that run on their own, without its verdict (SPEC §11.1): facts
+# about the change, unlike a new dependency or a bypassed gateway, which need judgement.
 CODE_BREAKDOWN = breakdown.RULE
 MIXED_ROLES = mixed.RULE
-ARCHITECTURE_RULES = (CODE_BREAKDOWN, MIXED_ROLES)
+DEPENDENCY_RULES = (architecture_rules.UNDESIRABLE, architecture_rules.CYCLIC)
+ARCHITECTURE_RULES = (CODE_BREAKDOWN, MIXED_ROLES, *DEPENDENCY_RULES)
+# What a check covers when nobody chooses: `open-axis check`, the git hooks, the MCP tool and,
+# unless configured otherwise, the stop hook.
+DEFAULT_CHECKS = ("maintainability", *ARCHITECTURE_RULES, "security", "open-source")
 # The rules on file roles, a heuristic: their findings never fail a check through `--fail-on`
 # with a severity (SPEC §11.4).
 ROLE_RULES = (mixed.RULE, modules.RULE, casing.RULE)
@@ -146,24 +149,16 @@ def run_check(
     model: Model,
     change: Change,
     *,
-    models: tuple[str, ...] = ("maintainability",),
+    models: tuple[str, ...] = DEFAULT_CHECKS,
 ) -> CheckResult:
-    """Run the change check for the requested models, and `CODE_BREAKDOWN` and `MIXED_ROLES`
-    alone when they are requested without the architecture model. Requested models that are not
-    available yet are listed in the notes as not run."""
-    notes = [f"not run: {name} arrives in a later release" for name in _unavailable(models)]
-    result = CheckResult(change, model.label, [], [], [], [], {}, notes)
-    if len(_unavailable(models)) == len(models):
-        return result
+    """Run the change check for the requested models, and for the `ARCHITECTURE_RULES` that are
+    requested without the architecture model."""
+    result = CheckResult(change, model.label, [], [], [], [], {})
     check = _Check(repo, config, change, snapshots(repo, change, config, model))
     for name, run in _CHECKS:
         if name in _requested(models):
             run(check, name, result)
     return result
-
-
-def _unavailable(models: tuple[str, ...]) -> list[str]:
-    return [name for name in models if name not in (*AVAILABLE_MODELS, *ARCHITECTURE_RULES)]
 
 
 def _requested(models: tuple[str, ...]) -> tuple[str, ...]:
@@ -188,6 +183,16 @@ class _Check:
         """The change as the role rules see it (SPEC §9.2.9), shared by the checks that read
         roles."""
         return Touched(self.change, self.sides, role_settings(self.config))
+
+    @cached_property
+    def drift(self) -> tuple[list[Finding], list[Finding]]:
+        """Dependencies the change made worse and better (SPEC §9.2.7)."""
+        change, settings = self.change, role_settings(self.config)
+        renames = {item.path: item.base_path for item in change.files if item.base_path}
+        changed = {item.path for item in change.files} | set(renames.values())
+        rules = architecture_rules_of(self.config)
+        roles = (role_lookup(self.sides[0], settings), role_lookup(self.sides[1], settings))
+        return drift.findings(drift.drift(renames, changed, drift.Sides(*self.sides, rules, roles)))
 
 
 def _check_maintainability(check: _Check, _model: str, result: CheckResult) -> None:
@@ -281,25 +286,21 @@ def _check_open_source(check: _Check, _model: str, result: CheckResult) -> None:
 
 def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None:
     """Architecture drift (SPEC §9.2.7); it never fails the check by itself (SPEC §11.4)."""
-    change, config = check.change, check.config
-    renames = {item.path: item.base_path for item in change.files if item.base_path}
-    changed = {item.path for item in change.files} | {
-        item.base_path for item in change.files if item.base_path
-    }
-    if (only := check.sides[1].only_component()) is not None:
-        result.notes.append(f"not run: cycles between components ({one_component(only)})")
-    rules = architecture_rules_of(config)
-    settings = role_settings(config)
-    roles = (role_lookup(check.sides[0], settings), role_lookup(check.sides[1], settings))
-    found = drift.drift(renames, changed, drift.Sides(*check.sides, rules, roles))
-    worse, better = drift.findings(found)
-    loose, tidied = breakdown.findings(change, check.sides)
+    result.notes += _cycles_note(check)
+    worse, better = check.drift
+    loose, tidied = breakdown.findings(check.change, check.sides)
     mixing, sorted_out = mixed.change_findings(check.touched)
     result.findings += worse + loose + mixing
     result.resolved += better + tidied + sorted_out
     status = "worsened" if worse or loose or mixing else "achieved"
     detail = _architecture_detail((worse, loose, mixing))
     result.verdicts.append(Verdict("architecture", status, False, detail))
+
+
+def _cycles_note(check: _Check) -> list[str]:
+    """With one top-level component no cycle can show, which is not the same as having none."""
+    only = check.sides[1].only_component()
+    return [] if only is None else [f"not run: cycles between components ({one_component(only)})"]
 
 
 def _architecture_detail(found: tuple[list[Finding], list[Finding], list[Finding]]) -> str:
@@ -330,12 +331,21 @@ def _check_mixed_roles(check: _Check, _model: str, result: CheckResult) -> None:
     result.resolved += sorted_out
 
 
+def _check_dependency_rule(check: _Check, rule: str, result: CheckResult) -> None:
+    """One of the architecture model's `DEPENDENCY_RULES` on its own: findings, and no verdict."""
+    result.notes += _cycles_note(check) if rule == architecture_rules.CYCLIC else []
+    worse, better = check.drift
+    result.findings += [finding for finding in worse if finding.rule == rule]
+    result.resolved += [finding for finding in better if finding.rule == rule]
+
+
 # Each model's check, in the order of their verdicts.
 _CHECKS: tuple[tuple[str, Callable[[_Check, str, CheckResult], None]], ...] = (
     ("maintainability", _check_maintainability),
     ("architecture", _check_architecture),
     (CODE_BREAKDOWN, _check_code_breakdown),
     (MIXED_ROLES, _check_mixed_roles),
+    *((rule, _check_dependency_rule) for rule in DEPENDENCY_RULES),
     *((name, _check_findings_model) for name in FINDINGS_MODELS),
     ("open-source", _check_open_source),
 )
