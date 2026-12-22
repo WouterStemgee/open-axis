@@ -23,8 +23,13 @@ edges. Test, generated and vendored code is not in the graph.
 - Module names are taken relative to the package root (the first directory above the file without
   an `__init__.py`), to each configured source root, and, for scripts outside a package, to the
   script's own directory.
-- Re-exports through `__init__.py` and `from m import *` are followed to the defining module.
+- Re-exports through `__init__.py` and `from m import *` are followed to the defining module. A
+  submodule that `__init__.py` imports (`from . import orders`) is that submodule, not the package.
 - Names imported with `from m import *` count when exactly one star-imported module defines them.
+- A use of a name that the file imports only under `if TYPE_CHECKING:`, or in an annotation of a file
+  with `from __future__ import annotations`, is marked type-only: it counts for the graph but not for
+  fan-in (SPEC §9.1.4). Libraries that read annotations at run time, such as Pydantic, are not
+  recognised.
 
 **Not resolved:**
 
@@ -33,6 +38,7 @@ edges. Test, generated and vendored code is not in the graph.
 - module names that two files claim, for example `tools.py` in two source roots.
 
 **External dependencies:** top-level package names outside the repository and the standard library.
+A folder without an `__init__.py` whose module an import names is not one.
 
 ## TypeScript and JavaScript
 
@@ -52,9 +58,13 @@ edges. Test, generated and vendored code is not in the graph.
   - relative paths with the usual extensions and `index` files;
   - `.js` written for a `.ts` source;
   - `compilerOptions.paths` and `baseUrl` from the nearest `tsconfig.json` or `jsconfig.json`
-    (comments and trailing commas allowed, relative `extends` followed);
-  - workspace packages by their `package.json` name, through `source`, `types`, `module` or `main`,
-    else `src/index` or `index`.
+    (comments and trailing commas allowed, relative `extends` followed). When that config has no
+    `paths` and refers to other projects (`references`, as Vite's template does), the first of
+    those that has path options and whose `include` or `files` cover the importing file;
+  - workspace packages by their `package.json` name, through `exports` (strings, conditions and
+    `*` patterns; the first target that is a file of the repository), else through `source`,
+    `types`, `module` or `main`, else `src/index` or `index`. A path inside a package that `exports`
+    does not lead to a file of the repository is taken from the package's folder.
 - CommonJS exports (`module.exports`, `exports.name`) are definitions.
 
 **Not resolved:**
@@ -64,8 +74,8 @@ edges. Test, generated and vendored code is not in the graph.
 - `require` whose result is not assigned to a declaration;
 - path aliases from bundler configuration other than `tsconfig.json`.
 
-**External dependencies:** package names (`name` or `@scope/name`). Built-in `node:` modules are
-left out.
+**External dependencies:** package names (`name` or `@scope/name`). Node's built-in modules are left
+out, with or without `node:` (`require("path")`).
 
 ## Java
 
@@ -121,6 +131,9 @@ the JDK and the Kotlin standard library (`kotlin.*`; `kotlinx.*` libraries are e
   of a type imported with `using static`. A name that is ambiguous at the level that decides it
   creates no edge.
 - File-scoped and block namespaces; records, structs, interfaces, enums and delegates.
+- Uses: types of declarations, base classes and interfaces, type arguments (`List<Order>`,
+  `services.Add<IClock, Clock>()`), object creation, casts and patterns, and receivers
+  (`Clock.Now`).
 
 **Not resolved:**
 
@@ -159,7 +172,8 @@ the JDK and the Kotlin standard library (`kotlin.*`; `kotlinx.*` libraries are e
 
 - Each file is a module of the crate of the nearest `Cargo.toml` (its `[package]` or `[lib]`
   name). `src/lib.rs` and `src/main.rs` are the crate root, `src/a.rs` and `src/a/mod.rs` are
-  `a`, `src/a/b.rs` is `a::b`. Files under `src/bin/` are crates of their own.
+  `a`, `src/a/b.rs` is `a::b`. Files under `src/bin/` are crates of their own, and so is a
+  `src/main.rs` beside a `src/lib.rs`: it uses the library by its name.
 - `use` declarations, with `{...}` lists, `as` aliases and `*` globs; paths in code
   (`crate::db::connect()`, `Settings::load()`, `super::super::boot()`); types; and capitalised
   names used as values (unit structs, enum variants, constants).

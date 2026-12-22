@@ -10,9 +10,9 @@ Coding agents write code that works and passes its tests, and quietly leave behi
 copy-pasted blocks, tangled dependencies and risky packages. Open Axis measures that, locally, and
 tells the agent exactly what *its own change* made worse, at the moment it can still fix it.
 
-> **Status: pre-alpha.** The [specification](docs/SPEC.md) is a complete first draft. The
-> implementation is being built milestone by milestone; see the [roadmap](docs/ROADMAP.md). Nothing
-> is released to PyPI yet.
+> **Status: beta.** Every planned model and integration up to the open benchmark is released
+> ([roadmap](docs/ROADMAP.md)). Until 1.0, minor versions may change ratings, options and output;
+> the [changelog](CHANGELOG.md) says so when they do.
 
 ## What it does
 
@@ -21,26 +21,21 @@ tells the agent exactly what *its own change* made worse, at the moment it can s
   security findings on new lines, units that grew too long or too complex, new duplication, new
   dependency cycles, risky new packages. The agent fixes them or says why not. Commits and pushes
   are never blocked, and the agent is handed findings at most once per prompt.
-- **An open quality model.** Maintainability ratings for unit size, unit complexity, unit
-  interfacing, duplication, module coupling, component independence and component entanglement,
-  architecture ratings per directory, and findings-based models for security, reliability and
-  open-source health. Every definition and threshold is
-  documented in the [spec](docs/SPEC.md#9-quality-models).
-- **Diagnose, fix, triage.** Agent skills find the single most valuable refactoring, carry it out
-  safely on a branch with verification, and triage security and dependency findings into a
-  committed, reviewable ledger.
-- **Architecture awareness.** A local dependency graph lets agents explore structure and catch
-  architecture drift in a change.
-- **Works where your agent works.** A Claude Code, Cowork and Codex plugin (hooks, skills, agents),
-  a Claude Desktop extension, an MCP server for any MCP-capable agent or chat app (including the
-  ChatGPT desktop app), a CLI, git hooks and SARIF for CI.
+- **An open quality model.** Ratings for maintainability and architecture, and findings for
+  security, reliability and open-source health. Every definition and threshold is in the
+  [spec](docs/SPEC.md#9-quality-models); the maintainability ratings are calibrated on an
+  [open benchmark](docs/benchmark.md).
+- **Diagnose, fix, triage.** Agent skills find the most valuable refactoring, carry it out on a
+  branch, and triage security and dependency findings into a committed, reviewable ledger.
+- **Architecture awareness.** A dependency graph lets agents explore the structure, and shows
+  which dependencies between components a change adds.
 - **Private by design.** No account, no telemetry, no network unless you turn it on, and it never
   executes the code it analyses.
 
 ## Quick start
 
-Open Axis needs git 2.31 or later and is not on PyPI yet. With [uv](https://docs.astral.sh/uv/) you can run it straight from
-this repository:
+Install the command with [uv](https://docs.astral.sh/uv/) (Open Axis is not on PyPI yet). It needs
+git 2.31 or later:
 
 ```bash
 uv tool install git+https://github.com/WouterStemgee/open-axis@v0.13.0
@@ -50,57 +45,64 @@ Then, in any git repository:
 
 ```bash
 open-axis check       # what did my change make worse, compared with the base branch?
-open-axis ratings     # maintainability ratings of the whole system
-open-axis findings    # refactoring candidates, highest impact first
-open-axis init        # write open-axis.toml with the defaults
+open-axis ratings     # ratings of the whole system
+open-axis findings    # what to fix, most important first
+open-axis init        # write open-axis.toml, only needed to change the defaults
 ```
 
-`open-axis check --format markdown|json|sarif|junit|github` produces reports for pull requests and
-CI, and `--fail-on objectives` turns the verdict into an exit code. `open-axis delta`, `snapshot` and `report` add delta
-quality between revisions, trends and multi-repository overviews
-([docs/reports.md](docs/reports.md)).
+`check`, after a change took a function's complexity from 2 to 13:
 
-For your agent, install the plugin (Claude Code shown; see [docs/agents.md](docs/agents.md) for
-Codex, Cowork, Claude Desktop, the ChatGPT desktop app and other agents):
+```text
+open-axis: failed. maintainability worsened (changed code 5.5 → 1.7, objective 3.5)
+model: open-axis-2026.1, base: main
+
+1. shop/checkout.py:4 apply_discount
+   unit complexity 13 (was 2), guideline ≤ 5 [worsened, medium]
+   Extract branches into well-named units, return early, or replace conditionals with a lookup or polymorphism.
+2. shop/checkout.py:4 apply_discount
+   unit interfacing 3 (was 2), guideline ≤ 2 [worsened, low]
+   Group parameters that belong together into an object, or split the unit so each part needs fewer inputs.
+3. shop/checkout.py:4 apply_discount
+   unit size 19 (was 4), guideline ≤ 15 [worsened, low]
+   Split the unit into smaller units that each do one thing, named after what they do.
+
+Fix the cause. Do not split code arbitrarily, suppress rules, or change tests to make findings disappear. If you leave a finding, say why.
+```
+
+**Reading a rating.** Ratings run from 0.5 (worst) to 5.5 (best) and round to 1 to 5 stars, so 3.5
+is the lowest 4-star rating. That is the default objective. A change fails on maintainability only
+when its code is below the objective *and* worse than it was. `not measured` never means "good".
+
+## Connect your agent
+
+For Claude Code, install the plugin, with hooks, an MCP server, skills and agents:
 
 ```text
 /plugin marketplace add WouterStemgee/open-axis
 /plugin install open-axis@open-axis
 ```
 
-Open Axis measures maintainability, architecture, security, reliability and open-source health.
-
-Open-source health reads about 30 manifest and lockfile formats offline. From them it gives
-license, stability and management risks, an SBOM, and an AI technology inventory. With your
-consent (`--network`), or with an offline OSV database, it adds known vulnerabilities, freshness
-and activity ([docs/open-source.md](docs/open-source.md)).
-
-## How it works
-
-```mermaid
-sequenceDiagram
-  participant U as You
-  participant A as Coding agent
-  participant S as Open Axis (local)
-  U->>A: "Add discount codes to checkout"
-  A->>A: edits code
-  A-->>S: Stop hook: about to report done
-  S->>S: measure changed files vs base revision
-  S-->>A: 2 findings: apply_discount complexity 6 → 14, new clone of 9 lines
-  A->>A: extracts validation, reuses the existing helper
-  A-->>S: Stop hook again
-  S-->>A: clean
-  A->>U: "Done. Quality check clean."
-```
+[Using Open Axis with coding agents](docs/agents.md) covers Codex, Cowork, Claude Desktop, the
+ChatGPT desktop app, Cursor and other MCP clients, and git hooks. For pull requests, see
+[continuous integration](docs/ci.md).
 
 ## Documentation
 
-- [Specification](docs/SPEC.md): what Open Axis measures and how it behaves.
-- [Architecture](docs/architecture.md): shaping the component tree with configuration.
-- [Open benchmark](docs/benchmark.md): how the rating tables are calibrated.
-- [Architecture decision records](docs/adr/README.md): why.
-- [Roadmap](docs/ROADMAP.md): in which order it gets built.
-- [Prior art](docs/prior-art.md): how Open Axis relates to other tools.
+| Guide | About |
+|---|---|
+| [Agents](docs/agents.md) | the plugin, the MCP server and git hooks |
+| [CI](docs/ci.md) | GitHub Actions, GitLab CI, Azure Pipelines |
+| [Configuration](docs/configuration.md) | the settings most repositories need |
+| [Architecture](docs/architecture.md) | components, rules, layers and splitting directories |
+| [Dependency resolution](docs/dependencies.md) | what the dependency graph sees, per language |
+| [Security and reliability](docs/security.md) | built-in rules, scanners, SARIF and triage |
+| [Open-source health](docs/open-source.md) | dependencies, licenses, vulnerabilities and SBOMs |
+| [Reports](docs/reports.md) | delta quality, trends and multi-repository overviews |
+| [Open benchmark](docs/benchmark.md) | how the ratings are calibrated |
+
+The [specification](docs/SPEC.md) defines all behaviour, and the
+[decision records](docs/adr/README.md) say why. [Prior art](docs/prior-art.md) compares Open Axis
+with other tools.
 
 ## Contributing
 

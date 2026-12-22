@@ -8,7 +8,7 @@ you installed and never downloads one.
 1. Install the engine, version 0.11.0 or later:
 
    ```bash
-   uv tool install git+https://github.com/WouterStemgee/open-axis
+   uv tool install git+https://github.com/WouterStemgee/open-axis@v0.13.0
    ```
 
 2. Download `open-axis-<version>.mcpb` from the

@@ -53,7 +53,7 @@ SpotBugs) are import-only: run them in your own build and import their SARIF.
 - `open-axis import-sarif` stores only what Open Axis reads: no messages, snippets, code flows
   or fixes, so no source code or secret is kept.
 
-`findings --format sarif` and `check --out report.sarif` write one run per tool, with CWE tags and
+`findings --format sarif` and the `report.sarif` of `check --out <dir>` write one run per tool, with CWE tags and
 `security-severity` on security rules, for code scanning.
 
 ## Built-in rules

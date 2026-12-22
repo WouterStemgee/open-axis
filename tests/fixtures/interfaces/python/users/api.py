@@ -12,3 +12,8 @@ def read_user(user_id: int):
 @router.post("/")
 def create_user():
     return {}
+
+
+@router.put("")
+def replace_users():
+    return {}

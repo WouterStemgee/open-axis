@@ -2,7 +2,8 @@
 
 Each file is a module of a crate. The crate is that of the nearest `Cargo.toml` (its
 `[package] name`, or `[lib] name`), and the module path comes from the file's place under `src/`:
-`src/lib.rs` and `src/main.rs` are the crate root, `src/a.rs` and `src/a/mod.rs` are `a`, and
+`src/lib.rs` and `src/main.rs` are the crate root (with both, `src/main.rs` is a crate of its own
+that uses the library by name), `src/a.rs` and `src/a/mod.rs` are `a`, and
 `src/a/b.rs` is `a::b`. Files under `src/bin/` are crate roots of their own. Inline modules
 (`mod x { ... }`) belong to their file.
 
@@ -264,9 +265,13 @@ class RustResolver:
         crates = _crates(config_files)
         self.place: dict[str, _Module] = {}
         self.files: dict[tuple[str, tuple[str, ...]], str] = {}
+        self.library: dict[str, str] = {}  # the library beside each binary crate of a `main.rs`
         for path in sorted(modules):
             found = _module_of(path, crates)
             if found is not None:
+                if _beside_library(path, modules):
+                    library, found = found.crate, _Module(f"{found.crate}<main>", ())
+                    self.library[found.crate] = library
                 self.place[path] = found
                 self.files.setdefault((found.crate, found.path), path)
         self.crates = {crate for crate, _ in self.files}
@@ -351,8 +356,9 @@ class RustResolver:
         if name in syntax.definitions:
             yield (file, syntax.definitions[name])
             return
-        if (module.crate, (*module.path, name)) in self.files:
-            yield (_Module(module.crate, (*module.path, name)), "")
+        child = self._child(module, name, syntax)
+        if child is not None:
+            yield (child, "")
             return
         bound = [item for item in syntax.imports if item.local == name and item.kind == "import"]
         if bound:
@@ -361,6 +367,15 @@ class RustResolver:
         for item in syntax.imports if globs else ():
             if item.kind == "star":
                 yield (module, f"{item.source.split('|', 1)[1]}::{name}")
+
+    def _child(self, module: _Module, name: str, syntax: ModuleSyntax) -> _Module | None:
+        """The child module of a name. A `main.rs` beside a `lib.rs` has only those it declares
+        (`mod config;`), whose files are placed in the library."""
+        crate = module.crate
+        if crate in self.library and name in syntax.members:
+            crate = self.library[crate]
+        child = _Module(crate, (*module.path, name))
+        return child if (child.crate, child.path) in self.files else None
 
     def _from(self, meaning: _Meaning, rest: tuple[str, ...], depth: int) -> _Target | None:
         first, second = meaning
@@ -413,6 +428,13 @@ def _module_of(path: str, crates: Mapping[str, str]) -> _Module | None:
     if parts in (["lib"], ["main"]):
         parts = []
     return _Module(crate, tuple(parts))
+
+
+def _beside_library(path: str, modules: Mapping[str, ModuleSyntax]) -> bool:
+    """A `src/main.rs` with a `src/lib.rs` beside it."""
+    file = PurePosixPath(path)
+    in_src = file.name == "main.rs" and file.parent.name == "src"
+    return in_src and str(file.with_name("lib.rs")) in modules
 
 
 def _crate_root(file: PurePosixPath) -> PurePosixPath | None:

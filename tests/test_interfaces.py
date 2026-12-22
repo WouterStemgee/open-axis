@@ -83,7 +83,7 @@ def test_interface_calls_count_like_code_calls_and_can_be_removed() -> None:
         for path in sorted(folder.rglob("*.py"))
     }
     graph = analyse_sources(sources, ScopeRules(), load_model()).graph()
-    assert graph.fan_in()["users/api.py"] == 2  # two calling lines (SPEC §9.1.4)
+    assert graph.fan_in()["users/api.py"] == 3  # three calling lines (SPEC §9.1.4)
 
     removal = Corrections(remove=({"source": "web/client.py", "target": "users/api.py"},))
     corrected = analyse_sources(sources, ScopeRules(), load_model(), corrections=removal).graph()
