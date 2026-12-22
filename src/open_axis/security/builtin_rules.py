@@ -69,13 +69,14 @@ class Rule:
         return f"{self.model}/open-axis/{self.name}"
 
     def matches(self, language: str, line: str) -> bool:
-        hits = (hit for pattern in self.of(language) for hit in pattern.finditer(line))
-        if self.in_strings:
-            hit = next(hits, None)
-        else:
-            quoted = [found.span() for found in _STRING.finditer(line)]
-            hit = next((hit for hit in hits if not _inside(hit, quoted)), None)
+        hit = self._hit(language, line)
         return hit is not None and self._kept(line) and _credible(hit.groupdict())
+
+    def _hit(self, language: str, line: str) -> re.Match[str] | None:
+        """The first match of the language's patterns on the line that is code."""
+        quoted = [] if self.in_strings else [found.span() for found in _STRING.finditer(line)]
+        hits = (hit for pattern in self.of(language) for hit in pattern.finditer(line))
+        return next((hit for hit in hits if not _inside(hit, quoted)), None)
 
     def of(self, language: str) -> tuple[re.Pattern[str], ...]:
         """The rule's patterns for a language."""
@@ -420,19 +421,23 @@ def _rules(model: str, disabled: frozenset[str]) -> list[Rule]:
 
 
 def _hits(source: SourceFile, rules: list[Rule]) -> list[Hit]:
-    """Each rule that reports a code line of the file, line by line. A pattern that matches a line
-    matches the whole text too, so one search of the text spares most files most rules."""
-    text = "\n".join(source.lines)
-    likely = [
-        rule for rule in rules if any(pattern.search(text) for pattern in rule.of(source.language))
-    ]
-    if not likely:
-        return []
+    """Each rule that reports a code line of the file, line by line."""
+    likely = _likely(source, rules)
+    numbers = sorted(source.code_lines) if likely else ()
     return [
         (rule, source, number)
-        for number in sorted(source.code_lines)
+        for number in numbers
         for rule in likely
         if rule.reports(source, number)
+    ]
+
+
+def _likely(source: SourceFile, rules: list[Rule]) -> list[Rule]:
+    """The rules that can report the file: a pattern that matches a line matches the whole text
+    too, so one search of the text spares most files most rules."""
+    text = "\n".join(source.lines)
+    return [
+        rule for rule in rules if any(pattern.search(text) for pattern in rule.of(source.language))
     ]
 
 

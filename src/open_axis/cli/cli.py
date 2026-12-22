@@ -11,7 +11,7 @@ from pathlib import Path
 
 from open_axis import __version__
 from open_axis.assessment.change import (
-    MODELS,
+    DEFAULT_CHECKS,
     ROLE_RULES,
     CheckResult,
     detect_change,
@@ -31,7 +31,7 @@ from open_axis.cli import cli_agent, cli_architecture, cli_findings, cli_reports
 from open_axis.cli.cli_findings import with_activity
 from open_axis.cli.setup import add_agent_instructions, diagnose, initialise
 from open_axis.core import git
-from open_axis.core.config import Config, ConfigError, load_config
+from open_axis.core.config import MODELS, Config, ConfigError, load_config
 from open_axis.core.findings import RULES, UNTRIAGED_MODEL, Finding, severity_rank
 from open_axis.core.model import Model, ModelError, load_model
 from open_axis.open_source import ai_inventory, open_source, sbom
@@ -109,7 +109,12 @@ def _add_check(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     check.add_argument(
         "--staged", action="store_true", help="judge the index instead of the working tree"
     )
-    check.add_argument("--models", default="maintainability", help="comma-separated models to run")
+    check.add_argument(
+        "--models",
+        help=f"comma-separated models to run: {', '.join(MODELS)} (default: maintainability, "
+        "security, open-source, and architecture's cycles, forbidden dependencies, flat and "
+        "mixed directories)",
+    )
     check.add_argument("--format", choices=report.FORMATS, default="text")
     check.add_argument(
         "--out", type=Path, help="also write feedback.md, <model>.json, junit.xml, report.sarif"
@@ -200,18 +205,25 @@ def _model(config: Config) -> Model:
 
 def _cmd_check(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
-    models = _requested_models(args.models)
+    models = None if args.models is None else tuple(_requested_models(args.models))
     _fail_on_conditions(args.fail_on)  # validate before doing any work
     change = detect_change(
         repo, args.base or config.get("project", "base") or None, staged=args.staged
     )
-    result = run_check(repo, config, _model(config), change, models=tuple(models))
+    result = run_check(repo, config, _model(config), change, models=models or DEFAULT_CHECKS)
+    result.notes += [] if models else [_NOT_COVERED]
     limit = _limit(args, config)
     print(_render_check(result, args.format, limit), end="")
     if args.out:
         sarif = _sarif_models(args.sarif_models)
         _write_outputs(args.out, result, (limit, sarif))
     return EXIT_FAIL_ON if _fail_on_matched(args.fail_on, result) else EXIT_OK
+
+
+_NOT_COVERED = (
+    "not checked: reliability, and new dependencies between components "
+    "(name them: --models reliability,architecture)"
+)
 
 
 def _requested_models(text: str) -> list[str]:
