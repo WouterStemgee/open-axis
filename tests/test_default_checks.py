@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from conftest import GitRepo, git, write
+from conftest import GitRepo, commit, write
 from open_axis.agents.hooks import run_hook
 from open_axis.agents.mcp import repository_server
 from open_axis.cli.cli import EXIT_OK, main
@@ -117,7 +117,7 @@ def test_a_dependency_the_team_forbade_is_reported(
 ) -> None:
     rule = '[architecture]\nrules = [{ from = "^src/jobs/", to = "^src/shop/" }]\n'
     write(repo, {"open-axis.toml": f'[project]\nsource_roots = ["src"]\n\n{rule}'})
-    git(repo, "commit", "-qam", "rule")
+    commit(repo, "rule")
     write(repo, {"src/jobs/run.py": "from shop.pay import total\n\n\ndef go():\n    total(1)\n"})
 
     assert [finding["rule"] for finding in _check(repo, capsys)["findings"]] == [
@@ -138,7 +138,7 @@ def test_the_stop_hook_runs_the_models_the_repository_chose(repo: Path) -> None:
 def test_an_unknown_model_in_the_configuration_is_an_error(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    write(repo, {"open-axis.toml": '[agent]\nmodels = ["securty"]\n'})
+    write(repo, {"open-axis.toml": '[agent]\nmodels = ["privacy"]\n'})
 
     assert main(["-C", str(repo), "check"]) != EXIT_OK
-    assert "agent.models: unknown model 'securty'" in capsys.readouterr().err
+    assert "agent.models: unknown model 'privacy'" in capsys.readouterr().err
