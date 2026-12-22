@@ -7,27 +7,19 @@ from pathlib import Path
 from typing import Any
 
 from open_axis.agents.mcp import Tool, ToolError
-from open_axis.architecture import breakdown
 from open_axis.architecture.architecture import (
     ArchitectureResult,
     external_view,
     internal_view,
     worst_view,
 )
-from open_axis.architecture.architecture_rules import FINDINGS_LIMIT, findings_view
-from open_axis.architecture.direction import stability
 from open_axis.architecture.direction.layering import Scope, proposal_view, propose
 from open_axis.architecture.split_view import Given, Sources, split_view
-from open_axis.assessment.system import (
-    analyse_architecture,
-    architecture_rules_of,
-    chains_of,
-    working_snapshot,
-)
+from open_axis.architecture.standing import FINDINGS_LIMIT
+from open_axis.assessment.architecture_findings import Query, findings_report
+from open_axis.assessment.system import analyse_architecture, working_snapshot
 from open_axis.core.config import Config, load_config
 from open_axis.core.model import load_model
-from open_axis.roles.classify import settings_of as role_settings
-from open_axis.roles.views import mixed_view
 
 _STRING = {"type": "string"}
 _DIRECTIONS = ("incoming", "outgoing", "all")
@@ -177,11 +169,7 @@ def _findings(analysis: _Analysis) -> Tool:
         if not isinstance(limit, int):
             raise ToolError("limit must be an integer")
         config, snapshot, _ = analysis.run()
-        rules = architecture_rules_of(config, snapshot)
-        view = findings_view(snapshot.graph(), rules, snapshot.component_of, path=path, limit=limit)
-        mixed = mixed_view(snapshot, role_settings(config), path)
-        unstable = stability.unstable_view(snapshot.graph(), chains_of(snapshot), path)
-        return view | breakdown.flat_view(snapshot, path) | mixed | unstable
+        return findings_report(analysis.repo, config, snapshot, Query(path, limit))
 
     return _tool(
         ("architecture_get_findings", "Architecture: dependencies and directory layout"),
@@ -232,8 +220,8 @@ def _layers(analysis: _Analysis) -> Tool:
         depth = arguments.get("depth", 1)
         if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
             raise ToolError("depth must be a whole number of at least 1")
-        _, snapshot, result = analysis.run()
-        return proposal_view(propose(result, snapshot.graph(), Scope(path, depth)))
+        config, snapshot, result = analysis.run()
+        return proposal_view(propose(result, snapshot.graph(), Scope(path, depth)), config)
 
     return _tool(
         ("architecture_get_layer_proposal", "Architecture: a proposed layering"),

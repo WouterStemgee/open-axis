@@ -20,6 +20,7 @@ from open_axis.maintainability.analysis import (
     Snapshot,
     analyse_sources,
     corrections,
+    one_component,
     read_file,
     revision_sources,
     scope_rules,
@@ -310,6 +311,7 @@ def _check_open_source(check: _Check, _model: str, result: CheckResult) -> None:
 
 def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None:
     """Architecture drift (SPEC §9.2.7); it never fails the check by itself (SPEC §11.4)."""
+    result.notes += _cycles_note(check)
     worse, better = check.drift
     loose, tidied = breakdown.findings(check.change, check.sides)
     mixing, sorted_out = mixed.change_findings(check.touched)
@@ -318,6 +320,12 @@ def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None
     status = "worsened" if worse or loose or mixing else "achieved"
     detail = _architecture_detail((worse, loose, mixing))
     result.verdicts.append(Verdict("architecture", status, False, detail))
+
+
+def _cycles_note(check: _Check) -> list[str]:
+    """With one top-level component no cycle can show, which is not the same as having none."""
+    only = check.sides[1].only_component()
+    return [] if only is None else [f"not run: cycles between components ({one_component(only)})"]
 
 
 def _architecture_detail(found: tuple[list[Finding], list[Finding], list[Finding]]) -> str:
@@ -350,6 +358,7 @@ def _check_mixed_roles(check: _Check, _model: str, result: CheckResult) -> None:
 
 def _check_dependency_rule(check: _Check, rule: str, result: CheckResult) -> None:
     """One of the architecture model's `DEPENDENCY_RULES` on its own: findings, and no verdict."""
+    result.notes += _cycles_note(check) if rule == architecture_rules.CYCLIC else []
     worse, better = check.drift
     result.findings += [finding for finding in worse if finding.rule == rule]
     result.resolved += [finding for finding in better if finding.rule == rule]

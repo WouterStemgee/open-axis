@@ -44,7 +44,7 @@ def _json(snapshot: Snapshot, level: str) -> str:
                 {snapshot.component_of(path) for path in snapshot.graph().modules}
             ),
             "lines": [
-                {"source": source, "target": target, "weight": weight}
+                {"source": source, "target": target, "references": weight, "weight": weight}
                 for source, target, _, weight, _ in _rows(snapshot, level)
             ],
         }

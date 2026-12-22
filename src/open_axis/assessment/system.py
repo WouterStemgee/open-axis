@@ -11,8 +11,9 @@ from typing import Any
 from open_axis import __version__, roles
 from open_axis.architecture import architecture, architecture_rules, breakdown, history
 from open_axis.architecture.architecture import ArchitectureResult, Evidence, Settings
-from open_axis.architecture.direction import stability
+from open_axis.architecture.standing import Standing
 from open_axis.core import git
+from open_axis.core.area import Area, area_of
 from open_axis.core.config import Config
 from open_axis.core.findings import SCHEMA_VERSION, SEVERITIES, Finding, severity_rank
 from open_axis.core.layout import layout_of, tree
@@ -26,6 +27,7 @@ from open_axis.maintainability.analysis import (
     entanglement_findings,
     independence_findings,
     module_coupling_findings,
+    one_component,
     scope_rules,
     unit_findings,
     working_tree_sources,
@@ -106,6 +108,26 @@ def chains_of(snapshot: Snapshot) -> dict[str, list[str]]:
     return placed.chains
 
 
+def repository_area(snapshot: Snapshot, path: str | None) -> Area:
+    """The area a path names among every file of the repository, code or not."""
+    return area_of(tree(snapshot.layout, snapshot.files).chains, path)
+
+
+def standing_dependencies(config: Config, snapshot: Snapshot) -> Standing:
+    """The undesirable, cyclic and unstable dependencies, each reported once."""
+    rules = architecture_rules_of(config, snapshot)
+    return Standing.of(snapshot.graph(), rules, snapshot.component_of, chains_of(snapshot))
+
+
+def architecture_findings(config: Config, snapshot: Snapshot) -> list[Finding]:
+    """Every finding of the architecture model on a whole system (SPEC §10.2)."""
+    return [
+        *standing_dependencies(config, snapshot).findings(),
+        *breakdown.standing_findings(snapshot),
+        *roles.directory_findings(snapshot, role_settings(config)),
+    ]
+
+
 def role_lookup(snapshot: Snapshot, settings: RoleSettings) -> architecture_rules.RoleOf:
     """The role of a snapshot's file, classified on the first question."""
 
@@ -133,17 +155,14 @@ def analyse_repository(
     health = open_source.analyse(snapshot, open_source.settings_of(config, repo))
     if "security" in models:
         _add_vulnerabilities(repo, config, models["security"], health)
-    rules = architecture_rules_of(config, snapshot)
     findings = [
         *unit_findings(snapshot),
         *duplication_findings(snapshot),
         *module_coupling_findings(snapshot),
         *independence_findings(snapshot),
         *entanglement_findings(snapshot),
-        *architecture_rules.findings(snapshot.graph(), rules, snapshot.component_of),
-        *stability.findings(snapshot.graph(), chains_of(snapshot)),
-        *breakdown.standing_findings(snapshot),
-        *roles.findings(snapshot, role_settings(config)),
+        *architecture_findings(config, snapshot),
+        *roles.file_findings(snapshot, role_settings(config)),
         *(finding for result in models.values() for finding in result.findings),
         *health.findings,
     ]
@@ -199,7 +218,8 @@ def ratings_dict(result: SystemResult) -> dict[str, Any]:
             name: {"rating": value.rating, "risk_profile": value.profile, "value": value.value}
             for name, value in ratings.properties.items()
         },
-        "not_measured": _not_measured(result),
+        "not_measured": sorted(not_measured(result)),
+        "not_measured_reasons": not_measured(result),
         "unmeasured_files": result.snapshot.unmeasured(),
         "dependencies": _dependencies_dict(result),
         "volume": {
@@ -303,12 +323,13 @@ def _dependencies_dict(result: SystemResult) -> dict[str, Any]:
     }
 
 
-def _not_measured(result: SystemResult) -> list[str]:
+def not_measured(result: SystemResult) -> dict[str, str]:
+    """The maintainability properties without a rating, each with the reason."""
     measured = set(result.ratings.properties)
     wanted = {
         prop for members in result.snapshot.model.sub_characteristics.values() for prop in members
     }
-    return sorted(wanted - measured)
+    return {name: _reason(result.snapshot, name) for name in sorted(wanted - measured)}
 
 
 def render_ratings_text(result: SystemResult) -> str:
@@ -388,6 +409,7 @@ def _architecture_text(result: ArchitectureResult | None, rules: int) -> str:
     return "\n".join(lines + _flat_text(result) + _premises_text(result, rules)) + "\n"
 
 
+COMPONENT_PROPERTIES = ("component_independence", "component_entanglement")
 UTILITY_SHOWN = 8
 
 
@@ -403,11 +425,7 @@ def _premises_text(result: ArchitectureResult, rules: int) -> list[str]:
     if rules:
         lines.append(f"  dependency direction: {rules} rules")
     else:
-        lines.append(
-            "  dependency direction: not checked against rules (no architecture.rules or "
-            "architecture.layers); only cycles and dependencies on less stable components are "
-            "found; `open-axis architecture propose-layers` proposes layers"
-        )
+        lines.append(f"  {architecture_rules.UNCHECKED}")
     return lines
 
 
@@ -435,7 +453,7 @@ def _maintainability_text(result: SystemResult) -> str:
         "",
     ]
     lines += [
-        f"  {name:<24} {star_text(value)}"
+        f"  {name:<24} {'not measured' if value is None else star_text(value)}"
         for name, value in sorted(ratings.sub_characteristics.items())
     ]
     lines.append("")
@@ -446,7 +464,7 @@ def _maintainability_text(result: SystemResult) -> str:
             detail = f"  {value.value:.1f}%"
         lines.append(f"  {name:<24} {star_text(value.rating)}{detail}{_accepted(accepted, name)}")
     lines += [
-        f"  {name:<24} not measured ({_reason(result, name)})" for name in _not_measured(result)
+        f"  {name:<24} not measured ({reason})" for name, reason in not_measured(result).items()
     ]
     lines += [f"  {note}" for note in result.snapshot.unmeasured_notes()]
     partial = sorted(set(result.snapshot.graph().partial.values()))
@@ -470,9 +488,12 @@ def _accepted(accepted: dict[str, int], name: str) -> str:
     return f"   accepted: {count}" if count else ""
 
 
-def _reason(result: SystemResult, name: str) -> str:
-    if not result.snapshot.graph().modules:
+def _reason(snapshot: Snapshot, name: str) -> str:
+    if not snapshot.graph().modules:
         return "no dependency resolver for the languages of this code"
+    only = snapshot.only_component()
+    if only is not None and name in COMPONENT_PROPERTIES:
+        return one_component(only)
     if name == "component_entanglement":
         return "no dependencies between top-level components"
     return "no production code with dependency support"

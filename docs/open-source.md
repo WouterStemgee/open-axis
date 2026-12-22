@@ -67,7 +67,9 @@ works offline and cannot run install scripts.
 - **Transitive dependencies** count for vulnerability risk by default
   (`open_source.transitive_vulnerabilities = true`), and for license risk too with
   `open_source.transitive = true`. They never count for the other dimensions. Without network
-  access or an OSV database they are listed but not measured.
+  access or an OSV database they are listed but not measured, and a note says so. Several versions
+  of one package give one finding per advisory (or risk), which names the versions and the fix for
+  each.
 - **Internal packages** are left out: workspace and path dependencies, local `replace` directives
   in `go.mod`, Gemfile `path:` gems.
 

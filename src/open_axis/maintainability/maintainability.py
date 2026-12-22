@@ -104,33 +104,52 @@ def _cumulative(profile: Mapping[str, float]) -> tuple[float, float, float]:
     return (profile["moderate"] + high, high, very_high)
 
 
+@dataclass(frozen=True)
+class Components:
+    """The system's component properties: independence (% hidden LOC) and entanglement (violation
+    degree %), ``None`` where not measured."""
+
+    independence: float | None = None
+    entanglement: float | None = None
+
+
 def rate_volume(
     volume: CodeVolume,
     model: Model,
     structure: Structure | None = None,
     *,
-    independence: float | None = None,
-    entanglement: float | None = None,
+    components: Components | None = None,
 ) -> MaintainabilityRatings:
     """Rate production code (SPEC §9.1.1).
 
     Unit properties and duplication are rated per language and combined weighted by language LOC.
-    Module coupling is rated over the modules in `structure`; component independence (% hidden
-    LOC) and component entanglement (violation degree %) are system values. Properties without a
-    value are `not measured` and left out.
+    Module coupling is rated over the modules in `structure`. `components` is given for a whole
+    system only. Properties without a value are `not measured` and left out; so is a system's
+    modularity when neither component property is measured (SPEC §9.1.9).
     """
     properties = {prop: _rate_unit_property(volume, model, prop) for prop in UNIT_PROPERTIES}
     properties["duplication"] = _rate_duplication(volume, model)
     if structure is not None and any(structure.loc.values()):
         properties["module_coupling"] = rate_module_coupling(structure, model)
-    if independence is not None:
-        exposed = PERCENT - independence
+    rated = {} if components is None else _rate_components(components, model)
+    unseen = components is not None and not rated
+    return _aggregate(properties | rated, model, frozenset({MODULARITY}) if unseen else frozenset())
+
+
+MODULARITY = "modularity"  # the sub-characteristic on how a system divides into components
+
+
+def _rate_components(components: Components, model: Model) -> dict[str, PropertyResult]:
+    """The component properties that are measured, with their ratings."""
+    rated: dict[str, PropertyResult] = {}
+    if components.independence is not None:
+        exposed = PERCENT - components.independence
         rating = rate(exposed, model.system_scales["component_exposure"])
-        properties["component_independence"] = PropertyResult(rating, value=independence)
-    if entanglement is not None:
-        rating = rate(entanglement, model.system_scales["component_entanglement"])
-        properties["component_entanglement"] = PropertyResult(rating, value=entanglement)
-    return _aggregate(properties, model)
+        rated["component_independence"] = PropertyResult(rating, value=components.independence)
+    if components.entanglement is not None:
+        rating = rate(components.entanglement, model.system_scales["component_entanglement"])
+        rated["component_entanglement"] = PropertyResult(rating, value=components.entanglement)
+    return rated
 
 
 def rate_module_coupling(structure: Structure, model: Model) -> PropertyResult:
@@ -169,12 +188,17 @@ def _weighted_mean(pairs: list[tuple[float, int]]) -> float | None:
     return sum(value * weight for value, weight in pairs) / total if total else None
 
 
-def _aggregate(properties: dict[str, PropertyResult], model: Model) -> MaintainabilityRatings:
+def _aggregate(
+    properties: dict[str, PropertyResult], model: Model, unmeasured: frozenset[str]
+) -> MaintainabilityRatings:
+    """The sub-characteristics, but for the unmeasured ones, and the overall rating."""
     ratings = {
         name: result.rating for name, result in properties.items() if result.rating is not None
     }
     subs = {
-        name: mean([ratings[prop] for prop in members if prop in ratings])
+        name: mean(
+            [ratings[prop] for prop in members if prop in ratings and name not in unmeasured]
+        )
         for name, members in model.sub_characteristics.items()
     }
     measured = [value for value in subs.values() if value is not None]

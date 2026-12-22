@@ -117,6 +117,8 @@ names the directory and its loose files before and after. Every analysis also re
 `architecture/code-breakdown` finding per directory over the limit, and `open-axis ratings` and
 `open-axis architecture worst` list the flattest directories: a directory's good coupling can lift
 its structure rating out of `worst`'s ranking, and ratings higher up the tree can hide it.
+A directory that is flat on purpose is accepted with a comment in any of its files:
+`open-axis: accept architecture/code-breakdown -- <reason>`.
 `open-axis architecture split [directory]` proposes how to group them into subdirectories; without
 a directory, it picks the one with the most loose files:
 
@@ -234,7 +236,10 @@ A defined role wins over what the source text says. SPEC §9.2.9 has the full ru
 
 Without rules, Open Axis finds cycles between top-level components and dependencies on a markedly
 less stable component, and `ratings` and `architecture findings` say that direction is not checked
-against a layering. Every component has a **stability** in `architecture internal` and
+against a layering. With one top-level component (everything in `src/`, or one Python package) it
+cannot see cycles either: component independence and modularity are then `not measured`, and the
+output names the settings that look inside it, `project.source_roots` and
+`maintainability.component_depth`. Every component has a **stability** in `architecture internal` and
 `architecture worst`: how many modules outside depend on it (Ca, afferent), how many outside it
 depends on (Ce, efferent), and its instability Ce ÷ (Ca + Ce), from 0 (only depended on) to 1
 (only depending). A shared layer should be stable; when a stable component depends on a sibling
@@ -258,6 +263,7 @@ Proposed layers for apps/web/src, top first:
   5  apps/web/src/content, apps/web/src/i18n
   on a cycle: apps/web/src/app, apps/web/src/components, apps/web/src/lib, apps/web/src/ui
 
+To set them, at the end of open-axis.toml:
 [architecture]
 layers = [
   '^apps/web/src/components/',
@@ -292,9 +298,12 @@ rules = [
 
 `from` and `to` match module paths, `to_package` the name of an imported external package
 (`react`, `@nestjs/common`), and `from_role` and `to_role` the file roles above. Each dependency a
-rule forbids is an `architecture/undesirable-dependency` finding; `open-axis architecture findings`
-lists them with their lines, and the change check reports the ones a change adds. SPEC §9.2.7 has
-the details.
+rule forbids is an `architecture/undesirable-dependency` finding, one per rule and pair of
+components, whose message names the rule and quotes its `reason`; `open-axis architecture findings`
+lists the dependencies with their lines, and the change check reports the ones a change adds, at
+the file that adds them. Accepting a finding accepts that rule between those components, not other
+rules. An import that breaks a rule is not also reported as cyclic or unstable. SPEC §9.2.7 has the
+details.
 
 ## Seeing the result
 
@@ -303,4 +312,5 @@ the details.
 `directory`, `defined` or `group`. `open-axis architecture deps <name>` and
 `open-axis architecture worst --path <name>` accept a defined component or a group as well as a
 directory. The MCP tools `architecture_get_internal`, `architecture_get_external_deps` and
-`architecture_get_worst_dirs` take the same paths.
+`architecture_get_worst_dirs` take the same paths. Paths are relative to the repository root,
+wherever you run the command, and a path that names nothing is an error.

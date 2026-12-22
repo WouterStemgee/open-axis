@@ -200,6 +200,7 @@ def view(snapshot: Snapshot, settings: Settings, placed: Placed) -> dict[str, An
     return {
         "mixed_roles": [
             {
+                "id": fingerprint(RULE, mixed.path),
                 "path": mixed.path,
                 "severity": severity(snapshot, mixed),
                 "code_files": mixed.code_files,
@@ -209,10 +210,6 @@ def view(snapshot: Snapshot, settings: Settings, placed: Placed) -> dict[str, An
             for mixed in found
         ]
     }
-
-
-def at_or_below(directory: str, prefix: str) -> bool:
-    return prefix in ("", ".") or directory == prefix or directory.startswith(f"{prefix}/")
 
 
 # -- the change check (SPEC §11.3, ADR 0028) ---------------------------------------------------

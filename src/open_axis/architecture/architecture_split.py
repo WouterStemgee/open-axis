@@ -207,9 +207,18 @@ def dependencies(inputs: Inputs, proposal: Proposal) -> dict[str, Any]:
             lines[(ends[0], ends[1])] += count
     marked = entanglement(dict(lines))
     return {
-        "lines": [{"source": a, "target": b, "weight": n} for (a, b), n in sorted(lines.items())],
+        "lines": [
+            {"source": a, "target": b, "references": n, "weight": n}
+            for (a, b), n in sorted(lines.items())
+        ],
         "violations": [
-            {"source": v.source, "target": v.target, "kind": v.kind, "weight": v.weight}
+            {
+                "source": v.source,
+                "target": v.target,
+                "kind": v.kind,
+                "references": v.weight,
+                "weight": v.weight,
+            }
             for v in marked.violations
         ],
         "entanglement": marked.degree,

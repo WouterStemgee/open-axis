@@ -14,14 +14,14 @@ import pytest
 from conftest import GitRepo
 from open_axis.agents.mcp import repository_server
 from open_axis.architecture.architecture import Settings, analyse, internal_view, worst_view
-from open_axis.architecture.architecture_rules import rules_from, violations
+from open_axis.architecture.architecture_rules import CYCLIC, rules_from, violations
 from open_axis.architecture.direction import layering
 from open_axis.architecture.direction import stability as direction
 from open_axis.architecture.direction.stability import Stability
 from open_axis.assessment.system import analyse_repository
 from open_axis.cli.cli import main
 from open_axis.core.config import load_config
-from open_axis.core.layout import Layout
+from open_axis.core.layout import Layout, tree
 from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
 from open_axis.dependencies.graph import DependencyGraph
@@ -63,7 +63,7 @@ def test_the_fixture_has_the_expected_stability_per_component() -> None:
     assert found == EXPECTED["stability"]
 
 
-def test_a_shared_ui_importing_a_screen_component_breaks_the_sdp_without_configuration(
+def test_a_shared_ui_importing_a_screen_component_is_the_direction_of_the_cycle_to_break(
     git_repo: GitRepo,
 ) -> None:
     repo = git_repo(_files())
@@ -72,7 +72,24 @@ def test_a_shared_ui_importing_a_screen_component_breaks_the_sdp_without_configu
         repo, load_config(repo, environ={}), load_model(), findings_models=()
     )
 
-    unstable = [f for f in result.findings if f.rule == direction.UNSTABLE]
+    found = [f for f in result.findings if f.model == "architecture"]
+    assert {f.rule for f in found} == {CYCLIC}  # once, not also as an unstable dependency
+    [wrong] = [f for f in found if "the one to break" in f.message]
+    assert (wrong.location.path, wrong.location.start_line) == ("ui/Table.tsx", 5)
+    assert wrong.message == (
+        "The dependency of component ui on components (1 reference) is "
+        "part of a cycle, and the one to break: components is less stable (instability 0.67 "
+        "against 0.17)."
+    )
+
+
+def test_a_shared_ui_importing_a_screen_component_breaks_the_sdp_without_configuration() -> None:
+    files = _files()
+    graph = _graph(files)
+    chains = tree(Layout(), graph.modules).chains
+
+    unstable = [direction.finding(item) for item in direction.unstable_dependencies(graph, chains)]
+
     assert [
         {
             "source": f.location.component,
@@ -119,7 +136,7 @@ def test_the_proposed_layers_report_exactly_the_breaking_edges_once_configured(
         d for d in findings["dependencies"] if d["rule"].endswith("undesirable-dependency")
     ]
     assert [[d["source"], d["target"]] for d in undesirable] == EXPECTED["breaking"]
-    assert [(u["source"], u["target"]) for u in findings["unstable"]] == [("ui", "components")]
+    assert findings["unstable"] == []  # the same dependency, reported once
 
 
 def test_propose_layers_prints_a_snippet_to_paste(

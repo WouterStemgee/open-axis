@@ -454,7 +454,10 @@ whose rating still counts them.
 A module is **hidden** when no module in another top-level component depends on it through a
 `CODE_CALL` or `INTERFACE_CALL` edge, and **exposed** otherwise. Outgoing dependencies do not matter.
 Component independence is the percentage of production LOC in hidden modules. With a single
-top-level component it is 100%.
+top-level component it is `not measured`: nothing outside the component could use a module, so 100%
+would say nothing about the code ([ADR 0037](adr/0037-one-finding-per-rule-and-dependency.md)).
+Output names the component and the settings that look inside it (`project.source_roots`,
+`maintainability.component_depth`); Open Axis does not guess a depth.
 
 #### 9.1.6 Component entanglement
 
@@ -531,7 +534,11 @@ Property ratings map onto the ISO/IEC 25010 maintainability sub-characteristics 
 
 A sub-characteristic rating is the arithmetic mean of its properties' ratings (equal weights;
 published weights are not public). The **maintainability rating** is the geometric mean of the five
-sub-characteristic ratings. Properties that are `not measured` are left out of the means. Ratings
+sub-characteristic ratings. Properties that are `not measured` are left out of the means. A
+system's modularity is itself `not measured`, and left out of the maintainability rating, when
+neither component independence nor component entanglement is: how a system divides into components
+does not show with one component. `not_measured_reasons` (in `ratings --format json` and
+`maintainability_get_ratings`) says why a property is not measured. Ratings
 are also computed per top-level component (`maintainability_get_ratings` with `component=true`) and
 per language.
 
@@ -834,7 +841,10 @@ Teams express the intended architecture as rules in `architecture.rules`:
   expressions, top layer first, where a layer may only depend on layers below it.
 
 A malformed rule is a configuration error that names it (`architecture.rules[2].to_role: unknown
-role 'adaptor'`). The first rule that forbids a dependency gives its finding. A forbidden package
+role 'adaptor'`). The first rule that forbids a dependency gives its finding: one finding per
+configured rule and pair of components, so breaking a second rule between the same components is a
+finding of its own ([ADR 0037](adr/0037-one-finding-per-rule-and-dependency.md)). Its message names
+the rule by its place in the list and quotes the rule's `reason`. A forbidden package
 import is an `architecture/undesirable-dependency` finding on the importing component and the
 package (its fingerprint's target component is the package name), at the first line of the
 module that imports it, weighing one reference per importing module; in `architecture findings`
@@ -842,7 +852,11 @@ and `architecture_get_findings` its `target` and `target_component` are the pack
 `external` is true.
 
 Cyclic dependencies between components are flagged automatically, and so are dependencies on a
-markedly less stable component ([§9.2.10](#9210-dependency-direction-without-rules)). Without
+markedly less stable component ([§9.2.10](#9210-dependency-direction-without-rules)). An analysis
+reports each dependency once, in the order of precedence of the change check below: as undesirable
+when a rule forbids it, else as cyclic, else as unstable. A cyclic dependency whose target is also
+markedly less stable says that it is the one to break. With a single top-level component no cycle
+between components can show; `architecture findings` and the change check then say so. Without
 rules or layers, dependency direction is not checked against an intended layering: `ratings` says
 so under the architecture rating, and `architecture findings` and `architecture_get_findings` give
 `rules: 0` with a `note`, so that no findings is not read as a clean layering. `open-axis
@@ -859,6 +873,9 @@ working tree and classifies every edge whose weight changed, in this order of pr
 | `NEW` | no edge existed between the two components, in that direction, at the base revision |
 
 Each edge also gets an activity: `INTRODUCED`, `REMOVED`, `INCREASED` or `DECREASED`.
+Weights are compared per pair of components, and for `UNDESIRABLE` per configured rule: a change that
+breaks one rule instead of another fixes one finding and introduces another. A finding is located
+at an edge that grew (or, when resolved, shrank), in a file of the change where there is one.
 A new edge that matches an existing component dependency is normal evolution and is not reported.
 Architecture feedback never fails a check unless `--fail-on` explicitly names `architecture`.
 
@@ -1077,7 +1094,8 @@ each a shared layer that imports a screen or feature layer, and the next ones, b
 dependency's first line, and names both instabilities. It is reported in the analysis of the
 whole system, `findings`, and as `unstable` in `architecture findings` and
 `architecture_get_findings`, with each side's stability, the references and the importing
-modules; the change check does not report it.
+modules; the change check does not report it. A dependency that is undesirable or cyclic is
+reported as that only ([§9.2.7](#927-rules-and-drift)).
 
 **Proposed layers.** `open-axis architecture propose-layers [path] [--depth N]` and the MCP tool
 `architecture_get_layer_proposal` infer a layering of the top-level components, or of the
@@ -1100,8 +1118,9 @@ children of `path`, `N` levels down (default 1; a component without children sta
    components that do not depend on each other share a layer.
 
 The result lists the layers with a regular expression each (a directory's path; a defined
-component's or group's modules), the `open-axis.toml` lines that set them as
-`architecture.layers`, and the existing module dependencies that `architecture.layers` would then
+component's or group's modules), the lines that set them as `architecture.layers` (`snippet`) and
+where they go (`snippet_place`: the end of the configuration file, or, without the table header,
+the `architecture` table it already has), and the existing module dependencies that `architecture.layers` would then
 report, between the layers with the fewest references first (at most `--limit`, default 25, with
 `total` and `truncated`). It is advice: nothing is written.
 
@@ -1390,7 +1409,9 @@ vulnerability are not), the rating stands on fewer dimensions than it describes.
 text shows the number without stars and names what is missing. Every output also gives `risks`:
 per dimension, the number of dependencies at each risk level above `none` that counts. When
 `open_source.transitive` is off and lockfiles hold transitive dependencies, a note says how many
-were not scanned.
+were scanned for vulnerabilities, or that none were. Per dependency, `risks` holds every measured
+risk, also one that an `open_source.exclude` entry covers; `excluded` lists the dimensions that do
+not count.
 
 #### 9.5.4 SBOM
 
@@ -1583,7 +1604,7 @@ absolute paths, timestamps, user names or environment details.
 | `security/open-axis/<rule>` | a built-in security rule | [§9.3.3](#933-severity) | — |
 | `security/secret` | a secret in source or in the change's commits | `critical`; `low` in test code when a generic rule matched it ([§9.3.3](#933-severity)) | — |
 | `reliability/<engine>/<rule>` | an external or built-in reliability finding | the rule's or tool's severity | — |
-| `open-source/<dimension>` | a dependency at `medium` risk or worse in `vulnerability`, `license`, `freshness`, `activity`, `stability` or `management` | the risk level | — |
+| `open-source/<dimension>` | a package (all its versions together), and for vulnerabilities an advisory, at `medium` risk or worse in `vulnerability`, `license`, `freshness`, `activity`, `stability` or `management` | the risk level | — |
 
 ### 10.3 Fingerprints
 
@@ -1599,11 +1620,17 @@ the SHA-256 of a canonical string:
 - module findings, mixed-role files and file name casing: rule, path;
 - mixed roles: rule, directory;
 - duplication: rule and the sorted hashes of the clone class's duplicated windows;
-- component entanglement and architecture: rule, source component, target component;
+- component entanglement and architecture: rule, source component, target component; for an
+  undesirable dependency also the configured rule: its `from`, `from_role`, `to`, `to_role`,
+  `to_package` and `bidirectional` as a JSON array (a layer rule has the patterns of its two
+  layers), so its place in the list and its reason can change;
 - security and reliability: rule ID (whose engine part is `opengrep` for both Opengrep and Semgrep),
   path, the normalised text of the flagged line together with the line before and the line after
   it, and the ordinal of that context among identical contexts in the file;
-- open-source health: rule, the package URL without version, and for vulnerabilities the advisory ID.
+- open-source health: rule, the package URL without version, and for vulnerabilities the advisory
+  ID. One finding covers every version of the package that the repository uses: it names them, with
+  the fix for each, and lists the other manifests as related locations. Known vulnerabilities among
+  the security findings ([§9.3.1](#931-sources)) are identified the same way.
 
 Text output shows the first 10 digits of a fingerprint. `open-axis triage`, `findings --history`
 and the `finding_id` of the MCP tools take the whole fingerprint or any first 4 or more digits that
@@ -1657,7 +1684,9 @@ Findings of a disabled rule are no longer reported; their ledger history is kept
 
 Maintainability and architecture findings can also be accepted inline, with a comment on the unit's
 first line or the line above it: `open-axis: accept <rule> -- <reason>`. A module coupling finding
-covers its whole module, so its comment may be on any line of the module. A suppression without a
+covers its whole module, so its comment may be on any line of the module; a finding on a directory
+(`architecture/code-breakdown`, `architecture/mixed-roles`) covers the directory, so its comment may
+be on any line of any file directly in it. A suppression without a
 reason is ignored and reported as `note: suppression without reason`.
 
 Accepted findings stay visible: `ratings` (text and JSON `accepted_findings`), the
@@ -1882,15 +1911,15 @@ desktop app) or an `mcpServers` entry, and exits.
 | `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates, most severe first and by weight within a severity, each with its fingerprint as `id`; `total` and `by_severity` |
 | `security_get_findings` | `severity_min` (default `low`), `model`, `path_prefix`, `limit` (≤ 100, default 25), `status` (default `RAW`, `REFINED`, `WILL_FIX`) | findings ranked by severity, then exploitability, with CWE, categories and location |
 | `reliability_get_findings` | as `security_get_findings` | reliability findings |
-| `opensource_get_risks` | `risk_dimension`, `risk_min` (default `medium`), `limit` | dependencies with their risk per dimension |
+| `opensource_get_risks` | `risk_dimension`, `risk_min` (default `medium`), `limit` | dependencies with their risk per dimension, and `risks`: the dependencies per dimension and risk level |
 | `opensource_get_vulnerabilities` | `severity_min` (default `medium`), `limit` | vulnerabilities ranked by CVSS, with affected, next and latest versions |
 | `get_finding` | `finding_id` ([§10.3](#103-fingerprints)) | one finding with its full triage history |
 | `update_finding` | `finding_id`, `status`, `remark`, `evidence` (required for `ACCEPTED` and `FALSE_POSITIVE`), `impact` and `exploitability` (together) | records a triage decision ([§10.4](#104-statuses-and-triage)) |
 | `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind, LOC and `stability` ([§9.2.10](#9210-dependency-direction-without-rules)), and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
 | `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind, property ratings and `stability`; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect and the call-site lines; `total` and `truncated`; `rules`, the number of configured rules, and a `note` when there are none; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move; `unstable`: dependencies on a markedly less stable sibling ([§9.2.10](#9210-dependency-direction-without-rules)) |
-| `architecture_get_layer_proposal` | `path` (default: top-level components), `depth` (default 1) | a proposed layering ([§9.2.10](#9210-dependency-direction-without-rules)): `layers` top first with their components and `pattern`, `unlayered`, `cycles`, the `snippet` for `open-axis.toml`, and the module dependencies that would break it (`breaking`, `total`, `truncated`) |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect, the call-site lines, the `configured_rule` and its `reason`, and `less_stable_target`; `total` and `truncated`; `rules`, the number of configured rules, and a `note` on what is not checked: direction without rules, cycles with one top-level component; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move; `unstable`: dependencies on a markedly less stable sibling ([§9.2.10](#9210-dependency-direction-without-rules)). Every row has the `id` and triage `status` of the finding it belongs to |
+| `architecture_get_layer_proposal` | `path` (default: top-level components), `depth` (default 1) | a proposed layering ([§9.2.10](#9210-dependency-direction-without-rules)): `layers` top first with their components and `pattern`, `unlayered`, `cycles`, the `snippet` for the configuration file and its `snippet_place`, and the module dependencies that would break it (`breaking`, `total`, `truncated`) |
 | `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
 
 ### 12.7 Plugin: skills and agents
@@ -1968,6 +1997,12 @@ it does not open an alert for every guideline). The engine is installed from the
 source, so the version is pinned with the action. Other CI systems run the same command;
 [ci.md](ci.md) has recipes.
 
+Tools and commands read a `path` the same way: relative to the repository root, a file, a
+directory, a defined component or a group; one that names nothing analysed is an error. References
+are counted as `references` everywhere; `architecture_get_internal` and
+`architecture_get_external_deps` also keep `count`, the split view and the graph `weight`, their
+earlier names for the same number.
+
 ## 13. Command-line interface
 
 | Command | Purpose |
@@ -1990,7 +2025,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis mcp` | MCP server ([§12.6](#126-mcp-server)); `--tools` restricts the exposed tools, `--roots` serves every repository below the given folders, `--print-config` prints a client configuration. |
 | `open-axis doctor` | Configuration, detected languages, and each scanner with what it adds and whether it runs. |
 
-Global options: `-C <path>` (the repository), `--network` (allow network access for this run,
+Global options: `-C <path>` (the repository, or a folder in it), `--network` (allow network access for this run,
 [§16](#16-security-and-privacy)), `--verbose` (show the traceback of an internal error).
 
 Exit codes: `0` success (including findings, unless `--fail-on` matched), `1` `--fail-on` matched,
@@ -2180,8 +2215,8 @@ only (`ratings` are the maintainability model's).
    It includes identifiers (file, unit and component names) but no other text from the repository,
    with these explicit exceptions, each quoted and limited to 1,000 characters: the behaviour
    guidance in `.open-axis/profile.md` (the `profile` nudge), triage remarks, evidence and actors
-   (returned by `get_finding`), titles of manual findings (200 characters), rule messages of
-   scanner rules, and the source and category titles of a team
+   (returned by `get_finding`), titles of manual findings (200 characters), the `reason`
+   of an architecture rule, rule messages of scanner rules, and the source and category titles of a team
    security model (`security.model_file`). Rule messages are taken from the rule
    definition without metavariable substitution, so matched source code never appears in them.
    Text reports, annotations and finding messages keep each identifier on one line: line breaks,

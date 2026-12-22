@@ -235,7 +235,7 @@ def test_architecture_findings_list_the_flat_directories(
     cli: dict[str, Any] = json.loads(capsys.readouterr().out)
 
     assert response is not None
-    assert response["result"]["structuredContent"]["flat"] == [
-        {"path": "src/pkg", "loose_files": 12, "severity": "low"}
-    ]
+    [flat] = response["result"]["structuredContent"]["flat"]
+    assert flat.pop("id").startswith("sha256:")
+    assert flat == {"path": "src/pkg", "loose_files": 12, "severity": "low", "status": "RAW"}
     assert cli["flat"] == []

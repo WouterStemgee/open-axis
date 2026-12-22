@@ -15,6 +15,7 @@ from open_axis import roles
 from open_axis.assessment.system import analyse_repository
 from open_axis.cli.cli import main
 from open_axis.core.config import ROLE_IO_MODULES, ConfigError, load_config
+from open_axis.core.findings import Finding
 from open_axis.core.model import load_model
 from open_axis.maintainability.analysis import Snapshot, analyse_sources
 from open_axis.roles import casing, javascript
@@ -39,6 +40,13 @@ def _fixture() -> tuple[Snapshot, dict[str, Any]]:
     return analyse_sources(sources, rules, load_model()), expected
 
 
+def _findings(snapshot: Snapshot, settings: Settings) -> list[Finding]:
+    return [
+        *roles.directory_findings(snapshot, settings),
+        *roles.file_findings(snapshot, settings),
+    ]
+
+
 def _exports(source: str, path: str = "src/a.tsx") -> dict[str, str]:
     return {item.name: item.role for item in javascript.exports(path, source, IO)}
 
@@ -50,7 +58,7 @@ def test_the_fixture_gets_the_expected_roles_and_findings() -> None:
     snapshot, expected = _fixture()
 
     found = file_roles(snapshot, SETTINGS)
-    findings = roles.findings(snapshot, SETTINGS)
+    findings = _findings(snapshot, SETTINGS)
 
     assert {path: item.role for path, item in found.items()} == expected["roles"]
     spread = {
@@ -75,7 +83,7 @@ def test_the_fixture_gets_the_expected_roles_and_findings() -> None:
 def test_the_fixture_findings_say_what_to_do() -> None:
     snapshot, _ = _fixture()
 
-    messages = {finding.rule: finding.message for finding in roles.findings(snapshot, SETTINGS)}
+    messages = {finding.rule: finding.message for finding in _findings(snapshot, SETTINGS)}
 
     assert messages["architecture/mixed-roles"] == (
         "Directory src/components/taxes holds view (7 component, 2 style) files next to model "
@@ -96,7 +104,7 @@ def test_findings_are_weighted_and_fingerprinted_by_their_place() -> None:
     loc = snapshot.module_loc()
     total = snapshot.volume().loc
 
-    by_rule = {finding.rule: finding for finding in roles.findings(snapshot, SETTINGS)}
+    by_rule = {finding.rule: finding for finding in _findings(snapshot, SETTINGS)}
 
     moving = loc["src/components/taxes/export-lines.ts"] + loc["src/components/taxes/model.ts"]
     assert by_rule["architecture/mixed-roles"].weight == pytest.approx(moving / total)
@@ -267,7 +275,7 @@ def _views(count: int) -> dict[str, str]:
 
 
 def _rules(snapshot: Snapshot, settings: Settings = SETTINGS) -> list[str]:
-    return [finding.rule for finding in roles.findings(snapshot, settings)]
+    return [finding.rule for finding in _findings(snapshot, settings)]
 
 
 def test_one_model_file_next_to_the_views_is_not_mixed() -> None:
@@ -285,7 +293,7 @@ def test_two_model_files_next_to_the_views_are_mixed() -> None:
         }
     )
 
-    found = roles.findings(snapshot, SETTINGS)
+    found = _findings(snapshot, SETTINGS)
 
     assert [(finding.rule, finding.severity) for finding in found] == [
         ("architecture/mixed-roles", "low")
@@ -331,7 +339,7 @@ def _hooks(directory: str) -> dict[str, str]:
 
 
 def _advice(snapshot: Snapshot) -> str:
-    found = roles.findings(snapshot, SETTINGS)
+    found = _findings(snapshot, SETTINGS)
     return next(f.message for f in found if f.rule == "architecture/mixed-roles").split(". ")[-1]
 
 
@@ -376,7 +384,7 @@ def test_one_helper_next_to_a_component_is_not_a_mixed_module() -> None:
     two = one + "export const linkClass = (x: string) => x;\n"
     snapshot = _snapshot({"src/a/Button.tsx": one, "src/b/Button.tsx": two})
 
-    found = roles.findings(snapshot, SETTINGS)
+    found = _findings(snapshot, SETTINGS)
 
     assert [(finding.location.path, finding.severity) for finding in found] == [
         ("src/b/Button.tsx", "low")
@@ -522,15 +530,16 @@ def test_architecture_views_list_roles_and_mixed_directories(
     view: dict[str, Any] = json.loads(capsys.readouterr().out)
 
     assert response is not None
-    assert response["result"]["structuredContent"]["mixed_roles"] == [
-        {
-            "path": "src/components/taxes",
-            "severity": "medium",
-            "code_files": 11,
-            "sides": {"model": 2, "view": 9},
-            "move": ["src/components/taxes/export-lines.ts", "src/components/taxes/model.ts"],
-        }
-    ]
+    [mixed] = response["result"]["structuredContent"]["mixed_roles"]
+    assert mixed.pop("id").startswith("sha256:")
+    assert mixed == {
+        "path": "src/components/taxes",
+        "severity": "medium",
+        "code_files": 11,
+        "sides": {"model": 2, "view": 9},
+        "move": ["src/components/taxes/export-lines.ts", "src/components/taxes/model.ts"],
+        "status": "RAW",
+    }
     assert cli["mixed_roles"] == []
     assert text.splitlines()[0] == "src/components/taxes  mixed roles"
     assert "  hook       model.ts  (adapter 1, hook 2, logic 3)" in text

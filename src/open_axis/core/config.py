@@ -214,6 +214,7 @@ class Config:
 
     values: Mapping[str, Any]
     source: Path | None
+    sections: frozenset[str] = frozenset()  # the keys that file itself holds, without `extends`
 
     def get(self, section: str, key: str) -> Any:
         return self.values[section][key]
@@ -237,7 +238,7 @@ def load_config(repo: Path, environ: Mapping[str, str] | None = None) -> Config:
     _check_open_source(merged["open_source"])
     _check_model_file(merged["security"]["model_file"])
     _check_agent_models(merged["agent"]["models"])
-    return Config(merged, source)
+    return Config(merged, source, frozenset(raw))
 
 
 def _check_agent_models(models: list[Any]) -> None:  # Any: values read from TOML

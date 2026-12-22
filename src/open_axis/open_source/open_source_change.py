@@ -62,18 +62,19 @@ def check(repo: Path, config: Config, sides: tuple[Snapshot, Snapshot]) -> OpenS
     data = enrich(changed, settings.client, settings.blocklist, settings.osv_database)
     result.notes += data.notes
     assessments = open_source.assess(changed, settings, data)
+    objectives: dict[str, str] = {}
     for item in assessments:
-        objectives = _judge(item, (config, settings.blocklist), result)
-        result.findings += [
-            replace(finding, change="introduced")
-            for finding in open_source.findings([item])
-            if _introduced(finding, objectives)
-        ]
+        objectives |= _judge(item, (config, settings.blocklist), result)
+    result.findings += [
+        replace(finding, change="introduced")
+        for finding in open_source.findings(assessments)
+        if _introduced(finding, objectives)
+    ]
     return result
 
 
 def _introduced(finding: Finding, objectives: dict[str, str]) -> bool:
-    """A finding of a dependency the change added or upgraded counts when its own risk (for a
+    """A finding on dependencies the change added or upgraded counts when its own risk (for a
     vulnerability, its advisory's severity) is above the objective of its dimension."""
     dimension = finding.rule.removeprefix("open-source/")
     return dimension in objectives and _above(finding.severity, objectives[dimension])
