@@ -1,0 +1,38 @@
+{
+  "commit": "99d8c546272f220ed4feb74894f6e0fa8e1fa0d6",
+  "exclude": [],
+  "language": "php",
+  "loc_by_language": {
+    "php": 13407
+  },
+  "open-axis": "0.15.0.dev0",
+  "production_loc": 13407,
+  "profiles": {
+    "module_coupling": [
+      11.6879,
+      6.3623,
+      0.5221
+    ],
+    "unit_complexity": [
+      52.9127,
+      26.6503,
+      7.5632
+    ],
+    "unit_interfacing": [
+      21.086,
+      4.438,
+      1.626
+    ],
+    "unit_size": [
+      62.0571,
+      35.1011,
+      15.0369
+    ]
+  },
+  "repository": "guzzle",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 4.4156
+  },
+  "url": "https://github.com/guzzle/guzzle"
+}

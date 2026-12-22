@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,7 +15,14 @@ from open_axis.maintainability.analysis import analyse_sources
 from open_axis.maintainability.calibration import calibrate, measurement, points, quantile
 from open_axis.sources.scope import ScopeRules
 
-BENCHMARK = Path(__file__).resolve().parent.parent / "benchmark"
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "benchmark" / "results"
+MODELS = ROOT / "src" / "open_axis" / "data" / "models"
+CALIBRATED = ("open-axis-2026.1", "open-axis-2026.2")
+
+
+def _model_file(name: str) -> dict[str, Any]:  # Any: TOML values
+    return tomllib.loads((MODELS / f"{name}.toml").read_text(encoding="utf-8"))
 
 
 def test_quantiles_interpolate_between_ranks() -> None:
@@ -36,8 +45,9 @@ def test_every_band_keeps_a_width_of_its_own() -> None:
     assert points(spread, 90.0) == [22.5, 90.0, 100.0, 100.0]
 
 
-def test_no_tenth_of_a_percent_costs_a_whole_star() -> None:
-    model = load_model()
+@pytest.mark.parametrize("name", CALIBRATED)
+def test_no_tenth_of_a_percent_costs_a_whole_star(name: str) -> None:
+    model = load_model(name)
     for scales in model.profile_scales.values():
         for scale in scales:
             assert scale.five >= round(scale.four / 4, 2) - 0.01  # stored to two decimals
@@ -77,23 +87,43 @@ def test_a_measurement_holds_cumulative_profiles_and_system_values() -> None:
     json.dumps(measured)  # results are JSON
 
 
-def test_the_default_model_is_calibrated_from_the_committed_benchmark() -> None:
-    model = load_model()
+def test_the_default_model_is_calibrated() -> None:
+    assert load_model().label == DEFAULT_MODEL
+    assert DEFAULT_MODEL in CALIBRATED
+
+
+@pytest.mark.parametrize("name", CALIBRATED)
+def test_a_calibrated_model_says_what_it_was_measured_from(name: str) -> None:
+    model = load_model(name)
     assert model.calibrated
-    assert model.label == DEFAULT_MODEL
-    results = sorted((BENCHMARK / "results").glob("*.json"))
-    assert len(results) == model_systems()
+    results = _results(name)
+    benchmark = _model_file(name)["benchmark"]
+    assert benchmark["systems"] == len(results) == 31
+    assert benchmark["production_loc"] == sum(result["production_loc"] for result in results)
+    assert benchmark["open-axis"] == sorted({result["open-axis"] for result in results})
     for scales in model.profile_scales.values():
         for scale in scales:
             assert scale.five <= scale.four <= scale.three <= scale.two
 
 
-def model_systems() -> int:
-    import tomllib  # noqa: PLC0415
+def _results(name: str) -> list[dict[str, Any]]:  # Any: JSON values
+    """The measurements a model was calibrated from."""
+    paths = sorted((RESULTS / name).glob("*.json"))
+    return [json.loads(path.read_text(encoding="utf-8")) for path in paths]
 
-    path = Path(__file__).resolve().parent.parent / "src/open_axis/data/models"
-    data = tomllib.loads((path / f"{DEFAULT_MODEL}.toml").read_text())
-    return int(data["benchmark"]["systems"])
+
+def test_the_models_were_calibrated_from_the_same_commits() -> None:
+    old, new = (
+        {result["repository"]: (result["commit"], result["exclude"]) for result in _results(name)}
+        for name in CALIBRATED
+    )
+    assert old == new
+
+
+def test_a_recalibration_moves_only_the_calibrated_points() -> None:
+    old, new = (_model_file(name) for name in CALIBRATED)
+    changed = {key for key in old | new if old.get(key) != new.get(key)}
+    assert changed == {"name", "scales", "benchmark"}
 
 
 def test_the_uncalibrated_model_stays_available() -> None:
@@ -120,16 +150,10 @@ def test_maxima_out_of_order_are_a_model_error() -> None:
         models._build(data)
 
 
-def test_the_committed_model_is_what_the_committed_results_give() -> None:
-    import tomllib  # noqa: PLC0415
-
-    models = Path(__file__).resolve().parent.parent / "src/open_axis/data/models"
-    base = tomllib.loads((models / "open-axis-2026.toml").read_text())
-    committed = tomllib.loads((models / f"{DEFAULT_MODEL}.toml").read_text())
-    results = [
-        json.loads(path.read_text()) for path in sorted((BENCHMARK / "results").glob("*.json"))
-    ]
-    assert calibrate(results, base["four_star"]) == committed["scales"]
+@pytest.mark.parametrize("name", CALIBRATED)
+def test_the_committed_model_is_what_the_committed_results_give(name: str) -> None:
+    limits = _model_file("open-axis-2026")["four_star"]
+    assert calibrate(_results(name), limits) == _model_file(name)["scales"]
 
 
 def test_component_values_come_from_communicating_systems_only() -> None:

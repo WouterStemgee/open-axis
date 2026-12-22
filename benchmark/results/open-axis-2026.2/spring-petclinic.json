@@ -1,0 +1,37 @@
+{
+  "commit": "1a87d2987d2cb7bd4247859db286b068cad1c40c",
+  "exclude": [],
+  "language": "java",
+  "loc_by_language": {
+    "java": 932
+  },
+  "open-axis": "0.15.0.dev0",
+  "production_loc": 932,
+  "profiles": {
+    "module_coupling": [
+      18.4549,
+      17.5966,
+      0.0
+    ],
+    "unit_complexity": [
+      13.1974,
+      0.0,
+      0.0
+    ],
+    "unit_interfacing": [
+      17.2747,
+      4.2918,
+      0.0
+    ],
+    "unit_size": [
+      15.8798,
+      0.0,
+      0.0
+    ]
+  },
+  "repository": "spring-petclinic",
+  "system": {
+    "duplication": 1.824
+  },
+  "url": "https://github.com/spring-projects/spring-petclinic"
+}

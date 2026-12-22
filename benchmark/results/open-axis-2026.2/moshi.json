@@ -1,0 +1,43 @@
+{
+  "commit": "fda59acd68a0fc884c16f659fcaa899d67d3e7ec",
+  "exclude": [
+    "examples/",
+    "moshi-kotlin-tests/"
+  ],
+  "language": "kotlin",
+  "loc_by_language": {
+    "java": 2,
+    "kotlin": 9001
+  },
+  "open-axis": "0.15.0.dev0",
+  "production_loc": 9003,
+  "profiles": {
+    "module_coupling": [
+      19.8045,
+      17.8052,
+      6.1424
+    ],
+    "unit_complexity": [
+      41.8416,
+      22.7813,
+      6.0424
+    ],
+    "unit_interfacing": [
+      12.2959,
+      0.7109,
+      0.0
+    ],
+    "unit_size": [
+      49.5057,
+      33.9442,
+      14.2286
+    ]
+  },
+  "repository": "moshi",
+  "system": {
+    "component_entanglement": 0.0,
+    "component_exposure": 17.683,
+    "duplication": 2.1882
+  },
+  "url": "https://github.com/square/moshi"
+}

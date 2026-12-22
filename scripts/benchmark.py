@@ -4,7 +4,8 @@ Usage (fetching needs network access; nothing of a repository is ever run):
 
     uv run python scripts/benchmark.py pin --cache DIR      # fill empty commits from HEAD
     uv run python scripts/benchmark.py fetch --cache DIR    # shallow clones at the pinned commits
-    uv run python scripts/benchmark.py measure --cache DIR  # write benchmark/results/<name>.json
+    # write benchmark/results/<model>/<repository>.json, the results a model is calibrated from
+    uv run python scripts/benchmark.py measure --cache DIR --name MODEL
 
 Each repository is measured with Open Axis's default configuration, whatever configuration the
 repository has, so every system is measured the same way. Results hold no timestamps or absolute
@@ -23,7 +24,10 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from open_axis.core.config import Config
 
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / "benchmark" / "repositories.toml"
@@ -47,7 +51,7 @@ def _git(*args: str, cwd: Path | None = None) -> str:
     return result.stdout
 
 
-def pin(_cache: Path) -> None:
+def pin(_args: argparse.Namespace) -> None:
     """Fill in empty commits with the current head of each repository's default branch."""
     text = LIST.read_text(encoding="utf-8")
     for repository in repositories():
@@ -62,8 +66,9 @@ def pin(_cache: Path) -> None:
     LIST.write_text(text, encoding="utf-8")
 
 
-def fetch(cache: Path) -> None:
+def fetch(args: argparse.Namespace) -> None:
     """Shallow clones at the pinned commits, without submodules, LFS files or hooks."""
+    cache = args.cache.resolve()
     for repository in repositories():
         target = cache / repository["name"]
         commit = repository["commit"]
@@ -93,31 +98,44 @@ def _clean_at(clone: Path, commit: str) -> bool:
     return head == commit and not _git("status", "--porcelain", "--ignored", cwd=clone).strip()
 
 
-def measure(cache: Path) -> None:
+def measure(args: argparse.Namespace) -> None:
     """Measure every fetched repository and write its result file."""
-    RESULTS.mkdir(parents=True, exist_ok=True)
+    if not args.name:
+        sys.exit("measure needs --name, the model the results are for")
+    results = RESULTS / args.name
+    results.mkdir(parents=True, exist_ok=True)
     for repository in repositories():
-        clone = cache / repository["name"]
-        if not _clean_at(clone, repository["commit"]):
-            sys.exit(f"{repository['name']}: the clone is not the pinned commit; run `fetch`")
+        clone = pinned_clone(args.cache.resolve(), repository)
         result = _measure(clone, repository)
-        target = RESULTS / f"{repository['name']}.json"
+        target = results / f"{repository['name']}.json"
         target.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"{repository['name']}: {result['production_loc']} LOC")
+
+
+def pinned_clone(cache: Path, repository: dict[str, Any]) -> Path:
+    """The clone of a repository, which must be at the pinned commit."""
+    clone = cache / repository["name"]
+    if not _clean_at(clone, repository["commit"]):
+        sys.exit(f"{repository['name']}: the clone is not the pinned commit; run `fetch`")
+    return clone
+
+
+def benchmark_config(repository: dict[str, Any]) -> Config:
+    """The defaults for every repository, with its own non-production folders excluded."""
+    from open_axis.core.config import load_config  # noqa: PLC0415 - from this checkout
+
+    exclude = json.dumps(list(repository.get("exclude", [])))
+    with tempfile.TemporaryDirectory() as empty:
+        return load_config(Path(empty), environ={"OPEN_AXIS__SCOPE__EXCLUDE": exclude})
 
 
 def _measure(clone: Path, repository: dict[str, Any]) -> dict[str, object]:
     from open_axis import __version__  # noqa: PLC0415 - the package, from this checkout
     from open_axis.assessment.system import working_snapshot  # noqa: PLC0415
-    from open_axis.core.config import load_config  # noqa: PLC0415
     from open_axis.core.model import load_model  # noqa: PLC0415
     from open_axis.maintainability.calibration import measurement  # noqa: PLC0415
 
-    exclude = json.dumps(list(repository.get("exclude", [])))
-    with tempfile.TemporaryDirectory() as empty:
-        # The defaults for every repository, with its own non-production folders excluded.
-        config = load_config(Path(empty), environ={"OPEN_AXIS__SCOPE__EXCLUDE": exclude})
-    snapshot = working_snapshot(clone, config, load_model())
+    snapshot = working_snapshot(clone, benchmark_config(repository), load_model())
     return {
         "repository": repository["name"],
         "url": repository["url"],
@@ -136,8 +154,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=sorted(COMMANDS))
     parser.add_argument("--cache", type=Path, required=True, help="where the clones are kept")
+    parser.add_argument("--name", help="measure: the model the results are for")
     args = parser.parse_args()
-    COMMANDS[args.command](args.cache.resolve())
+    COMMANDS[args.command](args)
 
 
 if __name__ == "__main__":

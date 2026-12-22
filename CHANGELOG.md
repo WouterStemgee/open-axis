@@ -8,6 +8,16 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- **A recalibrated model, `open-axis-2026.2`.** The 31 systems of the open benchmark were measured again
+  after the corrections of 0.14.0 to units and dependencies. The new tables rate module coupling
+  stricter, by up to half a star on the benchmark's systems; overall ratings there move by at most 0.11.
+  Set `model.name = "open-axis-2026.2"` to use it. `open-axis-2026.1` stays the default and does not
+  change (ADR 0041).
+- **`scripts/compare_models.py`** compares two models: their rating points, and the ratings they give
+  the systems of the benchmark. The results behind each model are kept in `benchmark/results/<model>/`.
+
 ## [0.14.0] - 2026-12-22
 
 **Before you upgrade.** Ratings move, without a change to your code. TypeScript monorepos, C# and typed

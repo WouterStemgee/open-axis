@@ -18,14 +18,15 @@ generated and vendored code are left out by the usual scope rules), one source r
 repository root, top-level components one directory deep. On top of that, each repository's
 `exclude` list in `repositories.toml` leaves out what the default scope would keep but is not
 production code: examples, documentation, benchmarks, build tooling and test support. A result file in
-[`benchmark/results/`](../benchmark/results/) holds the production LOC per language, the cumulative
+[`benchmark/results/<model>/`](../benchmark/results/) holds the production LOC per language, the cumulative
 risk profiles of unit size, unit complexity, unit interfacing and module coupling, and the
 duplication, exposed share (100% minus component independence) and component entanglement.
 
 ## The repositories
 
-31 repositories in 10 languages, 431,335 lines of production code, chosen for a permissive licence,
-wide use, active maintenance, mostly production code, and a spread of sizes
+31 repositories in 10 languages, 429,397 lines of production code (measured with Open Axis
+0.15.0.dev0), chosen for a permissive licence, wide use, active maintenance, mostly production code,
+and a spread of sizes
 ([`benchmark/repositories.toml`](../benchmark/repositories.toml)):
 
 | Repository | Language | Commit | Production LOC |
@@ -39,8 +40,8 @@ wide use, active maintenance, mostly production code, and a spread of sizes
 | [commons-lang](https://github.com/apache/commons-lang) | java | `671042bb21d8` | 34,008 |
 | [spring-petclinic](https://github.com/spring-projects/spring-petclinic) | java | `1a87d2987d2c` | 932 |
 | [gson](https://github.com/google/gson) | java | `b222bd63834f` | 13,052 |
-| [okhttp](https://github.com/square/okhttp) | kotlin | `86886b585655` | 32,440 |
-| [moshi](https://github.com/square/moshi) | kotlin | `fda59acd68a0` | 9,390 |
+| [okhttp](https://github.com/square/okhttp) | kotlin | `86886b585655` | 30,887 |
+| [moshi](https://github.com/square/moshi) | kotlin | `fda59acd68a0` | 9,003 |
 | [gin](https://github.com/gin-gonic/gin) | go | `eb4d4b52e5a0` | 5,364 |
 | [cobra](https://github.com/spf13/cobra) | go | `27be41434d81` | 5,165 |
 | [chi](https://github.com/go-chi/chi) | go | `7a71d40988a6` | 2,993 |
@@ -51,12 +52,12 @@ wide use, active maintenance, mostly production code, and a spread of sizes
 | [express](https://github.com/expressjs/express) | javascript | `43fca52d28a4` | 1,141 |
 | [axios](https://github.com/axios/axios) | javascript | `26fd9fd43a0c` | 8,656 |
 | [jquery](https://github.com/jquery/jquery) | javascript | `1bb74a971d61` | 7,203 |
-| [newtonsoft-json](https://github.com/JamesNK/Newtonsoft.Json) | csharp | `52fa3aef1f2c` | 45,450 |
+| [newtonsoft-json](https://github.com/JamesNK/Newtonsoft.Json) | csharp | `52fa3aef1f2c` | 45,345 |
 | [polly](https://github.com/App-vNext/Polly) | csharp | `c1ef2cfe0399` | 16,865 |
 | [automapper](https://github.com/AutoMapper/AutoMapper) | csharp | `6fb123e23569` | 8,050 |
 | [ripgrep](https://github.com/BurntSushi/ripgrep) | rust | `3e85c6c148fd` | 35,734 |
 | [serde](https://github.com/serde-rs/serde) | rust | `0233d4172335` | 19,163 |
-| [clap](https://github.com/clap-rs/clap) | rust | `275db34ea9ac` | 24,714 |
+| [clap](https://github.com/clap-rs/clap) | rust | `275db34ea9ac` | 24,821 |
 | [guzzle](https://github.com/guzzle/guzzle) | php | `99d8c546272f` | 13,407 |
 | [symfony-console](https://github.com/symfony/console) | php | `47783db7f9ae` | 15,741 |
 | [sinatra](https://github.com/sinatra/sinatra) | ruby | `2e3f79139154` | 4,466 |
@@ -73,7 +74,14 @@ least 1.25 times the 3-star point. Component independence and entanglement are c
 the 13 systems whose top-level components depend on each other; with one component, independence
 is trivially complete.
 
-The result is the default model `open-axis-2026.1` ([ADR 0012](adr/0012-first-calibrated-model.md)).
+The systems were measured twice, at the same commits:
+
+| Model | Measured with | |
+|---|---|---|
+| `open-axis-2026.1` | 0.8.0.dev0 | the default ([ADR 0012](adr/0012-first-calibrated-model.md)) |
+| `open-axis-2026.2` | 0.15.0.dev0 | after the corrections of 0.14.0 to units and dependencies; rates module coupling stricter ([ADR 0041](adr/0041-recalibrated-model.md) compares the two) |
+
+Set `model.name = "open-axis-2026.2"` to use the newer one.
 The uncalibrated `open-axis-2026` stays available: set `model.name = "open-axis-2026"` to keep
 earlier ratings comparable.
 
@@ -81,14 +89,19 @@ earlier ratings comparable.
 
 ```bash
 uv run python scripts/benchmark.py fetch --cache ~/.cache/open-axis-benchmark
-uv run python scripts/benchmark.py measure --cache ~/.cache/open-axis-benchmark
-uv run python scripts/calibrate.py --base open-axis-2026 --name open-axis-2026.1
+uv run python scripts/benchmark.py measure --cache ~/.cache/open-axis-benchmark --name open-axis-2026.2
+uv run python scripts/calibrate.py --base open-axis-2026 --name open-axis-2026.2
+uv run python scripts/compare_models.py --cache ~/.cache/open-axis-benchmark \
+    --old open-axis-2026.1 --new open-axis-2026.2
 ```
 
 `fetch` needs network access once: it makes shallow clones at the pinned commits, without
 submodules, LFS files or hooks. Nothing in a repository is ever run. Measuring the same commits
 with the same Open Axis version gives byte-identical result files, and the model file depends
-on nothing but those results and the base model.
+on nothing but those results and the base model. Fetching takes about 220 MB of disk, and measuring
+about a minute on a laptop. A later version of Open Axis can measure differently: to reproduce a
+model's results, use the version its file names. (`scripts/benchmark.py` of 0.8.0 takes no `--name` and
+writes to `benchmark/results/` itself.)
 
 ## Limits
 
@@ -102,9 +115,7 @@ on nothing but those results and the base model.
   they keep the published 4-star limits and the derived points.
 - Measurement changes in Open Axis (a resolver that finds more dependencies, a unit rule) change
   the results; a model names the Open Axis version its results were measured with, and a
-  recalibration is an ADR. The results here predate
-  [ADR 0036](adr/0036-units-from-the-grammar.md), which corrected the units of C#, Kotlin, PHP and
-  Ruby, nine of the 31 systems; the ADR says how little the tables depend on them.
+  recalibration is an ADR.
 
 ## The split benchmark
 

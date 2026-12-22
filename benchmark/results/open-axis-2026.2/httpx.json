@@ -1,0 +1,37 @@
+{
+  "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+  "exclude": [],
+  "language": "python",
+  "loc_by_language": {
+    "python": 5773
+  },
+  "open-axis": "0.15.0.dev0",
+  "production_loc": 5773,
+  "profiles": {
+    "module_coupling": [
+      30.7119,
+      5.6643,
+      2.1133
+    ],
+    "unit_complexity": [
+      25.6712,
+      5.0407,
+      1.4204
+    ],
+    "unit_interfacing": [
+      35.0771,
+      25.1862,
+      23.8697
+    ],
+    "unit_size": [
+      48.0859,
+      26.6066,
+      7.8296
+    ]
+  },
+  "repository": "httpx",
+  "system": {
+    "duplication": 18.8637
+  },
+  "url": "https://github.com/encode/httpx"
+}
