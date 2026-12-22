@@ -22,6 +22,7 @@ from typing import Any
 
 from open_axis.architecture.direction.stability import Stability, shared_prefix, stabilities
 from open_axis.architecture.history import Commit
+from open_axis.core.area import PathNotFoundError, area_of, normalised
 from open_axis.core.layout import DEFINED, DIRECTORY, GROUP, ROOT, Layout, tree
 from open_axis.core.model import Model
 from open_axis.core.rating import PERCENT, geometric_mean, mean
@@ -490,31 +491,16 @@ def _data_stores(data: DataCoupling, model: Model) -> tuple[DataStore, ...]:
     return tuple(stores)
 
 
-class PathNotFoundError(ValueError):
-    """A path that holds no production module with dependency support."""
-
-
-def _normalised(path: str | None) -> str:
-    return posixpath.normpath(path).removeprefix("./") if path else ROOT
-
-
 def modules_under(result: ArchitectureResult, path: str | None) -> set[str]:
     """The modules at or below a file or directory path, or in a defined component or group
     (all of them for `.`)."""
-    prefix = _normalised(path)
-    if prefix == ROOT:
-        return set(result.chains)
-    named = result.components.get(prefix)
-    if named is not None and named.kind != DIRECTORY:
-        return {module for module, chain in result.chains.items() if prefix in chain}
-    return {
-        module for module in result.chains if module == prefix or module.startswith(f"{prefix}/")
-    }
+    area = area_of(result.chains, path)
+    return {module for module in result.chains if area.holds(module)}
 
 
 def component_at(result: ArchitectureResult, path: str) -> Component | None:
     """The component for a directory path (`.` or empty for the repository root)."""
-    return result.components.get(_normalised(path))
+    return result.components.get(normalised(path))
 
 
 def _children_at(result: ArchitectureResult, path: str) -> list[Component]:
@@ -523,7 +509,7 @@ def _children_at(result: ArchitectureResult, path: str) -> list[Component]:
     parent = component_at(result, path)
     if parent is not None:
         return _children_or_itself(result, parent)
-    found = _outermost_below(result, _normalised(path))
+    found = _outermost_below(result, normalised(path))
     if not found:
         raise PathNotFoundError(_not_found(result, path))
     return [result.components[name] for name in sorted(found)]
@@ -558,7 +544,7 @@ def internal_view(
     return {
         "components": [_row(child) for child in children],
         "dependencies": [
-            {"source": source, "target": target, "count": count}
+            {"source": source, "target": target, "count": count, "references": count}
             for (source, target), count in sorted(lines.items())
         ],
     }
@@ -576,7 +562,7 @@ def _row(component: Component) -> dict[str, Any]:
 
 def view_children(result: ArchitectureResult, path: str | None) -> list[Component]:
     """The components an internal view shows: the top level, or the children at a path."""
-    return _children_at(result, path) if path and _normalised(path) != ROOT else result.top_level()
+    return _children_at(result, path) if path and normalised(path) != ROOT else result.top_level()
 
 
 def sibling_lines(
@@ -614,10 +600,7 @@ def external_view(
     result: ArchitectureResult, graph: DependencyGraph, path: str, direction: str = "all"
 ) -> dict[str, Any]:
     """One-hop dependencies across the boundary of a file or directory (SPEC §12.6)."""
-    normalised = _normalised(path)
-    inside = modules_under(result, normalised)
-    if not inside:
-        raise PathNotFoundError(f"{path}: no production module with dependency support here")
+    inside = modules_under(result, path)
     groups: dict[tuple[str, str], dict[str, Any]] = {}
     for (source, target), weight in sorted(module_weights(graph).items()):
         for wanted, here, there in (("outgoing", source, target), ("incoming", target, source)):
@@ -625,14 +608,21 @@ def external_view(
                 continue
             group = groups.setdefault(
                 (wanted, _directory(there)),
-                {"direction": wanted, "component": _directory(there), "count": 0, "examples": []},
+                {
+                    "direction": wanted,
+                    "component": _directory(there),
+                    "count": 0,
+                    "references": 0,
+                    "examples": [],
+                },
             )
             group["count"] += weight
+            group["references"] += weight
             if len(group["examples"]) < EXAMPLES:
                 group["examples"].append({"inside": here, "outside": there})
     ranked = sorted(groups.values(), key=lambda group: -group["count"])
     return {
-        "path": normalised,
+        "path": normalised(path),
         "total": len(ranked),
         "truncated": len(ranked) > EXTERNAL_LIMIT,
         "dependencies": ranked[:EXTERNAL_LIMIT],
@@ -687,26 +677,7 @@ def _authors(component: Component, identities: Mapping[str, str]) -> list[dict[s
     ]
 
 
-def iter_components(result: ArchitectureResult) -> Iterable[Component]:
-    return (result.components[path] for path in sorted(result.components))
-
-
 WORST_LIMIT = 20
-
-
-def _within(result: ArchitectureResult, path: str) -> set[str] | None:
-    """The components at or below a path: those whose directory is the path or below it (other
-    source roots included), and a group or defined component with its descendants. None for
-    the whole system."""
-    if path == ROOT:
-        return None
-    found = {name for name in result.components if name == path or name.startswith(f"{path}/")}
-    todo = [path] if path in result.components else []
-    while todo:
-        name = todo.pop()
-        found.add(name)
-        todo += result.components[name].children
-    return found
 
 
 def worst_view(
@@ -718,14 +689,14 @@ def worst_view(
     identities: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Components ranked by structure rating, worst first (SPEC §9.2.6, §12.6)."""
-    within = _within(result, _normalised(path))
+    area = area_of(result.chains, path)
     ranked = [
         component
         for component in result.worst(min_volume / PERCENT, len(result.components))
-        if within is None or component.path in within
+        if area.holds(component.path)
     ]
     limit = max(1, min(count, WORST_LIMIT))
-    flat = [component for component in result.flat() if within is None or component.path in within]
+    flat = [component for component in result.flat() if area.holds(component.path)]
     return {
         "total": len(ranked),
         "truncated": len(ranked) > limit,

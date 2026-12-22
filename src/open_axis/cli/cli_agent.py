@@ -71,7 +71,8 @@ def _add_mcp(commands: Subparsers) -> None:
     )
 
 
-def _repo(args: argparse.Namespace) -> Path:
+def repository(args: argparse.Namespace) -> Path:
+    """The root of the git repository that `-C` (by default the current folder) is in."""
     repo = git.repo_root(Path(args.repo).resolve())
     if repo is None:
         raise CommandError(f"not a git repository: {args.repo}")
@@ -174,7 +175,7 @@ def _actor(repo: Path) -> str:
 
 
 def _cmd_triage(args: argparse.Namespace) -> int:
-    repo = _repo(args)
+    repo = repository(args)
     config = load_config(repo)
     model = load_model(str(config.get("model", "name")), config.get("model", "thresholds") or None)
     result = analyse_repository(repo, config, model)

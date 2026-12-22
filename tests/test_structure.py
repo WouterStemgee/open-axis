@@ -141,13 +141,16 @@ def test_architecture_graph_by_component(
     )
     assert main(["-C", str(repo), "architecture", "graph", "--level", "component"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["lines"] == [{"source": "src/api", "target": "src/core", "weight": 2}]
+    assert data["lines"] == [
+        {"source": "src/api", "target": "src/core", "references": 2, "weight": 2}
+    ]
 
 
 def test_ratings_text_explains_what_is_not_measured(
     tmp_path: Path, git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = git_repo({"app.py": "def run():\n    return 1\n"})
+    source = "def run():\n    return 1\n"
+    repo = git_repo({"api/app.py": source, "core/app.py": source})
     assert main(["-C", str(repo), "ratings"]) == 0
     text = capsys.readouterr().out
     assert (

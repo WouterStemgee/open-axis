@@ -9,7 +9,6 @@ import pytest
 
 from conftest import GitRepo
 from open_axis.architecture.architecture import (
-    PathNotFoundError,
     Settings,
     analyse,
     external_view,
@@ -18,6 +17,7 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.cli.cli import main
+from open_axis.core.area import PathNotFoundError
 from open_axis.core.config import ConfigError, load_config
 from open_axis.core.layout import DEFINED, DIRECTORY, GROUP, Defined, Layout, layout_of, tree
 from open_axis.core.model import load_model
@@ -225,7 +225,9 @@ def test_views_accept_groups_and_defined_components() -> None:
     internal = internal_view(result, graph, None)
     kinds = {row["path"]: row["kind"] for row in internal["components"]}
     assert kinds == {"src/api": DIRECTORY, "backend": GROUP, "src/shared": DIRECTORY}
-    assert {"source": "src/api", "target": "backend", "count": 2} in internal["dependencies"]
+    assert {"source": "src/api", "target": "backend", "count": 2, "references": 2} in internal[
+        "dependencies"
+    ]
     assert modules_under(result, "backend") == {"src/db/store.py", "src/service/logic.py"}
     incoming = external_view(result, graph, "backend", "incoming")["dependencies"]
     assert [row["component"] for row in incoming] == ["src/api"]

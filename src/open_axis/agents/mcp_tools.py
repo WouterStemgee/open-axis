@@ -11,7 +11,6 @@ from typing import Any
 from open_axis.agents.mcp import Tool, ToolError
 from open_axis.agents.mcp_architecture import architecture_tools
 from open_axis.agents.mcp_open_source import open_source_tools
-from open_axis.architecture.architecture import PathNotFoundError
 from open_axis.assessment.change import MODELS, detect_change, run_check
 from open_axis.assessment.queries import (
     component_ratings,
@@ -21,8 +20,14 @@ from open_axis.assessment.queries import (
     record_fixed,
     triaged,
 )
-from open_axis.assessment.system import accepted_counts, analyse_repository, severity_counts
+from open_axis.assessment.system import (
+    accepted_counts,
+    analyse_repository,
+    not_measured,
+    severity_counts,
+)
 from open_axis.core import git
+from open_axis.core.area import PathNotFoundError
 from open_axis.core.config import RELIABILITY_MODELS, SECURITY_MODELS, Config, load_config
 from open_axis.core.findings import Finding, severity_rank
 from open_axis.core.model import Model, load_model
@@ -179,6 +184,7 @@ def _ratings_tool(context: _Context) -> Tool:
             "model": result.snapshot.model.label,
             "revision": result.revision,
             **ratings_summary(result.ratings),
+            "not_measured_reasons": not_measured(result),
             "accepted_findings": accepted_counts(triaged(context.repo, result)),
         }
         if arguments.get("component"):

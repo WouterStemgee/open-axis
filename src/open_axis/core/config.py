@@ -212,6 +212,7 @@ class Config:
 
     values: Mapping[str, Any]
     source: Path | None
+    sections: frozenset[str] = frozenset()  # the keys that file itself holds, without `extends`
 
     def get(self, section: str, key: str) -> Any:
         return self.values[section][key]
@@ -234,7 +235,7 @@ def load_config(repo: Path, environ: Mapping[str, str] | None = None) -> Config:
     _check_sla(merged["security"]["sla_days"])
     _check_open_source(merged["open_source"])
     _check_model_file(merged["security"]["model_file"])
-    return Config(merged, source)
+    return Config(merged, source, frozenset(raw))
 
 
 _RULE_KEYS = {

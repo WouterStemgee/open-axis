@@ -6,30 +6,30 @@ from collections import Counter
 from pathlib import PurePosixPath
 from typing import Any
 
+from open_axis.core.area import Area
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.roles import mixed
 from open_axis.roles.classify import FileRole, Settings
 from open_axis.roles.placed import Placed, by_directory
 
 
-def placed_below(snapshot: Snapshot, settings: Settings, path: str | None) -> Placed:
-    """The directories at or below `path`, with their files that have a role."""
-    prefix = (path or "").strip("/").removeprefix("./")
+def placed_in(snapshot: Snapshot, settings: Settings, area: Area) -> Placed:
+    """The directories of an area, with their files that have a role."""
     return {
         directory: files
         for directory, files in by_directory(snapshot, settings).items()
-        if mixed.at_or_below(directory, prefix)
+        if area.holds(directory)
     }
 
 
-def mixed_view(snapshot: Snapshot, settings: Settings, path: str | None) -> dict[str, Any]:
-    """The mixed directories at or below `path`, for `architecture findings` (SPEC §12.6)."""
-    return mixed.view(snapshot, settings, placed_below(snapshot, settings, path))
+def mixed_view(snapshot: Snapshot, settings: Settings, area: Area) -> dict[str, Any]:
+    """The mixed directories of an area, for `architecture findings` (SPEC §12.6)."""
+    return mixed.view(snapshot, settings, placed_in(snapshot, settings, area))
 
 
-def roles_view(snapshot: Snapshot, settings: Settings, path: str | None) -> dict[str, Any]:
-    """The directories at or below `path` with their files' roles, and the mixed ones."""
-    placed = placed_below(snapshot, settings, path)
+def roles_view(snapshot: Snapshot, settings: Settings, area: Area) -> dict[str, Any]:
+    """The directories of an area with their files' roles, and the mixed ones."""
+    placed = placed_in(snapshot, settings, area)
     return {
         "directories": [
             {"path": directory, "files": [_file(item, settings) for item in files]}

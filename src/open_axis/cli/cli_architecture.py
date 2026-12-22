@@ -7,29 +7,25 @@ import json
 import sys
 import tomllib
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from open_axis.architecture import breakdown, graph_export
+from open_axis.architecture import graph_export
 from open_axis.architecture.architecture import (
     WORST_LIMIT,
     ArchitectureResult,
-    PathNotFoundError,
     external_view,
     internal_view,
     worst_view,
 )
-from open_axis.architecture.architecture_rules import findings_view
-from open_axis.architecture.direction import layering, stability
+from open_axis.architecture.direction import layering
 from open_axis.architecture.direction.layering import BREAKING_LIMIT
 from open_axis.architecture.split_view import Given, Sources, split_view
-from open_axis.assessment.system import (
-    analyse_architecture,
-    architecture_rules_of,
-    chains_of,
-    working_snapshot,
-)
-from open_axis.cli.cli_agent import CommandError
+from open_axis.assessment.architecture_findings import Query, findings_report
+from open_axis.assessment.system import analyse_architecture, repository_area, working_snapshot
+from open_axis.cli.cli_agent import CommandError, repository
+from open_axis.core.area import PathNotFoundError
 from open_axis.core.config import Config, load_config
 from open_axis.core.model import load_model
 from open_axis.core.rating import star_text
@@ -37,7 +33,7 @@ from open_axis.maintainability.analysis import (
     Snapshot,
 )
 from open_axis.roles.classify import settings_of as role_settings
-from open_axis.roles.views import mixed_view, roles_text, roles_view
+from open_axis.roles.views import roles_text, roles_view
 
 EXIT_OK = 0
 
@@ -91,7 +87,7 @@ def add_parsers(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "findings",
         help="undesirable, cyclic and unstable dependencies, flat directories and mixed roles",
     )
-    findings.add_argument("--path", help="only dependencies with an end in this path")
+    findings.add_argument("--path", help="only findings in this file, directory or component")
     findings.add_argument("--limit", type=int, default=25)
 
 
@@ -144,77 +140,82 @@ def run(args: argparse.Namespace) -> int:
         raise CommandError(str(error)) from error
 
 
-def _run(args: argparse.Namespace) -> int:
-    repo = args.repo.resolve()
-    config = load_config(repo)
-    snapshot = _snapshot(repo, config)
-    if args.view == "graph":
-        sys.stdout.write(graph_export.export(snapshot, args.format, args.level))
+@dataclass(frozen=True)
+class _Run:
+    """One command: the working tree of a repository, and the arguments."""
+
+    repo: Path
+    config: Config
+    snapshot: Snapshot
+    args: argparse.Namespace
+
+    def analysed(self) -> ArchitectureResult:
+        """The architecture model without its ratings on the git history."""
+        return analyse_architecture(self.repo, self.config, self.snapshot, process=False)
+
+    def show(self, view: dict[str, Any], text: Callable[[dict[str, Any]], str]) -> int:
+        """Print a view in the format asked for."""
+        if self.args.format == "json":
+            return _print_json(view)
+        sys.stdout.write(text(view))
         return EXIT_OK
-    if args.view == "findings":
-        rules = architecture_rules_of(config, snapshot)
-        view = findings_view(
-            snapshot.graph(), rules, snapshot.component_of, path=args.path, limit=args.limit
-        )
-        settings = role_settings(config)
-        mixed = mixed_view(snapshot, settings, args.path)
-        unstable = stability.unstable_view(snapshot.graph(), chains_of(snapshot), args.path)
-        return _print_json(view | breakdown.flat_view(snapshot, args.path) | mixed | unstable)
-    if args.view == "roles":
-        return _roles(snapshot, config, args)
-    identities: dict[str, str] | None = {} if getattr(args, "show_authors", False) else None
-    result = analyse_architecture(
-        repo, config, snapshot, process=args.view == "worst", identities=identities
-    )
-    if args.view in _VIEWS:
-        return _VIEWS[args.view](result, snapshot, args)
+
+
+def _run(args: argparse.Namespace) -> int:
+    repo = repository(args)
+    config = load_config(repo)
+    return _VIEWS[args.view](_Run(repo, config, _snapshot(repo, config), args))
+
+
+def _graph(run: _Run) -> int:
+    sys.stdout.write(graph_export.export(run.snapshot, run.args.format, run.args.level))
+    return EXIT_OK
+
+
+def _findings(run: _Run) -> int:
+    query = Query(run.args.path, run.args.limit)
+    return _print_json(findings_report(run.repo, run.config, run.snapshot, query))
+
+
+def _roles(run: _Run) -> int:
+    area = repository_area(run.snapshot, run.args.path)
+    return run.show(roles_view(run.snapshot, role_settings(run.config), area), roles_text)
+
+
+def _worst(run: _Run) -> int:
+    args = run.args
+    identities: dict[str, str] | None = {} if args.show_authors else None
+    result = analyse_architecture(run.repo, run.config, run.snapshot, identities=identities)
     view = worst_view(result, args.path, args.min_volume, args.count, identities=identities)
-    if args.format == "json":
-        return _print_json(view)
-    sys.stdout.write(_worst_text(view))
-    return EXIT_OK
+    return run.show(view, _worst_text)
 
 
-def _roles(snapshot: Snapshot, config: Config, args: argparse.Namespace) -> int:
-    view = roles_view(snapshot, role_settings(config), args.path)
-    if args.format == "json":
-        return _print_json(view)
-    sys.stdout.write(roles_text(view))
-    return EXIT_OK
+def _internal(run: _Run) -> int:
+    return _print_json(internal_view(run.analysed(), run.snapshot.graph(), run.args.path))
 
 
-def _internal(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
-    return _print_json(internal_view(result, snapshot.graph(), args.path))
+def _deps(run: _Run) -> int:
+    graph, args = run.snapshot.graph(), run.args
+    return _print_json(external_view(run.analysed(), graph, args.path, args.direction))
 
 
-def _propose_layers(
-    result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace
-) -> int:
-    scope = layering.Scope(args.path, args.depth)
-    proposal = layering.propose(result, snapshot.graph(), scope)
-    view = layering.proposal_view(proposal, args.limit)
-    if args.format == "json":
-        return _print_json(view)
-    sys.stdout.write(layering.proposal_text(view))
-    return EXIT_OK
+def _propose_layers(run: _Run) -> int:
+    scope = layering.Scope(run.args.path, run.args.depth)
+    proposal = layering.propose(run.analysed(), run.snapshot.graph(), scope)
+    view = layering.proposal_view(proposal, run.config, run.args.limit)
+    return run.show(view, layering.proposal_text)
 
 
-def _deps(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
-    return _print_json(external_view(result, snapshot.graph(), args.path, args.direction))
-
-
-def _split(result: ArchitectureResult, snapshot: Snapshot, args: argparse.Namespace) -> int:
+def _split(run: _Run) -> int:
+    snapshot = run.snapshot
     texts = {module.path: module.text for module in snapshot.source_modules()}
-    given = _given(args)
+    given = _given(run.args)
     sources = Sources(snapshot.graph(), texts, snapshot.model)
     try:
-        view = split_view(result, sources, args.path, given)
+        view = split_view(run.analysed(), sources, run.args.path, given)
     except ValueError as error:
         raise CommandError(str(error)) from error
-    if args.format == "json":
-        return _print_json(view)
-    sys.stdout.write(_split_text(view))
-    return EXIT_OK
+    return run.show(view, _split_text)
 
 
 def _given(args: argparse.Namespace) -> Given | None:
@@ -335,10 +336,14 @@ def _snapshot(repo: Path, config: Config) -> Snapshot:
     return working_snapshot(repo, config, model)
 
 
-_VIEWS: dict[str, Callable[[ArchitectureResult, Snapshot, argparse.Namespace], int]] = {
+_VIEWS: dict[str, Callable[[_Run], int]] = {
+    "graph": _graph,
     "internal": _internal,
     "deps": _deps,
+    "worst": _worst,
     "split": _split,
+    "roles": _roles,
     "propose-layers": _propose_layers,
+    "findings": _findings,
 }
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"architecture": run}

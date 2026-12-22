@@ -211,7 +211,7 @@ def test_ratings_name_unrated_stability_with_its_risks(
 
     assert "  stability                not rated   1 medium\n" in text
     assert "Open-source health: 5.5 (partial: vulnerability, freshness, activity" in text
-    assert "1 transitive dependencies: scanned for vulnerabilities only" in text
+    assert "not scanned for vulnerabilities: 1 transitive dependencies" in text
     assert health["risks"]["stability"] == {"medium": 1}
     assert (health["partial"], health["dimensions"]["stability"]) == (True, None)
 

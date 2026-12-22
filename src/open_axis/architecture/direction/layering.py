@@ -29,6 +29,7 @@ from open_axis.architecture.architecture import (
     view_children,
 )
 from open_axis.architecture.architecture_rules import Rule, rules_from, violations
+from open_axis.core.config import Config
 from open_axis.core.layout import DIRECTORY
 from open_axis.dependencies.graph import DependencyGraph, Edge
 from open_axis.maintainability.components import cycles_of
@@ -206,7 +207,9 @@ def _parts(result: ArchitectureResult, name: str) -> list[str]:
     return [re.escape(module) + "$" for module in modules]
 
 
-def proposal_view(proposal: Proposal, limit: int = BREAKING_LIMIT) -> dict[str, Any]:
+def proposal_view(
+    proposal: Proposal, config: Config, limit: int = BREAKING_LIMIT
+) -> dict[str, Any]:
     """The proposal for `architecture propose-layers` and `architecture_get_layer_proposal`."""
     breaking = [_breaking(edge, rule) for edge, rule in _lightest_first(proposal.breaking)]
     return {
@@ -214,7 +217,7 @@ def proposal_view(proposal: Proposal, limit: int = BREAKING_LIMIT) -> dict[str, 
         "layers": _layer_rows(proposal),
         "unlayered": list(proposal.unlayered),
         "cycles": [list(group) for group in proposal.cycles],
-        "snippet": snippet(proposal.patterns),
+        **snippet(proposal.patterns, config),
         "breaking": breaking[: max(1, limit)],
         "total": len(breaking),
         "truncated": len(breaking) > max(1, limit),
@@ -249,12 +252,19 @@ def _breaking(edge: Edge, rule: Rule) -> dict[str, Any]:
     }
 
 
-def snippet(patterns: tuple[str, ...]) -> str:
-    """The `open-axis.toml` lines that set the layers."""
+def snippet(patterns: tuple[str, ...], config: Config) -> dict[str, str]:
+    """The lines that set the layers, for the file that holds the repository's configuration, and
+    where they go. A TOML table may be declared only once, so the lines leave its header out when
+    the file has one."""
     if not patterns:
-        return ""
+        return {"snippet": ""}
+    file = config.source.name if config.source else "open-axis.toml"
+    table = "[tool.open-axis.architecture]" if file == "pyproject.toml" else "[architecture]"
     entries = "".join(f"  {_toml_string(pattern)},\n" for pattern in patterns)
-    return f"[architecture]\nlayers = [\n{entries}]\n"
+    lines = f"layers = [\n{entries}]\n"
+    if "architecture" in config.sections:
+        return {"snippet": lines, "snippet_place": f"in the {table} table of {file}"}
+    return {"snippet": f"{table}\n{lines}", "snippet_place": f"at the end of {file}"}
 
 
 def _toml_string(value: str) -> str:
@@ -268,7 +278,8 @@ def proposal_text(view: dict[str, Any]) -> str:
     """The proposal as text: the layers, the snippet and the dependencies that break it."""
     if not view["layers"]:
         return f"{view['path']}: no dependencies between its components to layer\n"
-    lines = [*_layer_lines(view), "", view["snippet"].rstrip("\n"), "", _breaking_title(view)]
+    lines = [*_layer_lines(view), "", f"To set them, {view['snippet_place']}:"]
+    lines += [view["snippet"].rstrip("\n"), "", _breaking_title(view)]
     lines += [
         f"  {item['source']}:{','.join(map(str, item['lines']))} -> {item['target']}  "
         f"({item['layers']})"

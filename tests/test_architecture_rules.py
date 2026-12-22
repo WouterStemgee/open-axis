@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, write
-from open_axis.architecture.architecture_rules import UNDESIRABLE, findings, rules_from
+from open_axis.architecture.architecture_rules import rules_from
+from open_axis.architecture.standing import UNDESIRABLE, Standing
 from open_axis.assessment.change import CheckResult, detect_change, run_check
 from open_axis.assessment.system import analyse_repository
 from open_axis.cli.cli import main
@@ -61,7 +62,7 @@ def test_the_domain_importing_react_is_one_finding_at_the_import(git_repo: GitRe
     assert (core[0].location.path, core[0].location.start_line) == ("packages/core/x.ts", 2)
     assert core[0].message == (
         "The dependency of component packages on package react (imported by 1 module) matches "
-        "an undesirable dependency (architecture rule 1)."
+        'an undesirable dependency (architecture rule 1: """the domain stays framework-free""").'
     )
     assert [(r.path, r.start_line) for r in core[0].related] == [("packages/core/x.ts", 2)]
 
@@ -81,7 +82,7 @@ def test_a_package_rule_matches_the_package_name_not_a_module_path() -> None:
     )
     rules = rules_from([{"from": "^core/", "to_package": "^(react|@nestjs/.*)$"}], [])
 
-    found = findings(graph, rules, lambda path: path.split("/")[0])
+    found = Standing.of(graph, rules, lambda path: path.split("/")[0], {}).findings()
 
     assert [(f.location.path, f.fingerprint) for f in found] == [
         ("core/a.ts", found[0].fingerprint)
@@ -93,7 +94,7 @@ def test_a_role_rule_needs_the_roles_of_a_snapshot() -> None:
     graph = _graph({"a.tsx": 'import { b } from "./b";\nexport const A = () => <i>{b}</i>;\n'})
     rules = rules_from([{"from_role": "component", "to": "b"}], [])
     # Without roles bound, no file has a role, so the rule matches nothing.
-    assert findings(graph, rules, lambda path: path) == []
+    assert Standing.of(graph, rules, lambda path: path, {}).findings() == []
 
 
 @pytest.mark.parametrize(
@@ -163,7 +164,8 @@ def test_the_change_check_reports_a_new_forbidden_package_import(git_repo: GitRe
             UNDESIRABLE,
             "introduced",
             "A dependency an architecture rule forbids: component packages on package react, "
-            "0 → 1 references (from packages/core/x.ts).",
+            "0 → 1 references (from packages/core/x.ts); architecture rule 1: "
+            '"""the domain stays framework-free""".',
         )
     ]
 

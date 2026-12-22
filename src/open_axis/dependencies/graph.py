@@ -75,6 +75,7 @@ class Edge:
             "source": self.source,
             "target": self.target,
             "type": self.kind,
+            "references": self.weight,
             "weight": self.weight,
             "type_only_weight": len(self.type_only_lines),
             "manual": self.manual,

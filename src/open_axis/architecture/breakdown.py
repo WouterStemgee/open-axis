@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from open_axis.core.area import Area
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.core.git import Change, FileChange
 from open_axis.core.layout import DIRECTORY, tree
@@ -135,27 +136,27 @@ def standing_findings(snapshot: Snapshot) -> list[Finding]:
     return found
 
 
-def flat_view(snapshot: Snapshot, path: str | None = None) -> dict[str, Any]:
-    """Directories over the limit of loose files, optionally only at or below `path`, most loose
-    files first (SPEC §12.6)."""
-    prefix = (path or "").strip("/").removeprefix("./")
+def flat_view(snapshot: Snapshot, area: Area) -> dict[str, Any]:
+    """The directories of an area over the limit of loose files, most loose files first
+    (SPEC §12.6)."""
     model = snapshot.model
     counts = sorted(
         (-len(files), directory)
         for directory, files in loose_files(snapshot).items()
-        if len(files) > limit(model) and _at_or_below(directory, prefix)
+        if len(files) > limit(model) and area.holds(directory)
     )
     return {
         "loose_file_limit": limit(model),
         "flat": [
-            {"path": directory, "loose_files": -count, "severity": severity(model, -count)}
+            {
+                "id": fingerprint(RULE, directory),
+                "path": directory,
+                "loose_files": -count,
+                "severity": severity(model, -count),
+            }
             for count, directory in counts
         ],
     }
-
-
-def _at_or_below(directory: str, prefix: str) -> bool:
-    return prefix in ("", ".") or directory == prefix or directory.startswith(f"{prefix}/")
 
 
 def _standing(directory: str, files: list[str], model: Model, weight: float) -> Finding:

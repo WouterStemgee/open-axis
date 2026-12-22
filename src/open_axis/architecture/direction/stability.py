@@ -137,12 +137,8 @@ def _marked(item: Unstable) -> bool:
     return evident and item.gap >= INSTABILITY_GAP
 
 
-def findings(graph: DependencyGraph, chains: Chains) -> list[Finding]:
-    """One `architecture/unstable-dependency` finding per marked pair of components."""
-    return [_finding(item) for item in unstable_dependencies(graph, chains)]
-
-
-def _finding(item: Unstable) -> Finding:
+def finding(item: Unstable) -> Finding:
+    """The `architecture/unstable-dependency` finding of a marked pair of components."""
     ranked = sorted(item.edges, key=lambda edge: (-edge.weight, edge.source, edge.target))
     line = min((source_line for source_line, _ in ranked[0].lines), default=1)
     return Finding(
@@ -179,23 +175,10 @@ def _shown(stability: Stability) -> str:
     return f"{stability.instability or 0.0:.2f}, Ca {stability.afferent}, Ce {stability.efferent}"
 
 
-def unstable_view(graph: DependencyGraph, chains: Chains, path: str | None) -> dict[str, object]:
-    """The unstable dependencies with a component at or below a path, for `architecture
-    findings` and `architecture_get_findings`."""
-    prefix = (path or "").strip("/").removeprefix("./")
-    prefix = "" if prefix == "." else prefix
-    found = [item for item in unstable_dependencies(graph, chains) if _below(item, prefix)]
-    return {"unstable": [_entry(item) for item in found]}
-
-
-def _below(item: Unstable, prefix: str) -> bool:
-    """Whether a pair has a component at or below a path; any pair for the root."""
-    names = (item.source, item.target)
-    return not prefix or any(name == prefix or name.startswith(f"{prefix}/") for name in names)
-
-
-def _entry(item: Unstable) -> dict[str, object]:
+def row(item: Unstable) -> dict[str, object]:
+    """An unstable dependency for `architecture findings` and `architecture_get_findings`."""
     return {
+        "id": fingerprint(UNSTABLE, item.source, item.target),
         "source": item.source,
         "target": item.target,
         "source_stability": item.stability[0].to_dict(),

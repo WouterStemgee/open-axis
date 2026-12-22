@@ -20,6 +20,7 @@ from open_axis.maintainability.analysis import (
     Snapshot,
     analyse_sources,
     corrections,
+    one_component,
     read_file,
     revision_sources,
     scope_rules,
@@ -285,6 +286,8 @@ def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None
     changed = {item.path for item in change.files} | {
         item.base_path for item in change.files if item.base_path
     }
+    if (only := check.sides[1].only_component()) is not None:
+        result.notes.append(f"not run: cycles between components ({one_component(only)})")
     rules = architecture_rules_of(config)
     settings = role_settings(config)
     roles = (role_lookup(check.sides[0], settings), role_lookup(check.sides[1], settings))

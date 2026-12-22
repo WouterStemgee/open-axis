@@ -12,7 +12,6 @@ from typing import Any
 from open_axis.architecture.architecture import (
     ArchitectureResult,
     Component,
-    PathNotFoundError,
     component_at,
 )
 from open_axis.architecture.architecture_split import (
@@ -23,6 +22,7 @@ from open_axis.architecture.architecture_split import (
     propose,
     seeded,
 )
+from open_axis.core.area import PathNotFoundError
 from open_axis.core.layout import DIRECTORY
 from open_axis.core.model import Model
 from open_axis.dependencies.graph import DependencyGraph

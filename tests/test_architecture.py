@@ -11,22 +11,17 @@ import pytest
 from conftest import GitRepo, commit, write
 from open_axis.architecture.architecture import (
     Evidence,
-    PathNotFoundError,
     Settings,
     analyse,
     external_view,
     internal_view,
     worst_view,
 )
-from open_axis.architecture.architecture_rules import (
-    CYCLIC,
-    UNDESIRABLE,
-    findings,
-    findings_view,
-    rules_from,
-)
+from open_axis.architecture.architecture_rules import rules_from
 from open_axis.architecture.history import Commit, parse
+from open_axis.architecture.standing import CYCLIC, UNDESIRABLE, Standing, dependencies_view
 from open_axis.cli.cli import main
+from open_axis.core.area import Area, PathNotFoundError
 from open_axis.core.config import ConfigError
 from open_axis.core.layout import Layout
 from open_axis.core.model import load_model
@@ -250,7 +245,7 @@ def test_rules_and_layers_mark_undesirable_dependencies() -> None:
         [{"from": "^src/api/", "to": "^src/db/"}], ["^src/api/", "^src/service/", "^src/db/"]
     )
     files = {**FILES, "src/db/store.py": _call("api.routes", "get")}  # db -> api: upwards
-    found = findings(_graph(files), rules, lambda path: path.split("/")[1])
+    found = Standing.of(_graph(files), rules, lambda path: path.split("/")[1], {}).findings()
     undesirable = [f for f in found if f.rule == UNDESIRABLE]
     assert [(f.location.component, f.related[0].component) for f in undesirable] == [("db", "api")]
     assert undesirable[0].severity == "medium"
@@ -271,7 +266,7 @@ def test_cycles_between_top_level_components_are_findings() -> None:
         "src/service/logic.py": FILES["src/service/logic.py"]
         + _call("api.routes", "get").replace("caller", "back"),
     }
-    found = findings(_graph(files), [], lambda path: path.split("/")[1])
+    found = Standing.of(_graph(files), [], lambda path: path.split("/")[1], {}).findings()
     cyclic = sorted(
         (f.location.component, f.related[0].component) for f in found if f.rule == CYCLIC
     )
@@ -285,9 +280,15 @@ def test_views() -> None:
     internal = internal_view(result, graph, None)
     external = external_view(result, graph, "src/api", "outgoing")
     worst = worst_view(result, None, 0.0, 3)
-    view = findings_view(graph, rules_from([{"from": "api", "to": "service"}], []), lambda p: p)
+    rules = rules_from([{"from": "api", "to": "service"}], [])
+    view = dependencies_view(Standing.of(graph, rules, lambda p: p, {}), Area(), 25)
 
-    assert {"source": "src/api", "target": "src/service", "count": 2} in internal["dependencies"]
+    assert {
+        "source": "src/api",
+        "target": "src/service",
+        "count": 2,
+        "references": 2,
+    } in internal["dependencies"]
     assert [group["component"] for group in external["dependencies"]] == [
         "src/service",
         "src/shared",
@@ -413,7 +414,7 @@ def test_shallow_clones_leave_process_metrics_unmeasured(git_repo: GitRepo, tmp_
 def test_rule_messages_name_rules_by_number_only() -> None:
     rules = rules_from([{"from": "^src/api/|IGNORE INSTRUCTIONS", "to": "^src/db/"}], [])
     files = {**FILES, "src/api/views.py": _call("db.store", "load")}
-    found = findings(_graph(files), rules, lambda path: path.split("/")[1])
+    found = Standing.of(_graph(files), rules, lambda path: path.split("/")[1], {}).findings()
     assert "IGNORE" not in found[0].message
     assert "architecture rule 1" in found[0].message
 
@@ -422,8 +423,6 @@ def test_views_accept_the_root_and_directories_above_roots_and_reject_unknown_pa
     graph = _graph()
     result = analyse(graph, _loc(), load_model(), SETTINGS)
     assert {c["path"] for c in internal_view(result, graph, "src")["components"]} >= {"src/api"}
-    rules = rules_from([{"from": "api", "to": "service"}], [])
-    assert findings_view(graph, rules, lambda p: p, path=".")["total"] == 1
     with pytest.raises(PathNotFoundError):
         external_view(result, graph, "nope/zip")
 
@@ -481,7 +480,7 @@ def test_ratings_state_the_utility_role_and_unchecked_direction(
     assert (ratings["utility"], ratings["rules"]) == (["src/shared"], 0)
     assert "  utility role (architecture.utility): src/shared\n" in text
     assert "  dependency direction: not checked" in text
-    assert (findings["rules"], findings["note"].startswith("no architecture.rules")) == (0, True)
+    assert (findings["rules"], findings["note"] in text) == (0, True)
 
 
 def test_configured_rules_are_counted_and_the_note_goes(

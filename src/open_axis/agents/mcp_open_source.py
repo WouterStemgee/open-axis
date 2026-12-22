@@ -118,6 +118,7 @@ def _risks_tool(repo: Path) -> Tool:
         matching.sort(key=lambda item: (-_worst(item, dimensions), item.dependency.purl))
         return {
             **result.ratings.to_dict(),
+            "risks": open_source.risk_counts(result.assessments),
             "total": len(matching),
             "truncated": len(matching) > limit,
             "dependencies": [_summary(item) for item in matching[:limit]],
@@ -136,8 +137,8 @@ def _risks_tool(repo: Path) -> Tool:
     description = (
         "Third-party dependencies with their open-source health risk per dimension "
         "(vulnerability, license, freshness, activity, stability, management), worst first. "
-        "Dimensions without data are null: not measured, never none. Excluded risks are listed "
-        "under `excluded` and do not count."
+        "Dimensions without data are null: not measured, never none. Risks of the dimensions "
+        "listed under `excluded` do not count."
     )
     return Tool("opensource_get_risks", "Open-source risks", description, schema, handler)
 
@@ -165,6 +166,6 @@ def _summary(item: open_source.Assessment) -> dict[str, Any]:
         "direct": dependency.direct,
         "managed": dependency.managed,
         "license": open_source.shown_license(item.license),
-        "risks": {name: item.counted(name) for name in open_source.DIMENSIONS},
+        "risks": dict(item.risks),
         "excluded": sorted(item.excluded),
     }

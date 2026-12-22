@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from open_axis.architecture import breakdown
 from open_axis.assessment.system import SystemResult
 from open_axis.core import git
 from open_axis.core.config import Config
@@ -25,6 +26,8 @@ from open_axis.maintainability.analysis import (
 )
 from open_axis.maintainability.maintainability import MaintainabilityRatings
 from open_axis.maintainability.maintainability_change import compare
+from open_axis.roles import mixed
+from open_axis.roles.placed import directory_of
 from open_axis.security.findings_models import change_findings
 from open_axis.triage.triage import (
     apply,
@@ -34,12 +37,10 @@ from open_axis.triage.triage import (
     reconcile,
 )
 
-# The rules whose findings a full analysis detects: their absence means fixed.
-ANALYSED_RULES = (
-    "maintainability/",
-    "architecture/undesirable-dependency",
-    "architecture/cyclic-dependency",
-)
+# The models every full analysis runs, by the prefix of their rules: a triaged finding of one that
+# is gone is fixed. Only findings of a full analysis can be triaged, so the rules that exist in
+# the change check alone never have a decision to close.
+ALWAYS_ANALYSED = ("maintainability/", "architecture/")
 
 
 def record_fixed(repo: Path, result: SystemResult) -> None:
@@ -52,7 +53,7 @@ def record_fixed(repo: Path, result: SystemResult) -> None:
     config = result.config
     actor = f"open-axis ({identity})"
     if config is None:
-        reconcile(repo, result.findings, actor, ANALYSED_RULES + analysed)
+        reconcile(repo, result.findings, actor, ALWAYS_ANALYSED + analysed)
         return
 
     def skipped(rule: str) -> bool:
@@ -63,13 +64,17 @@ def record_fixed(repo: Path, result: SystemResult) -> None:
         enabled = list(config.get(model, "enabled_rules"))
         return rule in config.get(model, "disabled_rules") or bool(enabled and rule not in enabled)
 
-    reconcile(repo, result.findings, actor, ANALYSED_RULES + analysed, skipped=skipped)
+    reconcile(repo, result.findings, actor, ALWAYS_ANALYSED + analysed, skipped=skipped)
 
 
 def triaged(repo: Path, result: SystemResult) -> list[Finding]:
     """System findings with ledger statuses and inline acceptances applied (SPEC §10.4)."""
-    findings = apply(result.findings, read(repo))
-    return [_inline(result.snapshot, finding) for finding in findings]
+    return triaged_findings(repo, result.snapshot, result.findings)
+
+
+def triaged_findings(repo: Path, snapshot: Snapshot, findings: list[Finding]) -> list[Finding]:
+    """Findings of a snapshot with ledger statuses and inline acceptances applied."""
+    return [_inline(snapshot, finding) for finding in apply(findings, read(repo))]
 
 
 def with_triage(repo: Path, result: SystemResult) -> SystemResult:
@@ -80,14 +85,30 @@ def with_triage(repo: Path, result: SystemResult) -> SystemResult:
 _INLINE_MODELS = ("maintainability", "architecture")  # SPEC §10.4
 # Rules with one finding per module: their acceptance comment can be anywhere in the module.
 _MODULE_RULES = ("maintainability/module-coupling",)
+# Rules with one finding per directory: their comment can be in any file directly in it.
+_DIRECTORY_RULES = (breakdown.RULE, mixed.RULE)
 
 
 def _inline(snapshot: Snapshot, finding: Finding) -> Finding:
     item = snapshot.files.get(finding.location.path)
     if item is None or finding.status != "RAW" or finding.model not in _INLINE_MODELS:
         return finding
-    reason = _acceptance(item.lines, finding)
+    if finding.rule in _DIRECTORY_RULES:
+        reason = _directory_acceptance(snapshot, finding)
+    else:
+        reason = _acceptance(item.lines, finding)
     return replace(finding, status="ACCEPTED", remark=reason) if reason else finding
+
+
+def _directory_acceptance(snapshot: Snapshot, finding: Finding) -> str | None:
+    """The first acceptance comment, by path, in the directory's own files: which file a finding
+    is located at changes as files come and go."""
+    found = (
+        module_acceptance(snapshot.files[path].lines, finding.rule)
+        for path, directory in sorted(directory_of(snapshot).items())
+        if directory == finding.location.component
+    )
+    return next(filter(None, found), None)
 
 
 def _acceptance(lines: tuple[str, ...], finding: Finding) -> str | None:

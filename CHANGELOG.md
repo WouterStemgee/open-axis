@@ -8,6 +8,49 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- `architecture findings` and `architecture_get_findings` give every row the `id` and triage
+  `status` of its finding, and every undesirable dependency the `configured_rule` that forbids it
+  and its `reason`. Messages quote the reason too.
+- `references` is the name of a reference count in every architecture view and in the graph export;
+  `count` and `weight` stay as they were.
+- `ratings --format json` and `maintainability_get_ratings` say why a property is not measured
+  (`not_measured_reasons`), and `opensource_get_risks` counts dependencies per risk level (`risks`).
+
+### Changed
+
+- **Architecture rules give one finding per configured rule** (ADR 0037). Two rules broken between
+  the same components were one finding that named one of them, and accepting it accepted both. The
+  fingerprint of `architecture/undesirable-dependency` now includes the rule, so **earlier decisions
+  on these findings have to be recorded again**.
+- An analysis reports a dependency once: as undesirable, else as cyclic, else as unstable. A cyclic
+  dependency on a less stable component says that it is the one to break.
+- With a single top-level component (everything in `src/`), component independence and modularity
+  are `not measured` instead of five stars, with the settings that look inside it;
+  `architecture findings` and the change check say that cycles between components can't be seen.
+- A vulnerable or risky package in several versions is one finding that names each version and its
+  fix, instead of several findings with one ID.
+- `opensource_get_risks` shows the level of an excluded risk, as `open-source` does, instead of null.
+
+### Fixed
+
+- The change check reports a change that breaks one architecture rule instead of another, which
+  passed `--fail-on architecture`, and points at the file that adds the dependency instead of an
+  existing one.
+- A fixed `architecture/code-breakdown`, `architecture/mixed-roles` or
+  `architecture/unstable-dependency` finding is recorded as `FIXED`, so an old acceptance no longer
+  hides it when it comes back.
+- An inline acceptance of a finding on a directory works in any file directly in it; it was lost
+  when a file that sorts earlier was added.
+- `architecture` commands give the same answer in a subdirectory as in the repository root, and a
+  normal error outside a repository. An unknown path is an error in every command and tool, not an
+  empty result.
+- `propose-layers` prints lines that fit the configuration file: without a second `[architecture]`
+  header when the file has one, and with the right header for `pyproject.toml`.
+- The notes on transitive dependencies and on unchecked dependency direction agree with what ran.
+- `architecture graph --format dot` quotes the graph's name, as the DOT language requires.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added

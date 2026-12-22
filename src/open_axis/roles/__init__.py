@@ -15,11 +15,14 @@ from open_axis.roles.classify import Settings
 from open_axis.roles.placed import by_directory, file_roles
 
 
-def findings(snapshot: Snapshot, settings: Settings) -> list[Finding]:
-    """The findings of the three role rules (SPEC §10.2)."""
-    placed = by_directory(snapshot, settings)
+def directory_findings(snapshot: Snapshot, settings: Settings) -> list[Finding]:
+    """The directories that mix roles: a rule of the architecture model."""
+    return mixed.findings(snapshot, by_directory(snapshot, settings), settings)
+
+
+def file_findings(snapshot: Snapshot, settings: Settings) -> list[Finding]:
+    """The rules of the maintainability model on roles: modules that mix them, and file names."""
     return [
-        *mixed.findings(snapshot, placed, settings),
         *modules.findings(snapshot, file_roles(snapshot, settings)),
-        *casing.findings(placed),
+        *casing.findings(by_directory(snapshot, settings)),
     ]

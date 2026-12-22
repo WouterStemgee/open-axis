@@ -38,6 +38,7 @@ from open_axis.maintainability.duplication import (
 from open_axis.maintainability.maintainability import (
     METRIC_OF,
     CodeVolume,
+    Components,
     LocatedUnit,
     MaintainabilityRatings,
     Structure,
@@ -150,10 +151,18 @@ class Snapshot:
                 self.volume(),
                 self.model,
                 structure,
-                independence=self.independence().percentage,
-                entanglement=self.entanglement().degree,
+                components=Components(
+                    self.independence().percentage if self.only_component() is None else None,
+                    self.entanglement().degree,
+                ),
             )
         return self._ratings
+
+    def only_component(self) -> str | None:
+        """The one top-level component when all modules are in it: nothing says how independent
+        components are, and no cycle between components can show (SPEC §9.1.5)."""
+        names = {self.component_of(path) for path in self.graph().modules}
+        return next(iter(names)) if len(names) == 1 else None
 
     def code_ratings(self, paths: Iterable[str] | None = None) -> MaintainabilityRatings | None:
         """Ratings of some files (or all) on the code-level properties: the unit properties,
@@ -255,6 +264,14 @@ class Snapshot:
         if path not in known:
             known[path] = self.layout.top_level(path)
         return known[path]
+
+
+def one_component(name: str) -> str:
+    """Why component properties are not measured, and what makes them measurable."""
+    return (
+        f"only one top-level component: {name}; set project.source_roots or "
+        "maintainability.component_depth to look inside it"
+    )
 
 
 def scope_rules(config: Config) -> ScopeRules:

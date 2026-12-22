@@ -89,6 +89,8 @@ meant to be one (a translation function, a schema, shared formatters) is a real 
 finding: accept it, with the user's confirmation, by `update_finding` with `status: ACCEPTED` and
 evidence such as `src/i18n.ts:77 t() is the one translation entry point every screen calls`, or by
 a comment anywhere in the module: `open-axis: accept maintainability/module-coupling -- <reason>`.
+For a directory that is flat or mixes roles on purpose, put the comment in any file directly in
+it: `open-axis: accept architecture/code-breakdown -- <reason>`.
 `open-axis ratings` then shows `accepted: N` next to the property; the rating still counts it.
 
 ## Open-source health
