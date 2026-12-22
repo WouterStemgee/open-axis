@@ -6,25 +6,24 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import statistics
 import sys
 from collections import Counter
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from open_axis import __version__
 from open_axis.assessment.queries import with_triage
 from open_axis.assessment.system import SystemResult, ratings_dict
-from open_axis.core import git
+from open_axis.core import files, git
 from open_axis.core.config import Config
 from open_axis.core.findings import Finding
 from open_axis.reports.objectives import evaluate
 from open_axis.reports.structure import structure
 from open_axis.security.security import OPEN_STATUSES
-from open_axis.triage.triage import Decision
+from open_axis.triage.triage import Decision, instant
 from open_axis.triage.triage import read as read_ledger
 
 SCHEMA_VERSION = 1
@@ -104,7 +103,7 @@ def time_to_resolve(decisions: list[Decision]) -> dict[str, float]:
     """The median days from a finding's first triage decision to its FIXED event, per model."""
     first: dict[str, tuple[Decision, datetime]] = {}
     days: dict[str, list[float]] = {}
-    timed = [(decision, when) for decision in decisions if (when := _instant(decision.timestamp))]
+    timed = [(decision, when) for decision in decisions if (when := instant(decision.timestamp))]
     for decision, when in sorted(timed, key=lambda item: (item[0].fingerprint, item[1])):
         start, started = first.setdefault(decision.fingerprint, (decision, when))
         if decision.status == "FIXED" and decision is not start:
@@ -112,16 +111,6 @@ def time_to_resolve(decisions: list[Decision]) -> dict[str, float]:
             days.setdefault(model, []).append((when - started).total_seconds() / 86_400)
             first.pop(decision.fingerprint)  # a finding that returns starts again
     return {model: round(statistics.median(found), 1) for model, found in sorted(days.items())}
-
-
-def _instant(timestamp: str) -> datetime | None:
-    """A ledger timestamp as an instant; ``None`` for one that is not a date (the ledger is
-    committed text). A timestamp without a zone is taken as UTC."""
-    try:
-        moment = datetime.fromisoformat(timestamp)
-    except (TypeError, ValueError):
-        return None
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _nested(counter: Counter[tuple[str, str]]) -> dict[str, dict[str, int]]:
@@ -136,37 +125,17 @@ def write(repo: Path, data: dict[str, Any], output: Path | None = None) -> Path:
     symbolic link. It is serialised first and replaces the file at once, so a failure never
     leaves a broken or empty snapshot."""
     text = json.dumps(data, indent=1, sort_keys=True, default=str) + "\n"
-    target = output or repo / SNAPSHOT_DIRECTORY / f"{data['revision']}.json"
+    relative = SNAPSHOT_DIRECTORY / f"{data['revision']}.json"
     try:
         if output is None:
-            _refuse_links(repo)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.is_symlink():
-                raise SnapshotError(f"{target.relative_to(repo).as_posix()} is a symbolic link")
-        _replace(target, text)
+            return files.write(repo, relative, text)
+        files.replace(output, text)
+    except files.UnsafePathError as error:
+        raise SnapshotError(str(error)) from error
     except OSError as error:
+        target = output or repo / relative
         raise SnapshotError(f"cannot write {target}: {error.strerror or error}") from error
-    return target
-
-
-def _refuse_links(repo: Path) -> None:
-    current = repo
-    for part in SNAPSHOT_DIRECTORY.parts:
-        current = current / part
-        if current.is_symlink():
-            raise SnapshotError(f"{current.relative_to(repo).as_posix()} is a symbolic link")
-
-
-def _replace(target: Path, text: str) -> None:
-    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        descriptor = os.open(temporary, flags, 0o644)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    return output
 
 
 MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
@@ -368,12 +337,8 @@ def read_folder(folder: Path) -> list[dict[str, Any]]:
 
 def own_folder(repo: Path) -> Path | None:
     """The repository's snapshot folder, unless it or `.open-axis` is a symbolic link."""
-    try:
-        _refuse_links(repo)
-    except SnapshotError:
-        return None
-    folder = repo / SNAPSHOT_DIRECTORY
-    return folder if folder.is_dir() else None
+    folder = files.inside(repo, SNAPSHOT_DIRECTORY)
+    return folder if folder is not None and folder.is_dir() else None
 
 
 def distinct(found: list[dict[str, Any]]) -> list[dict[str, Any]]:

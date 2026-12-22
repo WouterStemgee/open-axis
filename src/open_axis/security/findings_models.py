@@ -12,12 +12,12 @@ and given their triage status before the model is rated.
 from __future__ import annotations
 
 import json
-import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from open_axis.core import files
 from open_axis.core.config import Config
 from open_axis.core.findings import SECRET_RULE, Finding, severity_rank
 from open_axis.core.git import Change
@@ -95,16 +95,18 @@ def source_files(snapshot: Snapshot, config: Config, model: str) -> list[SourceF
 
 
 def lines_reader(snapshot: Snapshot, repo: Path) -> scanners.LinesOf:
-    """Lines of a file for fingerprints: the analysed text, else the file on disk."""
+    """Lines of a file for fingerprints: the analysed text, else the file on disk, never one
+    outside the repository."""
 
     def lines_of(path: str) -> Sequence[str] | None:
         item = snapshot.files.get(path)
         if item is not None and item.lines:
             return item.lines
         try:
-            return (repo / path).read_text(encoding="utf-8", errors="replace").splitlines()
+            content = files.read(repo, Path(path))
         except OSError:
             return None
+        return None if content is None else content.decode("utf-8", "replace").splitlines()
 
     return lines_of
 
@@ -231,14 +233,14 @@ def imported_findings(
     """Findings from SARIF files in `.open-axis/sarif/<model>/` (security also reads the
     directory itself). Gitleaks results become `security/secret` findings."""
     directory = repo / SARIF_DIRECTORY
-    if not _safe_directory(repo, directory) or not _safe_directory(repo, directory / model):
+    if files.inside(repo, SARIF_DIRECTORY / model) is None:
         return [], [f"skipped {SARIF_DIRECTORY.as_posix()}: a symbolic link"]
-    files = sorted((directory / model).glob("*.sarif"))
+    imports = sorted((directory / model).glob("*.sarif"))
     if model == "security":
-        files = sorted(directory.glob("*.sarif")) + files
+        imports = sorted(directory.glob("*.sarif")) + imports
     found: list[Finding] = []
     notes: list[str] = []
-    for file in files:
+    for file in imports:
         if file.is_symlink():
             notes.append(f"skipped {file.name}: a symbolic link")
             continue
@@ -254,40 +256,15 @@ def imported_findings(
     return found, notes
 
 
-def _safe_directory(repo: Path, directory: Path) -> bool:
-    """No symbolic link on the way from the repository to a directory that may not exist yet."""
-    current = repo
-    for part in directory.relative_to(repo).parts:
-        current = current / part
-        if current.is_symlink():
-            return False
-    return not current.exists() or _within(current, repo)
-
-
-def _within(path: Path, repo: Path) -> bool:
-    try:
-        path.resolve().relative_to(repo.resolve())
-    except ValueError:
-        return False
-    return True
-
-
 def store_sarif(repo: Path, source: Path, model: str) -> Path:
     """Store an import in `.open-axis/sarif/<model>/`: only what Open Axis reads, so no source
     code or secret it may quote; never through a symbolic link."""
     data = sanitized(read(source))
-    directory = repo / SARIF_DIRECTORY / model
-    if not _safe_directory(repo, directory):
-        raise SarifError(f"{SARIF_DIRECTORY.as_posix()}/{model} passes a symbolic link")
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / (source.stem + ".sarif")
-    if target.is_symlink() or not _safe_directory(repo, directory):
-        raise SarifError(f"{target.relative_to(repo).as_posix()} is a symbolic link")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(target, flags, 0o644)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    return target
+    relative = SARIF_DIRECTORY / model / f"{source.stem}.sarif"
+    try:
+        return files.write(repo, relative, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    except files.UnsafePathError as error:
+        raise SarifError(str(error)) from error
 
 
 @dataclass

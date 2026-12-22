@@ -41,6 +41,8 @@ def test_facts_cached_by_other_code_of_the_same_version_are_not_read() -> None:
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text(json.dumps({"loc": 99, "code_lines": [], "units": []}))
     facts = cached_extract("Answer.kt", KOTLIN)
+
+    assert facts is not None
     assert facts.loc == 3
     assert [unit.name for unit in facts.units] == ["answer"]
 
@@ -54,6 +56,8 @@ def test_a_tsx_file_and_a_ts_file_with_the_same_text_are_cached_apart() -> None:
     ts = cached_extract("card.ts", text, "source.ts")
     tsx = cached_extract("card.tsx", text, "source.ts")
 
+    assert ts is not None
+    assert tsx is not None
     assert (ts.units[0].markup, tsx.units[0].markup) == (0, 3)
 
 

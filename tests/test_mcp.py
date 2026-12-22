@@ -324,7 +324,7 @@ def test_remarks_reach_agents_only_quoted_and_capped(git_repo: GitRepo) -> None:
     assert remark.startswith('"""')
     assert remark.endswith('"""')
     assert len(remark) <= 1000 + 7
-    assert detail["history"][0]["actor"].endswith("agent:mcp")
+    assert detail["history"][0]["actor"].endswith('agent:mcp"""')
 
 
 def test_triage_records_the_client_as_the_agent_runtime(git_repo: GitRepo) -> None:
@@ -365,7 +365,7 @@ def test_triage_records_the_client_as_the_agent_runtime(git_repo: GitRepo) -> No
     responses = _session(repo, messages)
     assert responses[1]["result"]["isError"] is True
     detail = _call(repo, "get_finding", {"finding_id": finding_id})["structuredContent"]
-    assert detail["history"][0]["actor"].endswith("agent:claude-code")
+    assert detail["history"][0]["actor"].endswith('agent:claude-code"""')
 
 
 def test_check_changes_runs_only_the_requested_models(git_repo: GitRepo) -> None:

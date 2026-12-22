@@ -140,6 +140,7 @@ def _guardrails_tool(context: _Context) -> Tool:
             "passed": result.passed,
             "maintainability": [_finding_summary(finding) for finding in result.findings],
             "security": [_finding_summary(finding) for finding in result.security],
+            "notes": result.notes,
         }
 
     schema = _schema({"filename": _STRING, "code_snippet": _STRING}, ("filename", "code_snippet"))
@@ -147,7 +148,8 @@ def _guardrails_tool(context: _Context) -> Tool:
         "Check one file's full proposed content against the same file at the base revision. "
         "Returns "
         "the maintainability guideline violations it would introduce or worsen, per unit with "
-        "severity and line range. Both lists empty means pass. Use before reporting a change done."
+        "severity and line range. `passed` is false when there are any, or when the file could not "
+        "be measured (see `notes`). Use before reporting a change done."
     )
     return Tool(
         "guardrails_quality_check", "Guardrails quality check", description, schema, handler

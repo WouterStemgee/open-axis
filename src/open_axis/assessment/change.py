@@ -155,6 +155,7 @@ def run_check(
     requested without the architecture model."""
     result = CheckResult(change, model.label, [], [], [], [], {})
     check = _Check(repo, config, change, snapshots(repo, change, config, model))
+    result.notes += _unmeasured(check)
     for name, run in _CHECKS:
         if name in _requested(models):
             run(check, name, result)
@@ -193,6 +194,11 @@ class _Check:
         rules = architecture_rules_of(self.config)
         roles = (role_lookup(self.sides[0], settings), role_lookup(self.sides[1], settings))
         return drift.findings(drift.drift(renames, changed, drift.Sides(*self.sides, rules, roles)))
+
+
+def _unmeasured(check: _Check) -> list[str]:
+    """Notes on the changed files whose units could not be read (SPEC §16.4)."""
+    return check.sides[1].unmeasured_notes({item.path for item in check.change.files})
 
 
 def _check_maintainability(check: _Check, _model: str, result: CheckResult) -> None:
@@ -245,10 +251,14 @@ def _secrets(findings: list[Finding]) -> list[Finding]:
 
 def _findings_detail(introduced: list[Finding], objective: str) -> str:
     if secrets := _secrets(introduced):
-        return f"{len(secrets)} secret(s) introduced"
+        return f"{_counted(secrets, 'secret')} introduced"
     if too_severe := _too_severe(introduced, objective):
-        return f"{len(too_severe)} introduced finding(s) above {objective}"
-    return f"{len(introduced)} introduced finding(s), none above {objective}"
+        return f"{_counted(too_severe, 'introduced finding')} above {objective}"
+    return f"{_counted(introduced, 'introduced finding')}, none above {objective}"
+
+
+def _counted(findings: list[Finding], noun: str) -> str:
+    return f"{len(findings)} {noun}{'' if len(findings) == 1 else 's'}"
 
 
 def _work_content(repo: Path, change: Change) -> Callable[[str], bytes | None] | None:
