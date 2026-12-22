@@ -1,5 +1,6 @@
-# A grouping of src/open_axis's loose files at commit f16fc80, made by hand before seeing any
-# proposal (ADR 0015). Files not listed stay at the top of the package.
+# A grouping of src/open_axis's loose files at commit f83cd1a (f16fc80 before the history was
+# rewritten), made by hand before seeing any proposal (ADR 0015). Files not listed stay at the
+# top of the package.
 top = ["__init__", "__main__", "config", "rating", "model", "findings", "triage", "grouping", "cache"]
 repository = ["git", "globs", "languages", "scope", "layout"]
 maintainability = ["maintainability", "units", "unit_corrections", "duplication", "components", "delta", "calibration"]

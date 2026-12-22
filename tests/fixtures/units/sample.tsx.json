@@ -1,0 +1,41 @@
+{
+  "loc": 17,
+  "units": [
+    {
+      "name": "Notice",
+      "start_line": 4,
+      "end_line": 15,
+      "loc": 8,
+      "mccabe": 1,
+      "parameters": 1,
+      "markup": 4
+    },
+    {
+      "name": "Counter",
+      "start_line": 17,
+      "end_line": 23,
+      "loc": 7,
+      "mccabe": 2,
+      "parameters": 1,
+      "markup": 0
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 22,
+      "end_line": 22,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0,
+      "markup": 0
+    },
+    {
+      "name": "label",
+      "start_line": 25,
+      "end_line": 25,
+      "loc": 1,
+      "mccabe": 2,
+      "parameters": 1,
+      "markup": 0
+    }
+  ]
+}

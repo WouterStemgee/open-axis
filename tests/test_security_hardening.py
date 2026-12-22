@@ -604,3 +604,67 @@ def test_sarif_output_has_a_run_per_tool_with_security_metadata(
     weak = rules["security/open-axis/weak-hash"]["properties"]
     assert weak == {"security-severity": "5.5", "tags": ["security", "external/cwe/cwe-328"]}
     assert rules["security/opengrep/py.sqli"]["help"] == {"text": "Use parameters."}
+
+
+# Test code: test values are not credentials, published test vectors are not secrets.
+
+_GENERIC = "q8Rw2LmZ" + "vT5nKp3X" + "dH7cYb4J"  # a made-up token
+# Assembled at run time, like TOKEN, so Open Axis's own scan of this file finds nothing.
+_API_KEY = "api" + "_key = "
+_PASSWORD = "db_" + "password = " + '"s3cr3t-' + 'Pa55w0rd"\n'
+_UNSAFE_LOAD = "import pickle\n\n\ndef load(b):\n    return pickle." + "loads(b)\n"
+
+
+@GITLEAKS
+def test_findings_in_test_code_are_low_unless_a_provider_token(git_repo: GitRepo) -> None:
+    test = f'{_API_KEY}"{_GENERIC}"\nGH = "{TOKEN}"\n{_PASSWORD}'
+    repo = git_repo({"tests/test_auth.py": test, "src/app.py": _PASSWORD})
+
+    found = {
+        (finding.location.path, finding.location.start_line, finding.rule): finding.severity
+        for finding in _analyse(repo).findings
+    }
+
+    # Gitleaks and the built-in rule both match the passwords; the two merge into the secret.
+    assert found == {
+        ("tests/test_auth.py", 1, SECRET_RULE): "low",
+        ("tests/test_auth.py", 2, SECRET_RULE): "critical",
+        ("tests/test_auth.py", 3, SECRET_RULE): "low",
+        ("src/app.py", 1, SECRET_RULE): "critical",
+    }
+
+
+def test_a_built_in_finding_in_test_code_is_low(git_repo: GitRepo) -> None:
+    repo = git_repo(
+        {
+            "open-axis.toml": "[security]\nscanners = []\n",
+            "tests/test_load.py": _UNSAFE_LOAD,
+            "src/load.py": _UNSAFE_LOAD,
+        }
+    )
+
+    found = {finding.location.path: finding.severity for finding in _analyse(repo).findings}
+
+    assert found == {"tests/test_load.py": "low", "src/load.py": "high"}
+
+
+@GITLEAKS
+def test_a_test_value_in_test_code_does_not_fail_the_change(git_repo: GitRepo) -> None:
+    repo = git_repo({"tests/test_auth.py": "x = 1\n"})
+    write(repo, {"tests/test_auth.py": f'{_API_KEY}"{_GENERIC}"\n'})
+
+    result = _check(repo, ("security",))
+
+    assert [(f.rule, f.severity) for f in result.findings] == [(SECRET_RULE, "low")]
+    assert result.verdicts[0].failed is False
+
+
+@GITLEAKS
+def test_published_test_vectors_are_not_secrets(git_repo: GitRepo) -> None:
+    seeds = (
+        'totp_secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"\n'
+        'hotp_api_key = "3132333435363738393031323334353637383930"\n'
+    )
+    repo = git_repo({"src/otp.py": seeds})
+
+    assert _analyse(repo).findings == []

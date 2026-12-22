@@ -66,7 +66,7 @@ def test_text_report_limits_findings_and_explains_gaming() -> None:
     text = render_text(
         _result([_finding("low", f"f{index}.py", 1) for index in range(3)], failed=True), 2
     )
-    assert text.startswith("open-axis: failed.")
+    assert text.startswith("open-axis: failed (base main, ")
     assert "... and 1 more" in text
     assert "Fix the cause." in text
 

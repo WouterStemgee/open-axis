@@ -1,7 +1,7 @@
 # Open Axis specification
 
-- **Status**: Draft, version 0.1
-- **Last updated**: 2026-12-11
+- **Status**: Current. It changes in the same pull request as the behaviour it describes, so the
+  version at a release tag describes that release
 - **Audience**: contributors, integrators, and users who want to know exactly what Open Axis
   measures and how it behaves
 
@@ -74,7 +74,7 @@ need an account and a paid licence, and their hosted editions send analysis resu
 | G5 | **Security and dependency hygiene.** Integrate open-source scanners for code security, secrets, reliability defects, vulnerable or unhealthy dependencies, and licenses, and produce an SBOM. |
 | G6 | **Local-first and private.** No account, no telemetry, no network unless enabled, never execute analysed code. |
 | G7 | **Agent-agnostic.** First-class Claude Code and Codex support; any MCP-capable agent; git hooks and CI for humans. |
-| G8 | **Fast enough for every turn.** A change check on a typical change finishes within the budgets in [§17](#17-performance). |
+| G8 | **Fast enough for every turn.** A change check on a typical change aims for the times in [§17](#17-performance). |
 | G9 | **Deterministic.** The same input produces byte-identical output. Input includes the repository at its revision, the configuration, tool versions and any cached network data; ages and periods are measured from the committer date of `HEAD`, never from the wall clock. |
 
 ### 2.2 Non-goals
@@ -114,8 +114,8 @@ These definitions are normative. Metrics in [§9](#9-quality-models) are defined
 | **Repository** | A git working tree. Open Axis always runs relative to the repository root (`git rev-parse --show-toplevel`). Worktrees are repositories. |
 | **Source root** | A directory below the repository root whose contents are analysed. Default: the repository root. A repository MAY have several. |
 | **File category** | Every file in a source root is exactly one of: `production`, `test`, `generated`, `vendored`, `excluded`, or `non-code` ([§6](#6-analysis-scope)). Only `production` code counts towards ratings by default. |
-| **Line of code (LOC)** | A physical line that contains at least one character that is neither whitespace nor part of a comment. Blank lines and comment-only lines are not LOC. A line with code and a trailing comment is one LOC. LOC is counted with the reference extractor's tokenizer ([§8](#8-language-support)), so comment markers inside strings are not comments, and standalone string literals used as documentation (Python docstrings) count as comments. |
-| **Unit** | The smallest separately invocable piece of code: a function, method, constructor or property accessor, including nested functions. Anonymous functions are separate units, named `(anonymous)`, where the reference extractor reports them (for example JavaScript and TypeScript function expressions and arrow functions); otherwise (for example Python lambdas) they belong to their enclosing unit. A nested unit's lines and decision points are not counted in the unit that encloses it, except the line on which the nested unit starts, which counts for both. Code outside any unit (module-level statements, field initialisers) belongs to no unit. A declaration without a body (an abstract or interface method, or a constructor that only declares its parameters, such as Dart's `Account(this.balance);` or a Kotlin primary constructor) is not a unit: it has no code of its own. |
+| **Line of code (LOC)** | A physical line that contains at least one character that is neither whitespace nor part of a comment. Blank lines and comment-only lines are not LOC. A line with code and a trailing comment is one LOC. LOC is counted with the reference line counter, Lizard's tokenizer ([§8](#8-language-support)), so comment markers inside strings are not comments, and standalone string literals used as documentation (Python docstrings) count as comments. |
+| **Unit** | The smallest separately invocable piece of code: a function, method, constructor or property accessor, including nested functions. Anonymous functions are separate units, named `(anonymous)`, where the unit extractor reports them (for example JavaScript and TypeScript function expressions and arrow functions). In C#, Kotlin, PHP, Python and Ruby, lambdas, closures and blocks belong to their enclosing unit; only a PHP `function` closure outside every other unit is a unit. A nested unit's lines and decision points are not counted in the unit that encloses it, except the line on which the nested unit starts, which counts for both. Code outside any unit (module-level statements, field initialisers) belongs to no unit. A declaration without a body (an abstract or interface method, or a constructor that only declares its parameters, such as Dart's `Account(this.balance);` or a Kotlin primary constructor, or an accessor without one, such as C#'s `get;`) is not a unit: it has no code of its own. |
 | **Module** | A source file. Language-specific nuances (for example several classes in one file) do not change this. |
 | **Component** | A directory together with everything below it, or a component defined in configuration ([§9.2.2](#922-components-and-roles)). The *top-level components* used by component-level maintainability properties are the directories `maintainability.component_depth` levels below each source root, counting only directories that `architecture.flatten` does not flatten, or the components defined explicitly in `architecture.components` ([§14](#14-configuration)). Files in a directory shallower than the component depth belong to a top-level component named after their own directory; files directly in a source root belong to a component named after the root (`(root)` for the repository root); with defined components, files that none of them includes form the component `(other)`. |
 | **System** | All `production` code in all source roots of the repository, as measured at one revision. |
@@ -163,7 +163,7 @@ flowchart LR
 |---|---|
 | **CLI and hook contract** | Parses commands, loads configuration, normalises hook payloads from each runtime, enforces time budgets, and fails open ([§12.1](#121-hook-contract)). |
 | **Scope and change detection** | Classifies files ([§6](#6-analysis-scope)), resolves the base revision, lists changed files and line ranges, and reads base versions without checking them out ([§7](#7-change-detection)). |
-| **Extractors** | Unit extractor (Lizard by default), dependency extractor (tree-sitter), clone detector (built in). Pure functions from source text to facts, cached by content hash. |
+| **Extractors** | Unit extractor (Lizard, or tree-sitter for some languages, [§8](#8-language-support)), dependency extractor (tree-sitter), clone detector (built in). Pure functions from source text to facts, cached by content hash. |
 | **Quality models** | Turn facts into risk profiles, ratings and metric findings ([§9](#9-quality-models)). |
 | **Scanner adapters** | Detect, run and map external tools for security, reliability, secrets and dependencies ([ADR 0008](adr/0008-external-scanners-via-sarif.md)). |
 | **Findings and triage ledger** | One schema for every finding, stable fingerprints, statuses from `.open-axis/triage.jsonl` ([§10](#10-findings)). |
@@ -184,6 +184,7 @@ each uses only subpackages further down the table:
 | `assessment` | Whole-system analysis, the change check and the questions agents ask ([§11](#11-change-check)) |
 | `security` | The findings-based models: security and reliability ([§9.3](#93-security), [§9.4](#94-reliability)) |
 | `triage` | The triage ledger, finding activity and prioritised findings ([§10.4](#104-statuses-and-triage)) |
+| `roles` | File roles and the findings on them ([§9.2.9](#929-file-roles)) |
 | `architecture` | The architecture model ([§9.2](#92-architecture)) |
 | `open_source` | The open-source health model and the data it looks up ([§9.5](#95-open-source-health)) |
 | `maintainability` | The maintainability model and the analysis of source files it rests on ([§9.1](#91-maintainability)) |
@@ -208,7 +209,11 @@ Each file gets one category, decided in this order; the first match wins:
 
 1. `excluded`: larger than 1 MiB, binary (contains a NUL byte in its first 4 KiB), or matches
    `scope.exclude` or, unless `scope.default_excludes = false`, the default excludes (build output,
-   version-control, IDE and virtual-environment directories, and `.open-axis/`).
+   version-control, IDE and virtual-environment directories, and `.open-axis/`). `out/`, `bin/` and
+   `target/` are build output except below a `src/` directory, where they are packages of source
+   code (`src/main/java/acme/adapter/out/`, Cargo's `src/bin/`); .NET's `bin/**/Debug/` and
+   `bin/**/Release/` are build output everywhere. `open-axis doctor` lists how many excluded files
+   have a known language.
 2. `vendored`: matches `scope.vendored` or a default vendored pattern (`vendor/`, `third_party/`,
    `third-party/`, `node_modules/`, `bower_components/`, `*.min.js`, `*.min.css`).
 3. `generated`: matches `scope.generated`, or its first 5 lines contain a generated-file marker
@@ -217,7 +222,8 @@ Each file gets one category, decided in this order; the first match wins:
 4. `test`: matches `scope.test` or a default test pattern for its language (for example
    `test_*.py`, `*_test.py`, `*_test.go`, `*.test.ts`, `*.spec.ts`, `*Test.java`, `*Tests.cs`,
    files under `test/`, `tests/`, `__tests__/`, `spec/`, `src/test/`).
-5. `non-code`: no unit extractor exists for its language ([§8](#8-language-support)).
+5. `non-code`: no unit extractor exists for its language ([§8](#8-language-support)), or it is a
+   build script (`*.gradle.kts`), which configures the build rather than holding the program's code.
 6. `production`: everything else.
 
 Scope patterns are gitignore-style globs relative to the repository root. A pattern without a slash
@@ -252,7 +258,8 @@ A base named on the command line or in configuration that does not exist is a us
 2); Open Axis never silently falls back. The base revision is the merge base of `HEAD` and that ref.
 If there is none (unrelated histories, a repository without commits), every file is new. Open Axis
 MUST NOT fetch, pull or check out anything, and diffs ignore the user's git display settings (colour,
-external diff and text conversion drivers).
+external diff and text conversion drivers) and the repository's attributes that hide a file's lines
+(`-diff`, `binary`).
 
 ### 7.2 Changed files and lines
 
@@ -261,11 +268,16 @@ tree, including staged, unstaged and untracked non-ignored files. `--staged` res
 side to the index. For each changed file Open Axis records:
 
 - its status (`added`, `modified`, `deleted`, `renamed` with similarity ≥ 50%; renames to untracked
-  files are detected too, through a temporary copy of the index, so the user's index is never
+  files are detected too; git reads a temporary copy of the index, so the user's index is never
   changed),
 - the added and modified line ranges in the working version, and the working-version lines next
-  to which lines were deleted,
+  to which lines were deleted; every line when the content changed and git does not say where,
+  and none when only the name or the file mode changed,
 - the base path (for renames) and base content (read with `git show <base>:<path>`).
+
+A nested git repository that is not a submodule is not part of the change: its files belong to that
+repository. File names that are not UTF-8 are analysed like others; in output the bytes that cannot
+be shown are escaped.
 
 ### 7.3 Session scope
 
@@ -281,15 +293,19 @@ Support has two layers. A language is **supported** when both have fixtures in t
 
 | Layer | Provides | Implementation |
 |---|---|---|
-| **Units** | units with LOC, McCabe complexity, parameters, location | Lizard |
+| **Units** | units with LOC, McCabe complexity, parameters, location | tree-sitter grammars for C#, Kotlin, PHP, Python and Ruby; Lizard for the others |
 | **Dependencies** | imports, references and resolution to modules | tree-sitter grammars plus a per-language resolver |
 
-LOC counting and duplication use the unit extractor's tokenizer, so they work for every language
-with a unit extractor.
+Lizard's state machines misread ordinary code in five languages, so those take their units from the
+grammar ([ADR 0036](adr/0036-units-from-the-grammar.md)). LOC counting and duplication use Lizard's
+tokenizer in every language with a unit extractor, whichever extractor finds its units.
 
 Initial support targets, in this order: Python, TypeScript, JavaScript, Java, Kotlin, C#, Go, Rust,
 PHP, Ruby, C, C++, Swift, Scala. Version 0.3 has dependency resolvers for Python, TypeScript,
-JavaScript, Java and Go, and version 0.5 adds Kotlin, C#, Rust, PHP and Ruby ([dependencies.md](dependencies.md)). Languages that have units but no dependency resolver yet are
+JavaScript, Java and Go, version 0.5 adds Kotlin, C#, Rust, PHP and Ruby, and Swift follows
+([dependencies.md](dependencies.md)). No Swift grammar ships as a wheel, so the Swift reader works
+on tokens of the source text, with comments and string literals blanked. Languages that have
+units but no dependency resolver yet are
 measured for every unit-level and duplication property and marked `partial` for architecture
 properties in every output.
 
@@ -298,13 +314,40 @@ Definitions that depend on the language:
 - **McCabe complexity** is 1 plus the number of decision points in the unit's own body: branches
   (`if`, `else if`/`elif`, `case`/`when` arms), loops (`for`, `foreach`, `while`, `do`, and
   comprehension clauses), exception handlers (`catch`, `except`), conditional expressions, and
-  short-circuit boolean operators (`&&`, `||`, `and`, `or`). `else` does not count. Exactly which
-  tokens count per language is defined by the reference unit extractor (Lizard, pinned version);
-  the conformance fixtures under `tests/fixtures/units/` are normative, and any deviation we
-  introduce is documented next to its fixture.
+  short-circuit boolean operators (`&&`, `||`, `and`, `or`). `else`, `default` and a `_` arm of a
+  C# switch expression do not count, and neither does a default value (`a = 1` in a signature or a
+  destructuring pattern), optional access (`a?.b`) or a nullable type (`string?`). For the
+  languages read from their grammar, these tokens count:
+
+  | Language | Decision points |
+  |---|---|
+  | C# | `if`, `for`, `foreach`, `while`, `catch`, `case` (not in `goto case`), switch-expression arms, `?:`, `&&`, `\|\|`, `??`, `??=`, `#if`, `#elif` |
+  | Kotlin | `if` (not a `when` guard's), `for`, `while`, `catch`, `when` arms, `&&`, `\|\|`, `?:` |
+  | PHP | `if`, `elseif`, `for`, `foreach`, `while`, `catch`, `case`, `match` arms, `? :` and `?:`, `&&`, `\|\|`, `and`, `or` |
+  | Python | `if`, `elif`, `for`, `while`, `except`, `finally`, `case`, `and`, `or`, also in comprehensions and conditional expressions |
+  | Ruby | `if`, `elsif`, `unless`, `while`, `until`, `for`, `rescue`, `ensure`, `when`, `in` arms, `? :`, `&&`, `\|\|`, `and`, `or`, `&&=`, `\|\|=` |
+
+  For every other language, the reference unit extractor (Lizard, pinned version) defines exactly
+  which tokens count. The conformance fixtures under `tests/fixtures/units/` are normative, and any
+  deviation we introduce is documented next to its fixture.
 - **Parameters** are the declared parameters of a unit, excluding a leading receiver parameter
   (`self`, `cls`, `this`, `&self`, `&mut self`). A variadic parameter counts as one. Type parameters
-  do not count.
+  do not count, nor do the receiver of a Kotlin extension function and the value of a C#, Kotlin or
+  PHP property setter.
+- **Unit size** is a unit's LOC, except in TSX and JSX files (`.tsx`, `.jsx`), where it leaves out
+  the unit's lines of code that hold only JSX markup: opening, closing and self-closing tags,
+  attributes whose values are string literals or bare names, element text, and expression
+  containers that hold only a bare name or member access (`{user.name}`), a spread of one
+  (`{...props}`), a string or number literal (`{" "}`) or a comment. Every other line counts: a
+  line with code outside JSX, or with a container that holds more (a call, an operator, a
+  ternary, `&&`, an arrow function, `.map(`), or with the punctuation that closes one (`))}`).
+  The reference extractor's JSX tokenizer decides what is markup
+  ([ADR 0029](adr/0029-tsx-unit-size-counts-logic-lines.md)). `.tsx` and `.jsx` files are read
+  with the extractor's JSX reader, as their suffix asks; other TypeScript and JavaScript files
+  (`.mts`, `.cjs`, …) with the reader of `.ts` or `.js`. Only the unit size
+  changes: the unit's LOC, the file's LOC, volume and duplication stay as above, and a unit's
+  weight in every risk profile and finding stays its LOC. The fixtures `markup.tsx` and
+  `logic.tsx` give each unit's LOC and `markup`, the lines that unit size leaves out.
 
 ## 9. Quality models
 
@@ -332,7 +375,7 @@ onto the maintainability sub-characteristics, and combined into one rating.
 | Property | Level | Measures | Rated |
 |---|---|---|---|
 | Duplication | system | share of redundant LOC in clones | yes |
-| Unit size | unit | LOC per unit | yes, by risk profile |
+| Unit size | unit | LOC per unit; in TSX and JSX without lines of only markup ([§8](#8-language-support)) | yes, by risk profile |
 | Unit complexity | unit | McCabe complexity per unit | yes, by risk profile |
 | Unit interfacing | unit | parameters per unit | yes, by risk profile |
 | Module coupling | module | fan-in per module | yes, by risk profile |
@@ -360,15 +403,19 @@ Each unit (or module, for module coupling) gets a risk category from its metric 
 These category edges are the ones used in published maintainability guidance and literature
 ([§21](#21-references)). The **risk profile** of a property is the percentage of the system's
 production LOC in units (or modules) of each category. LOC outside units counts in no unit profile.
-For module coupling, a module's weight is its LOC.
+A unit's weight is its LOC in all three unit profiles, also when its unit size leaves out JSX
+markup ([§8](#8-language-support)): the markup lines are still code of the unit. For module
+coupling, a module's weight is its LOC.
 
 #### 9.1.3 Duplication
 
 Duplication is detected on the **comparable lines** of each production file: its lines of code,
 with leading and trailing whitespace removed (whitespace inside a line is significant), excluding
-lines that start an import, include, using or package declaration; when such a line opens a bracket
-it does not close (`import (`, `import {`, `from x import (`), every line up to the closing bracket is
-excluded too. Blank and comment-only lines are not lines of code, so a clone may span them.
+lines that start an import, include, using or package declaration, and JavaScript lines that bind a
+`require` (`const x = require("y")`); when an import opens a list of names it does not close
+(`import (`, `import {`, `from x import (`), every line up to the closing bracket is excluded too.
+The body that a declaration opens (`namespace Shop {`, `mod tests {`) is compared, and so are C#
+`using` statements (`using (var db = Open()) {`, `using var db = Open();`). Blank and comment-only lines are not lines of code, so a clone may span them.
 
 1. A **window** is a run of 6 consecutive comparable lines of one file. A window counts only if at
    least 3 of its lines contain a letter or digit, so runs of closing brackets never form a clone.
@@ -388,14 +435,29 @@ excluded too. Blank and comment-only lines are not lines of code, so a clone may
 
 A module's **fan-in** is the number of references from other production modules into it, counted
 per referencing statement over the `CODE_CALL` and `INTERFACE_CALL` edges of the dependency graph
-([§9.2.1](#921-dependency-graph)).
+([§9.2.1](#921-dependency-graph)). A statement whose references into the module all compile away
+does not count: in TypeScript, a name used as a type (annotations, `interface` and `implements`
+clauses, type arguments, `as` and `satisfies` types, `ns.Type`) or in a type query (`typeof x` in
+a type); in Python, a name that the file imports only under `if TYPE_CHECKING:`, and a name in an
+annotation of a file with `from __future__ import annotations`. Such a statement is still an edge
+line, so it counts for the architecture properties
+([ADR 0024](adr/0024-runtime-references-in-module-coupling.md),
+[ADR 0035](adr/0035-python-annotations-that-never-run.md)).
+
+A hub that is meant to be one (a translation function, a schema, shared formatters) stays a
+finding: its coupling is real, and every change to it reaches its users. Accept it with a reason
+([§10.4](#104-statuses-and-triage)); `ratings` shows the accepted findings next to the property,
+whose rating still counts them.
 
 #### 9.1.5 Component independence
 
 A module is **hidden** when no module in another top-level component depends on it through a
 `CODE_CALL` or `INTERFACE_CALL` edge, and **exposed** otherwise. Outgoing dependencies do not matter.
 Component independence is the percentage of production LOC in hidden modules. With a single
-top-level component it is 100%.
+top-level component it is `not measured`: nothing outside the component could use a module, so 100%
+would say nothing about the code ([ADR 0037](adr/0037-one-finding-per-rule-and-dependency.md)).
+Output names the component and the settings that look inside it (`project.source_roots`,
+`maintainability.component_depth`); Open Axis does not guess a depth.
 
 #### 9.1.6 Component entanglement
 
@@ -472,7 +534,11 @@ Property ratings map onto the ISO/IEC 25010 maintainability sub-characteristics 
 
 A sub-characteristic rating is the arithmetic mean of its properties' ratings (equal weights;
 published weights are not public). The **maintainability rating** is the geometric mean of the five
-sub-characteristic ratings. Properties that are `not measured` are left out of the means. Ratings
+sub-characteristic ratings. Properties that are `not measured` are left out of the means. A
+system's modularity is itself `not measured`, and left out of the maintainability rating, when
+neither component independence nor component entanglement is: how a system divides into components
+does not show with one component. `not_measured_reasons` (in `ratings --format json` and
+`maintainability_get_ratings`) says why a property is not measured. Ratings
 are also computed per top-level component (`maintainability_get_ratings` with `component=true`) and
 per language.
 
@@ -486,6 +552,12 @@ candidate's risk. A rating
 improves in exactly two ways: a metric value crosses a category edge, or the LOC carrying a risk
 category shrinks. Both are legitimate; splitting code arbitrarily to cross an edge is not
 ([§12.5](#125-agent-facing-report)).
+
+The number of candidates is not a measure of progress: splitting one very-high-risk unit removes a
+`high` finding and can add several `low` ones. So summaries lead with the open candidates per
+severity, most severe first, and list them most severe first, by weight within a severity:
+`analyze` prints `Top refactoring candidates: 45 high, 820 medium, 3076 low (3941 in all)`, and
+`maintainability_get_findings` gives `by_severity` next to `total`.
 
 #### 9.1.11 Delta quality
 
@@ -513,10 +585,14 @@ documented in [dependencies.md](dependencies.md).
   interface implementation, and type references, resolved through the language's import system to a
   module in the repository.
 - An import alone, without a use of the imported name, creates no edge. Re-exports (barrel files,
-  `__init__.py` re-exports, facades that only re-export) are followed to the defining module.
+  `__init__.py` re-exports, facades that only re-export) are followed to the defining module. A
+  name a module forwards from a package outside the repository (`export { eq } from "drizzle-orm"`)
+  is defined outside it, so its uses create no edge to the forwarding module.
 - References that cannot be resolved to exactly one module (dynamic dispatch, dependency injection,
   reflection, string-based lookups, ambiguous names) create no edge. **The graph under-reports and
   never over-reports**: a missing edge means "not measured", not "independent".
+- Each edge records which of its statements only refer to types that compile away
+  ([§9.1.4](#914-module-coupling)); the JSON export gives their number as `type_only_weight`.
 - Edge types: `CODE_CALL` (resolved in-process reference), `INTERFACE_CALL` (an HTTP call whose
   path matches a route declared elsewhere in the repository, for supported frameworks; see below),
   `DATA_ACCESS` (a module reading or writing a detected data entity, [§9.2.3](#923-data-stores)),
@@ -590,10 +666,12 @@ Architecture views report each component's `kind`: `directory`, `defined` or `gr
 
 A component has the **utility role** when its path below the source root (its name, for a
 defined component), or an ancestor's, matches `architecture.utility` (default: a path segment
-named `common`, `core`, `shared`, `util`, `utils`, `lib`, `libs`, `helper`, `helpers` or
-`framework`). Source roots and groups never have it. Utility components are not rated on component
+named `common`, `shared`, `util`, `utils`, `lib`, `libs`, `helper`, `helpers` or `framework`;
+not `core`, which names a project's domain as often as its shared base
+([ADR 0027](adr/0027-core-is-not-a-utility-by-default.md))). Source roots and groups never have it. Utility components are not rated on component
 coupling or component adjacency, and edges to them do not count towards other components' coupling
-or adjacency.
+or adjacency. Because that changes every rating around them, `ratings` names the outermost
+components with the utility role (JSON `architecture.utility`), and `architecture worst` marks them.
 
 #### 9.2.3 Data stores
 
@@ -649,7 +727,7 @@ Graph properties use `CODE_CALL` and `INTERFACE_CALL` edges; data coupling uses 
 
 | Property | Level | Definition | Better | 4-star limit |
 |---|---|---|---|---|
-| **Code breakdown** | component | source files directly in the component: its **loose files**, which no subcomponent holds (all of a leaf directory's files; not measured for a defined component) | lower | ≤ 10 files |
+| **Code breakdown** | component | source files directly in the component: its **loose files**, which no subcomponent holds (all of a leaf directory's files; translation catalogues, as [§9.2.9](#929-file-roles) recognises them by path, are not counted: a catalogue per part of the application is a list; not measured for a defined component) | lower | ≤ 10 files |
 | **Component coupling** | component | sum of the weights of external edges (edges with exactly one endpoint inside the component; edges to and from ancestors count, edges to utility components do not) | lower | ≤ 42 |
 | **Component adjacency** | component | distinct components at the far end of external edges, excluding ancestors and utility components | lower | ≤ 6 |
 | **Component cohesion** | component | internal edge weight ÷ (internal + external edge weight) | higher | ≥ 70% |
@@ -711,8 +789,10 @@ files). Its **internal** rating is the mean of its children's ratings weighted b
 its own rating weighted by the LOC of its loose files: no child describes those files, so a few
 small, tidy subcomponents cannot outweigh a large mass of files next to them. Its rating is the
 mean of its own and its internal rating; for a component without subcomponents both are its own
-rating. This is applied per property, bottom-up ([ADR 0013](adr/0013-loose-files.md)), and gives
-for each component:
+rating. A **pass-through** component, with no files of its own and exactly one subcomponent (such
+as `src/main/java` or `com/acme` above a Java package), holds the same code as that subcomponent and
+takes its ratings as they are ([ADR 0021](adr/0021-pass-through-components.md)). This is applied
+per property, bottom-up ([ADR 0013](adr/0013-loose-files.md)), and gives for each component:
 
 - each **sub-characteristic rating**: the arithmetic mean of its available properties, aggregated
   over children as above;
@@ -726,28 +806,76 @@ The system's architecture rating is the mean of its source roots' architecture r
 LOC. `architecture_get_worst_dirs` ranks components by structure rating, excluding test, generated
 and vendored directories and components below a minimum volume (default 1% of system LOC).
 
+The structure rating can hide a flat directory behind good coupling and cohesion, and aggregation
+by LOC can hide it from the ratings of the directories above it. So `architecture worst`,
+`architecture_get_worst_dirs`, `architecture findings` and `architecture_get_findings` also list
+the directories over the code-breakdown limit (`flat`), most loose files first, and `ratings`
+names the five flattest under the architecture rating and lists all of them in its JSON
+([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)).
+
 #### 9.2.7 Rules and drift
 
 Teams express the intended architecture as rules in `architecture.rules`:
 
 - **Undesirable dependencies**: `{ from = "<regex>", to = "<regex>", type = "CODE_CALL", bidirectional = false, reason = "…" }`,
   where `from` and `to` are regular expressions matched against repository-relative module paths.
+  `from_role` and `to_role` name a file role ([§9.2.9](#929-file-roles)), built in or defined in
+  `roles.define`, that the module at that end must have; with a path as well, both must hold. A
+  rule has `from` or `from_role` (or both), and `to` or `to_role` (or both).
+- **Forbidden packages**: `to_package = "<regex>"` instead of `to` and `to_role` forbids the
+  modules that `from` and `from_role` match to import an external package whose name the
+  expression matches ([ADR 0030](adr/0030-rules-on-packages-and-roles.md)). Package names are
+  the ones the dependency graph records as external dependencies ([§9.2.1](#921-dependency-graph)):
+  the npm package (`react`, `@nestjs/common`, not `react/jsx-runtime`), the top-level Python
+  package, the Go module, the crate, and so on. Such a rule goes one way (`bidirectional` must be
+  false). Examples:
+
+  ```toml
+  rules = [
+    { from = "^packages/core/", to_package = "^(react|next|@nestjs/.*|drizzle-orm|postgres)$", reason = "the domain stays framework-free" },
+    { from_role = "logic", to_package = "^react$", reason = "logic stays out of React" },
+    { from_role = "component", to_role = "adapter", reason = "views don't do I/O" },
+  ]
+  ```
 - **Layers** (shorthand for a set of undesirable dependencies): an ordered list of path regular
   expressions, top layer first, where a layer may only depend on layers below it.
 
-Cyclic dependencies between components are flagged automatically.
+A malformed rule is a configuration error that names it (`architecture.rules[2].to_role: unknown
+role 'adaptor'`). The first rule that forbids a dependency gives its finding: one finding per
+configured rule and pair of components, so breaking a second rule between the same components is a
+finding of its own ([ADR 0037](adr/0037-one-finding-per-rule-and-dependency.md)). Its message names
+the rule by its place in the list and quotes the rule's `reason`. A forbidden package
+import is an `architecture/undesirable-dependency` finding on the importing component and the
+package (its fingerprint's target component is the package name), at the first line of the
+module that imports it, weighing one reference per importing module; in `architecture findings`
+and `architecture_get_findings` its `target` and `target_component` are the package name and
+`external` is true.
+
+Cyclic dependencies between components are flagged automatically, and so are dependencies on a
+markedly less stable component ([§9.2.10](#9210-dependency-direction-without-rules)). An analysis
+reports each dependency once, in the order of precedence of the change check below: as undesirable
+when a rule forbids it, else as cyclic, else as unstable. A cyclic dependency whose target is also
+markedly less stable says that it is the one to break. With a single top-level component no cycle
+between components can show; `architecture findings` and the change check then say so. Without
+rules or layers, dependency direction is not checked against an intended layering: `ratings` says
+so under the architecture rating, and `architecture findings` and `architecture_get_findings` give
+`rules: 0` with a `note`, so that no findings is not read as a clean layering. `open-axis
+architecture propose-layers` proposes one.
 
 In a change check, Open Axis builds the edges of changed modules at the base revision and in the
 working tree and classifies every edge whose weight changed, in this order of precedence:
 
 | Qualification | When |
 |---|---|
-| `UNDESIRABLE` | the edge matches a rule |
+| `UNDESIRABLE` | the edge matches a rule, read with the file roles of its own version; a forbidden package import counts as an edge from the importing module to the package, of weight 1 |
 | `CYCLIC` | the edge is part of a cycle between top-level components ([§4](#4-concepts-and-definitions)) |
 | `BYPASSED_GATEWAY` | at the base revision, the target component receives at least 80% of its incoming references (at least 5 of them) through at most 3 entry modules, and the edge targets a different module |
 | `NEW` | no edge existed between the two components, in that direction, at the base revision |
 
 Each edge also gets an activity: `INTRODUCED`, `REMOVED`, `INCREASED` or `DECREASED`.
+Weights are compared per pair of components, and for `UNDESIRABLE` per configured rule: a change that
+breaks one rule instead of another fixes one finding and introduces another. A finding is located
+at an edge that grew (or, when resolved, shrank), in a file of the change where there is one.
 A new edge that matches an existing component dependency is normal evolution and is not reported.
 Architecture feedback never fails a check unless `--fail-on` explicitly names `architecture`.
 
@@ -756,27 +884,43 @@ Architecture feedback never fails a check unless `--fail-on` explicitly names `a
 A component with many loose files rates low on code breakdown. `open-axis architecture split
 [path]` and the MCP tool `architecture_get_split_proposal` propose how to group a directory
 component's loose files into new subdirectories ([ADR 0014](adr/0014-split-proposals.md),
-[ADR 0015](adr/0015-split-benchmark.md)); without a path, for the directory with the most loose
-files. A defined component or a group has no loose files of its own to split. The proposal is
+[ADR 0015](adr/0015-split-benchmark.md), [ADR 0026](adr/0026-cycle-free-role-aware-splits.md));
+without a path, for the directory with the most loose files. A defined component or a group has no loose files of its own to split. The proposal is
 advice: nothing is moved, and it is read from source text and the dependency graph only.
 
 The **units** of a component are its loose files and its child components. References between
 units are the `CODE_CALL` and `INTERFACE_CALL` references between their modules.
 
-1. **Files that stay.** Package markers stay (files named `__init__`, `__main__`, `index`, `main`,
-   `mod`, `lib`, `doc`, `package-info` or `module-info`), and so do **shared** files: files in no
-   family that at least 20% of the component's units reference, and at least three.
-2. **Families.** A file name's words are split at `_`, `-`, `.` and changes of case, and compared
+1. **Seeds.** `--seed GROUPING` (MCP: `seed`) starts the proposal from groups the user names, in
+   the format of `--check` below: each seeded group keeps its name and its files, and grows like a
+   family (step 5); the files under `top` stay. Seeded files take no further part in steps 2 to 4.
+2. **Files that stay.** Package markers stay (files named `__init__`, `__main__`, `index`, `main`,
+   `mod`, `lib`, `doc`, `package-info` or `module-info`), and so do translation catalogues and
+   **shared** files: files in no
+   family that at least 20% of the component's units reference, and at least three. In a component
+   with role groups (step 3) no file stays for being shared: shared logic and shared views have a
+   role group to go to.
+3. **Role groups.** When the directory mixes roles ([§9.2.9](#929-file-roles)), the proposal starts
+   from the same answer as the `architecture/mixed-roles` finding
+   ([ADR 0038](adr/0038-one-answer-on-file-roles.md)): the files each side has to move form a
+   group, at the destination the finding names, which can be outside the directory
+   (`src/hooks/taxes`). When the view side stays, a second group holds what the views share, in a
+   subdirectory named for views as the repository names them: the styles that reference no view,
+   and the shared views (as in step 2) whose name starts with a word no other view's name starts
+   with and that reference no view outside the group. A role group needs two files. One whose name
+   the user seeded joins that seed. No other file joins a role group.
+4. **Families.** A file name's words are split at `_`, `-`, `.` and changes of case, and compared
    in lower case with a plural `s` ignored. A file's first-word family holds the files whose names
    start with the same word, when there are at least two; its last-word family, the files with
    names of two words or more that end with the same word, not a number, when there are at least
    three. Each file joins the larger of its two families, the last-word family on a tie; a family
-   left with too few files dissolves. A first-word family is named after the words its members'
-   names start with, as the shortest name writes them; a last-word family after that word.
-3. **Front ends.** A family is a front end when only package markers and other front ends
+   left with too few files, or whose files never reference each other, dissolves: a name alone
+   makes no group. A first-word family is named after the words its members' names start with, as
+   the shortest name writes them; a last-word family after that word.
+5. **Front ends.** A family is a front end when only package markers and other front ends
    reference its files: a command line or a server, which uses everything. Its direct references
    are left out of similarities.
-4. **Similarity** of two candidate files (neither staying) is 0.6 × their direct references, plus
+6. **Similarity** of two candidate files (neither staying) is 0.6 × their direct references, plus
    0.15 × their shared neighbours, plus 0.25 × their words:
    - *direct references*: the references between them in both directions, without front ends,
      divided by the geometric mean of both files' totals;
@@ -787,31 +931,210 @@ units are the `CODE_CALL` and `INTERFACE_CALL` references between their modules.
      its text (comments and strings included), at least three letters long, in lower case, with a
      plural ending removed where four letters remain, without keywords and common words; each word
      weighs `1 + ln(count)` times `ln(files ÷ files using it)`.
-5. **Merging.** Every family and every other candidate file starts as a cluster. The two clusters
-   with the highest average similarity between their files merge, again and again, while that
-   average is at least 0.035; ties are broken by the clusters' first files. Two families never
-   merge, and a merge never makes a cluster of more files than the code breakdown limit (a family
-   may be larger on its own).
-6. **Result.** Every cluster of at least two files is a proposed group, named after its family or
-   else after the file the others in it reference most (then the one most referenced in the
-   component, then the first by path). A file left on its own stays.
+7. **Merging.** Every seed, role group, family and other candidate file starts as a cluster. The
+   two clusters with the highest average similarity between their files merge, again and again,
+   while that average is at least 0.035; ties are broken by the clusters' first files. Two
+   families or seeds never merge, nothing joins a role group, and a merge never makes a cluster of
+   more files than the code breakdown limit (a family or seed may be larger on its own). A file
+   that references no other loose file and that no loose file references joins nothing. A merge
+   is skipped when it would put two groups on a cycle (their strongly connected component in the
+   graph of references between groups and the component's child components) that were on none
+   together before; a cluster of one file
+   is no group, and a merged cluster stands for both clusters it merges. In a component with role
+   groups, two clusters merge only when a file of one references a file of the other: the views of
+   a part render each other.
+8. **Result.** A cluster of files that never reference each other dissolves, unless it is a role
+   group or a seed: wording alone makes no group. Every other cluster of at least two files, and
+   every seed, is a proposed group, named
+   after its seed or role group; else after its family, or else after the file the others in it
+   reference most (then the one most referenced in the component, then the first by path) without
+   a last word `part`, `parts`, `util`, `utils`, `helper`, `helpers`, `common` or `shared`
+   (`OverviewParts` names the group `overview`). A family's or file's name is written as the
+   repository writes a directory of that name, a plural `s` ignored (`report` becomes `reports`
+   where the repository has `reports/` directories and no `report/`). No two groups have the same
+   name, whatever its case: a name that is taken goes to the next most referenced file. A group
+   named like an existing child of the component, whatever its case, goes into that child
+   (`existing`), since many file systems would see one directory. A file left on its own stays.
+9. **Doubt.** A `note` says when there is no good split (no groups), which groups hold together by
+   wording more than by references (fewer than half of their files reference another of them), and
+   that more files stay than the code breakdown limit.
+
+Merging never adds a cycle between groups, but families, role groups and seeds may depend on each
+other or on an existing child in a cycle from the start. The proposal says so before listing its groups.
 
 `--check GROUPING` (MCP: `grouping`) evaluates a grouping someone made instead: a TOML file whose
 keys are group names and whose values list files by path, file name or stem (`top` lists files
 that stay). Loose files it does not name stay; names that match no loose file are reported as
-`unknown`; a file in two groups is an error.
+`unknown`; a file in two groups is an error. A seed reads the same way and reports `unknown`
+alike; `--check` and `--seed` together are an error.
 
-Both views list each group with its files and the references among them and between them and the
-rest of the component, the files that stay, the component's loose files and code breakdown rating
+Both views list each group with its files, the directory they go to (`path`), the references among
+them and between them and the rest of the component, the files that stay, the component's loose files and code breakdown rating
 before and after, and the **dependencies between the groups**: the reference counts from group to
 group and what component entanglement ([§9.1.6](#916-component-entanglement)) would mark among them
-(cyclic, indirect cyclic and transitive lines) with the violation degree. The same input gives the
-same output.
+(cyclic, indirect cyclic and transitive lines) with the violation degree, and `cycle_free`: whether
+no group depends on itself through other groups. The component's existing child components count as
+groups here, by their path, so that a proposal that would close a cycle through one says so; what
+only existing children do to each other is left out. When they do, the text view warns
+before the groups. The same input gives the same output.
 
 The proposal sees structure and vocabulary, not intent. The split benchmark
 (`benchmark/split.toml`, `scripts/split_benchmark.py`) measures how well it recovers the
 subdirectories of open-source packages and groupings of this repository made by hand. Moving files
 changes import paths, which a library may publish as API; review each group before acting on it.
+
+#### 9.2.9 File roles
+
+Every file gets a **role** ([ADR 0025](adr/0025-file-roles.md)), read from its path, its category
+and, for JavaScript and TypeScript, its source text; nothing is type-checked or run. A file gets
+the first role that applies:
+
+1. `test` for test code ([§6.2](#62-categories)); `story` for `*.stories.*` and `*.story.*`;
+2. the first role of `roles.define` whose `include` globs match it and `exclude` globs do not;
+3. `style` for a stylesheet (`.css`, `.scss`, `.sass`, `.less`, `.styl`); `i18n` for a message
+   catalogue: a `.po`, `.pot`, `.arb`, `.xlf` or `.xliff` file, or a data, JavaScript or
+   TypeScript file below a directory named `locales`, `locale`, `i18n`, `l10n`, `translations`,
+   `lang`, `langs`, `messages` or `intl` when it or a directory between them is named after a
+   locale (`locales/nl.json`, `i18n/nl/taxes.ts`);
+4. for a JavaScript or TypeScript module: `types` for a declaration file (`.d.ts`); otherwise the
+   first of `component`, `hook`, `adapter`, `style` and `logic` that one of its exports has, and
+   `types` when it exports nothing else. A barrel, whose exports all come from other modules, has
+   no role, and neither do other files.
+
+Each exported top-level declaration of a module gets the first role that applies:
+
+| Role | When |
+|---|---|
+| `types` | a type alias, interface or enum; or constant data: a literal (object, array, string, number, template) with no function in it, also behind `as const` or `satisfies`, or a value named in upper case that is not a function |
+| `component` | it holds JSX or calls `createElement`; it is a class extending `Component` or `PureComponent`; it is a call (`memo`, `forwardRef`) on a component of the module; or it is named like a hook and uses a declaration of the module that holds JSX: a hook that returns a screen is a view |
+| `hook` | it is named `use` followed by a capital or digit |
+| `style` | it uses a name imported from a stylesheet or a CSS-in-JS library (`styled-components`, `@emotion/*`, `@vanilla-extract/css`, `@stitches/*`, `goober`, `@linaria/*`) |
+| `component` | in a `.tsx` or `.jsx` file, it is named in PascalCase and is not a `createContext` call |
+| `hook` | it calls a `use…` function, or uses a name imported from React or a React library (`react`, `react-dom`, `preact`, `react-*`, `*/react`, `next`, `swr`, `zustand`, `jotai`, `recoil`): a context, a higher-order component |
+| `adapter` | it uses `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, or a name imported from a module that `roles.io_modules` matches |
+| `logic` | anything else: pure logic |
+
+What a declaration uses includes what the module's own top-level declarations it uses do, at any
+depth, and leaves out names in type annotations. A module without exports of its own (a script) is
+read as one declaration of its whole text. `roles.io_modules` holds regular expressions matched
+against import specifiers; by default Node's `fs`, `http`, `https`, `http2`, `net`, `dgram`,
+`tls`, `dns` and `child_process`, HTTP clients (`axios`, `ky`, `got`, `node-fetch`, `cross-fetch`,
+`isomorphic-fetch`, `undici`, `superagent`, `ofetch`), database drivers and clients (`pg`,
+`postgres`, `mysql`, `mysql2`, `sqlite3`, `better-sqlite3`, `mongodb`, `redis`, `ioredis`, `knex`,
+`@prisma/client`, `@supabase/supabase-js`), cloud SDKs (`firebase`, `@aws-sdk/*`,
+`@google-cloud/*`), and any module whose last path segment is `api`, `api-client`, `apiClient`,
+`http`, `http-client`, `httpClient`, `db` or `database` (`../lib/api`, `@acme/db`).
+
+Roles fall on **sides**: `component` and `style` on the `view` side, `hook`, `logic` and `adapter`
+on the `model` side. Roles in `roles.neutral` (default `types`, `test`, `story`, `i18n`) are on
+none. A defined role is on the side its `side` names (`view`, `model` or `neutral`); without one,
+a defined role with a built-in name keeps that role's side, and any other is a side of its own, as
+is a built-in role removed from `roles.neutral`.
+
+Three rules read the roles. Their findings are in every analysis, and the change check reports
+what a change did to them in the directories and files it touched
+([§11.3](#113-findings-in-a-change), [ADR 0028](adr/0028-file-roles-in-the-change-check.md)).
+
+- **Mixed roles** (`architecture/mixed-roles`). A directory component (not a defined component or
+  a group) is checked when at least `roles.min_files` (6) production code files with a role are
+  its loose files, and is mixed when two sides or more each hold at least `roles.min_minority` (2)
+  of its loose files with a role. A model file that depends on a view of the directory counts on
+  neither side: moved, the model side would depend on the views. Its largest side stays, the view
+  side on a tie; the finding is located at the first file of the other sides, lists the next ones
+  as related locations, and says where each side to move goes. The **destination** of a side is
+  worked out in one place, for the finding, the `destinations` in `architecture findings` and
+  `architecture_get_findings`, and split proposals ([§9.2.8](#928-split-proposals)). The names of
+  a side's directories are `model`, `models`, `hooks`, `state`, `store`, `stores`, `logic`,
+  `domain`, `services`, `lib`, `utils` (model) and `ui`, `components`, `views`, `view`, `parts`,
+  `widgets` (view). A **home** of a side is a directory with one of the first seven names (model)
+  or named `components` or `views` (view) whose files with a side, at any depth, are all on that
+  side, at least two of them. When every home of the side sits beside the mixed directory or one
+  of its ancestors (role first: `src/hooks` beside `src/components`), the files go into the home
+  with the most files, or into its subdirectory named after the mixed directory's feature
+  (`src/hooks/taxes` for `src/components/taxes`) when the home has subdirectories. Otherwise, as
+  when a feature or the mixed directory holds a home of its own (feature first:
+  `components/plan/model`), they go into a subdirectory: the name of the side, other than the
+  directory's own, that most directories of the repository holding at least two files, all on that
+  side, have, with the first such directory as an example; else the first name.
+- **Mixed-role file** (`maintainability/mixed-role-file`). The **families** of export roles are
+  React code (`component`, `hook`, `style`), pure logic (`logic`) and I/O (`adapter`); `types`
+  belongs to none. An export of another family than its module's role is a **helper** when an
+  export of the module's own family uses it, at any depth: the parser and the cache key of a query
+  belong beside it. A production module is mixed when at least three of its exports are of another
+  family and no helpers. The finding is located at the first of them, with the next four as
+  related locations.
+- **File name casing** (`maintainability/file-name-casing`). A file name's stem, up to its first
+  dot, is written in PascalCase (`TobBlock`, `Tip`), camelCase (`useTaxData`), kebab-case
+  (`export-lines`) or snake_case (`export_lines`); a single lower-case word, a name in upper case
+  and the Next.js file names `global-error`, `not-found`, `global-not-found`, `opengraph-image`,
+  `twitter-image` and `apple-icon` have no casing. Among the loose files of a directory with one
+  role other than `test`, `story` and `i18n`, when at least three share a casing and they are at
+  least three quarters of those with one, each file in another casing is an outlier. A component
+  file named after a hook (`useImportFlow.tsx`) is compared with the hooks.
+
+`open-axis architecture roles [path]` lists the directories at or below `path` with each file's
+role, side and exports, and the mixed directories.
+
+#### 9.2.10 Dependency direction without rules
+
+Without configuration, Open Axis still reads which way dependencies point
+([ADR 0031](adr/0031-direction-without-configuration.md)).
+
+**Stability.** Every component gets Martin's instability, I = Ce ÷ (Ca + Ce), counted in modules
+from the `CODE_CALL` and `INTERFACE_CALL` edges, type-only references included (a type is a
+design dependency): Ca (afferent) is the number of modules outside the component that depend on a
+module in it, Ce (efferent) the number of modules outside it that its modules depend on. I is 0
+for a component that only others depend on (stable) and 1 for one that depends on others and that
+nothing depends on (unstable); a component with neither has none. Components with the utility role
+count like any other. `architecture internal`, `architecture worst` (text and JSON),
+`architecture_get_internal` and `architecture_get_worst_dirs` give each component's `stability`:
+`afferent`, `efferent` and `instability` (two decimals). Stability is reported, not rated.
+
+Abstractness, and with it the distance from the main sequence, is not measured: it needs to know
+which types are abstract and how much of a component they are, which source text alone does not
+say soundly for most of the languages Open Axis reads (a TypeScript `interface` or a Python
+protocol is not declared as such everywhere, and a Go interface is satisfied implicitly).
+
+**Stable Dependencies Principle.** A component should depend only on components at least as stable
+as itself. For every module dependency, the two components just below the lowest common ancestor
+of its modules are siblings; a dependency between two siblings whose target's instability is at
+least 0.4 higher than its source's, when both have at least 5 couplings (Ca + Ce), is an
+`architecture/unstable-dependency` finding, one per pair of components. Below 5 couplings, one
+import moves I by a fifth or more; on seven repositories, the pairs with a gap of 0.4 or more were
+each a shared layer that imports a screen or feature layer, and the next ones, between 0.25 and
+0.30, judgement calls (ADR 0031). The finding is advisory (`low`), located at the heaviest module
+dependency's first line, and names both instabilities. It is reported in the analysis of the
+whole system, `findings`, and as `unstable` in `architecture findings` and
+`architecture_get_findings`, with each side's stability, the references and the importing
+modules; the change check does not report it. A dependency that is undesirable or cyclic is
+reported as that only ([§9.2.7](#927-rules-and-drift)).
+
+**Proposed layers.** `open-axis architecture propose-layers [path] [--depth N]` and the MCP tool
+`architecture_get_layer_proposal` infer a layering of the top-level components, or of the
+children of `path`, `N` levels down (default 1; a component without children stays):
+
+1. The communication lines between the components are the edges of a graph; components with no
+   line to the others are left out (`unlayered`), and the components on a cycle are listed
+   (`cycles`).
+2. The components are put in an order, top first, with the Eades-Lin-Smyth heuristic for a
+   minimum feedback arc set: a component that depends on none of the remaining ones goes to the
+   bottom, one that none depends on to the top, and otherwise the one with the most outgoing over
+   incoming reference weight goes to the top. Then neighbours are swapped while that lowers the
+   weight pointing upwards. Ties are broken by name: `app`, `apps`, `cli`, `main`, `pages`,
+   `routes`, `screens`, `web`, `frontend` and `client` above `ui`, `view(s)`, `components`,
+   `presentation`, `api`, `controllers` and `server`, above `application`, `service(s)`,
+   `usecases` and `features`, above names without a hint, above `infra(structure)`, `adapters`,
+   `db`, `database`, `persistence` and `platform`, above `model(s)`, `domain`, `core` and
+   `entities`.
+3. Each component sits one layer above the highest one it depends on further down the order, so
+   components that do not depend on each other share a layer.
+
+The result lists the layers with a regular expression each (a directory's path; a defined
+component's or group's modules), the lines that set them as `architecture.layers` (`snippet`) and
+where they go (`snippet_place`: the end of the configuration file, or, without the table header,
+the `architecture` table it already has), and the existing module dependencies that `architecture.layers` would then
+report, between the layers with the fewest references first (at most `--limit`, default 25, with
+`total` and `truncated`). It is advice: nothing is written.
 
 ### 9.3 Security
 
@@ -833,15 +1156,19 @@ runs them in their own build and Open Axis imports the results.
 | Opengrep or Semgrep CE | 30+ | run: the built-in rules plus the user's rule files in `security.rules`, with metrics and registry access disabled |
 | Gitleaks | all | run: secrets in the working tree, and in the change's commits during change checks |
 | Bandit | Python | run |
-| Flawfinder | C, C++ | run |
-| KICS | Dockerfiles, Kubernetes, Terraform, Ansible, other IaC | run |
+| Flawfinder, KICS | C and C++; Dockerfiles, Kubernetes, Terraform, Ansible, other IaC | SARIF import; no adapter yet |
 | gosec, ESLint with security plugins, njsscan, SpotBugs with FindSecBugs, Error Prone, Roslyn analyzers (Security Code Scan, Puma), Fortify, Checkmarx, SonarQube | Go, JavaScript, TypeScript, Java, Kotlin, C#, any | SARIF import |
 | Any SARIF 2.1.0 file | any | `open-axis import-sarif`, or `*.sarif` files placed in `.open-axis/sarif/` |
 | Manual findings | any | `open-axis findings add`: a reviewer's finding with Impact and Exploitability labels, kept in `.open-axis/findings.jsonl` under the rule `<model>/manual`; it starts `REFINED`, follows its first line when lines move, and is never merged with a tool's finding |
 
 Tools are found on `PATH` or at paths given in the environment (`OPEN_AXIS__TOOLS__<NAME>`,
-[§14](#14-configuration)), never in repository configuration, and a program inside the repository
-runs only from a location git ignores (a local virtual environment). Scanners run with
+[§14](#14-configuration)), never in repository configuration, and a program inside any worktree of
+the repository runs only from a location git ignores (a local virtual environment). A link counts
+by where it is as well as by what it points to. Gitleaks reads the commits of a change from a
+temporary view of the history that has the repository's objects and none of its configuration or
+attributes ([ADR 0033](adr/0033-git-without-trusting-the-repository.md)). A scanner that fails is
+reported as `not run: <scanner> failed`, never as a scan without findings; for the secret scanner
+in the change check see [§11.4](#114-verdict). Scanners run with
 Open Axis's own settings: the repository's scanner configuration files (`.gitleaks.toml`,
 `.gitleaksignore`, `.semgrepignore`, `.bandit`) and inline suppressions (`# nosec`, `# noqa`,
 `nosemgrep`, `gitleaks:allow`) are ignored, so a security or reliability finding is accepted only
@@ -919,11 +1246,19 @@ Severity is CVSS-based on a 0–10 scale with these bands: `information` (0, ant
   Adjacent, `internal` → Local, `physical` → Physical. The benchmark is a data file generated by a
   reproducible script from the public NVD data feeds and shipped with each release; Open Axis never
   downloads it at run time. Without a CWE in the catalog the tool's own severity is used; a tool's
-  `information` result keeps that severity. Secrets are always `critical`.
+  `information` result keeps that severity. Secrets are `critical`.
+- **Test code** is not deployed: a security finding in a test file ([§6.2](#62-categories)) is at most
+  `low`. A secret that matches one provider's token format (an AWS, GitHub or Stripe key, …) is
+  the exception and stays `critical`: it is a live credential wherever it is written. Secrets that
+  generic rules match (`generic-api-key`, `private-key`, `jwt`, `jwt-base64`, `curl-auth-header`,
+  `curl-auth-user`) are test values far more often there. Gitleaks and the built-in
+  `hardcoded-credential` rule also leave out published test vectors that tests copy verbatim: the
+  HOTP and TOTP seeds of RFC 4226 and RFC 6238 as text, hex and base32
+  ([ADR 0023](adr/0023-security-findings-in-test-code.md)).
 - Reliability findings keep the severity of their rule or tool: the CVE data behind the benchmark
   describes security weaknesses.
 - **After triage**, the Impact and Exploitability labels ([§10.4](#104-statuses-and-triage))
-  determine the severity (except for secrets, which stay `critical`).
+  determine the severity (except for secrets, which keep theirs).
 
 #### 9.3.4 Security rating
 
@@ -948,7 +1283,11 @@ Open Axis's own and uncalibrated.
 From the triage ledger and snapshots Open Axis reports, per severity: open versus resolved findings
 over time, time to resolve, and findings past their **remediation deadline** (`security.sla_days`,
 default critical 14, high 30, medium 60, low 90 days from first detection, measured to the committer
-date of `HEAD`). Each finding has an **activity**, from the triage ledger: `resolved` when it is
+date of `HEAD`). First detection is the later of the commit that introduced the flagged line (git
+blame) and the commit that **adopted Open Axis**, the first in `HEAD`'s history to add
+`open-axis.toml` or a file under `.open-axis/`: a line older than that could not have been detected
+before it. Without such a commit, and for uncommitted lines, a finding is detected at `HEAD`, so
+nothing is past its deadline on a first analysis ([ADR 0023](adr/0023-security-findings-in-test-code.md)). Each finding has an **activity**, from the triage ledger: `resolved` when it is
 fixed, `recurring` when it is open again after it was fixed, and `new` otherwise.
 `open-axis findings --group-by` groups findings by activity, tool, severity, status, CWE, location
 (file) or model.
@@ -971,6 +1310,11 @@ rule as security ([§9.3.1](#931-sources)). They are categorised by the configur
 Reliability uses the same statuses, Impact and Exploitability labels (Exploitability read as
 *likelihood to trigger*), severity bands, triage ledger and objective (`reliability_max_severity`) as
 security.
+
+The built-in `reliability/open-axis/swallowed-exception` rule reports an empty `except …: pass` or
+`catch {}` unless a comment says why it is ignored: after it on its line, on the line above it, or
+on the line above the `try` it closes. An empty catch inside a string literal on its line (an
+inline script) is not code and is not reported.
 
 ### 9.5 Open-source health
 
@@ -995,8 +1339,12 @@ libraries with a recognisable header, `.jar` and `.dll` files) that no manifest 
 - Manifests and lockfiles are data: a lockfile's "generated" header does not exclude it, and
   inventory files are read up to 32 MiB (source files up to 1 MiB, §6.2). A file that cannot be
   read is noted; it never stops the analysis (§16.4).
-- Transitive dependencies (from lockfiles) are off by default (`open_source.transitive`); when on,
-  they count only for vulnerability and license risk.
+- Transitive dependencies (from lockfiles and SBOMs) count for vulnerability risk by default
+  (`open_source.transitive_vulnerabilities`, default true), so the vulnerability check covers what
+  the application ships, as a package manager's audit does. With `open_source.transitive = true`
+  they also count for license risk. They never count for freshness, activity, stability or
+  management, and registry data is looked up only for the dependencies whose license, stability
+  or release history counts ([ADR 0032](adr/0032-transitive-vulnerabilities-by-default.md)).
 - An imported CycloneDX or SPDX SBOM (`open_source.sbom`, or files in `.open-axis/sbom/`) is merged
   with the scan, or replaces it with `open_source.source = "sbom"` (unmanaged dependencies are still
   scanned).
@@ -1063,8 +1411,19 @@ each rated separately, minimum taken.
 | 1.5 | at most 1 dependency `critical` | nothing `critical` |
 | 0.5 | otherwise | otherwise |
 
-Stability is not rated. The open-source health rating is the minimum of the vulnerability rating and
-the geometric mean of the other rated dimensions.
+Stability is not rated: it is reported as `not rated`, with its dependencies per risk level. The
+open-source health rating is the minimum of the vulnerability rating and the geometric mean of the
+other rated dimensions.
+
+When a rated dimension is not measured (without network access, freshness, activity and
+vulnerability are not), the rating stands on fewer dimensions than it describes. It is then
+**partial**: the JSON carries `partial: true` and the unmeasured dimensions in `not_measured`, and
+text shows the number without stars and names what is missing. Every output also gives `risks`:
+per dimension, the number of dependencies at each risk level above `none` that counts. When
+`open_source.transitive` is off and lockfiles hold transitive dependencies, a note says how many
+were scanned for vulnerabilities, or that none were. Per dependency, `risks` holds every measured
+risk, also one that an `open_source.exclude` entry covers; `excluded` lists the dimensions that do
+not count.
 
 #### 9.5.4 SBOM
 
@@ -1135,7 +1494,12 @@ open findings, and the dependency lines between components. The repository repor
 tables, and the HTML report also draws it: a **code map** (a treemap of components sized by LOC
 and coloured by maintainability stars) and a **component graph** (the 24 largest components on a
 circle, an arrow per dependency line, thicker for more references), as static SVG without scripts. Teams decide whether to commit snapshots or keep them as CI
-artifacts. `open-axis report` renders a static HTML or Markdown report with trends from the
+artifacts. `open-axis snapshot --revision REV` snapshots an earlier commit instead, such as the
+baseline before a refactoring: Open Axis writes its files to a temporary worktree straight from git
+objects, so no hook or content filter runs (files kept in Git LFS are their pointers), analyses it
+with the current configuration so the two compare, writes
+`.open-axis/snapshots/<REV's commit>.json` in the repository, and removes the worktree, also when
+the command is interrupted or terminated. `open-axis report` renders a static HTML or Markdown report with trends from the
 snapshots it is given; given the latest snapshots of several repositories it renders a
 **multi-repository overview**: ratings per repository, objective progress, systems with critical or
 high findings, improving and declining systems, hotspots (repositories with high change activity,
@@ -1145,13 +1509,14 @@ version").
 
 #### 9.6.4 Prioritised findings
 
-`open-axis findings --rank prioritized` orders all findings across models for a person or agent
-deciding what to do next: security findings and vulnerable dependencies first, then reliability,
+`open-axis findings` lists all findings across models in one order (`--rank prioritized`, the
+default for text) for a person or agent deciding what to do next: security findings and vulnerable dependencies first, then reliability,
 then duplication overlapping other findings, then other maintainability findings by severity and
 size. Findings in models whose objectives are already met move down one tier, findings in files
 changed on the current branch or in the working tree move to the top of their tier, and findings in
 files without changes in the history period move down one tier. Vendored, generated and non-code
-files are excluded; test files form their own tier.
+files are excluded; test files form their own tier. `--rank weight` orders them by the share of the
+code they affect; it is the default for JSON and SARIF, whose order programs rely on.
 
 #### 9.6.5 Calibration and the open benchmark
 
@@ -1204,7 +1569,7 @@ Every model reports findings in one schema. The JSON form (schema version `1`) i
   },
   "measure": { "metric": "mccabe", "value": 14, "base_value": 6, "threshold": 5 },
   "weight": 0.0042,
-  "message": "place_order has McCabe complexity 14 (was 6); the guideline is at most 5.",
+  "message": "place_order has a McCabe complexity of 14; the guideline is at most 5.",
   "guidance": "Extract the validation and pricing branches into separate methods; replace the status switch with a lookup.",
   "change": "worsened",
   "source": { "tool": "open-axis", "version": "0.3.0" },
@@ -1220,7 +1585,7 @@ Every model reports findings in one schema. The JSON form (schema version `1`) i
 | `risk` | For unit and module findings: the risk category of the measured value. |
 | `weight` | For maintainability findings: the share of the system carrying the candidate's risk, as defined per rule in [§10.2](#102-rules). |
 | `change` | In change checks: `introduced`, `worsened`, `unchanged` (existing, in changed code), `improved` or `fixed`. |
-| `measure.base_value` | The value at the base revision, when the unit or module existed there. |
+| `measure.base_value` | The value at the base revision, when the unit or module existed there. `measure.value` is the value after the change, except in a `fixed` finding, which describes what was fixed and so keeps the base value. |
 | `classification` | CWE identifiers, the categories of the configured security or reliability model, and `references`: links for each CWE to the CWE website and to OWASP OpenCRE. |
 | `remark` | The latest triage remark, if any. |
 
@@ -1240,14 +1605,18 @@ absolute paths, timestamps, user names or environment details.
 | `maintainability/component-entanglement` | a violating communication line ([§9.1.6](#916-component-entanglement)) | cyclic `medium`; indirect cyclic and transitive `low` | violation weight ÷ total line weight |
 | `architecture/undesirable-dependency` | a dependency that matches a rule ([§9.2.7](#927-rules-and-drift)) | `medium` | — |
 | `architecture/cyclic-dependency` | a dependency in a cycle between top-level components | `medium` | — |
+| `architecture/unstable-dependency` | a dependency of a component on a sibling at least 0.4 less stable ([§9.2.10](#9210-dependency-direction-without-rules)) | `low` | — |
 | `architecture/bypassed-gateway` | a change's dependency that skips a component's entry modules | `low` | — |
 | `architecture/new-dependency` | a change's dependency between components that had none | `information` | — |
-| `architecture/code-breakdown` | a change that adds loose files to a directory over the code-breakdown limit ([§9.2.4](#924-architecture-properties)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` below | — |
+| `architecture/code-breakdown` | a directory component with more loose files than the code-breakdown limit ([§9.2.4](#924-architecture-properties)); in a change check, a change that adds loose files to such a directory ([§11.3](#113-findings-in-a-change)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` at 2 stars, `high` at 1 star ([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)) | LOC of its loose files ÷ system LOC |
+| `architecture/mixed-roles` | a directory whose files sit on two sides ([§9.2.9](#929-file-roles)); in a change check, a change that gave such a directory more files to move ([§11.3](#113-findings-in-a-change)) | `low`; `medium` when the directory also holds more code files than the code-breakdown limit | LOC of the files to move ÷ system LOC |
+| `maintainability/mixed-role-file` | a module with at least three exports of another family than its role's that its own exports do not use ([§9.2.9](#929-file-roles)) | `low`; `medium` when these and its own span all three families | module LOC ÷ system LOC |
+| `maintainability/file-name-casing` | a file named in another casing than its siblings of the same role ([§9.2.9](#929-file-roles)) | `low` | — |
 | `security/<engine>/<rule>` | an external security finding | [§9.3.3](#933-severity) | — |
 | `security/open-axis/<rule>` | a built-in security rule | [§9.3.3](#933-severity) | — |
-| `security/secret` | a secret in source or in the change's commits | `critical` | — |
+| `security/secret` | a secret in source or in the change's commits | `critical`; `low` in test code when a generic rule matched it ([§9.3.3](#933-severity)) | — |
 | `reliability/<engine>/<rule>` | an external or built-in reliability finding | the rule's or tool's severity | — |
-| `open-source/<dimension>` | a dependency at `medium` risk or worse in `vulnerability`, `license`, `freshness`, `activity`, `stability` or `management` | the risk level | — |
+| `open-source/<dimension>` | a package (all its versions together), and for vulnerabilities an advisory, at `medium` risk or worse in `vulnerability`, `license`, `freshness`, `activity`, `stability` or `management` | the risk level | — |
 
 ### 10.3 Fingerprints
 
@@ -1256,15 +1625,28 @@ the SHA-256 of a canonical string:
 
 - unit findings: rule, path, the unit's qualified name, its parameter count, and its ordinal among
   units of the same file with the same name and parameter count (by start line). The qualified name
-  is the reference extractor's name, qualified with the enclosing classes where it leaves them out
-  (Python, from indentation) and with the receiver type for Go methods;
-- module findings: rule, path;
+  is the name the unit extractor gives, qualified with the receiver type for Go methods, with the
+  enclosing classes and functions for Python (`Class.function.inner`) and with the innermost type
+  for C# and PHP (`Type::Method`). A C# or PHP accessor is named after its property
+  (`Cart::Total.get`);
+- module findings, mixed-role files and file name casing: rule, path;
+- mixed roles: rule, directory;
 - duplication: rule and the sorted hashes of the clone class's duplicated windows;
-- component entanglement and architecture: rule, source component, target component;
+- component entanglement and architecture: rule, source component, target component; for an
+  undesirable dependency also the configured rule: its `from`, `from_role`, `to`, `to_role`,
+  `to_package` and `bidirectional` as a JSON array (a layer rule has the patterns of its two
+  layers), so its place in the list and its reason can change;
 - security and reliability: rule ID (whose engine part is `opengrep` for both Opengrep and Semgrep),
   path, the normalised text of the flagged line together with the line before and the line after
   it, and the ordinal of that context among identical contexts in the file;
-- open-source health: rule, the package URL without version, and for vulnerabilities the advisory ID.
+- open-source health: rule, the package URL without version, and for vulnerabilities the advisory
+  ID. One finding covers every version of the package that the repository uses: it names them, with
+  the fix for each, and lists the other manifests as related locations. Known vulnerabilities among
+  the security findings ([§9.3.1](#931-sources)) are identified the same way.
+
+Text output shows the first 10 digits of a fingerprint. `open-axis triage`, `findings --history`
+and the `finding_id` of the MCP tools take the whole fingerprint or any first 4 or more digits that
+name exactly one finding, with or without `sha256:`.
 
 Fingerprints drive automatic `FIXED` status, re-opening (a `FIXED` finding that reappears becomes
 `RAW` again, keeping its history) and deduplication: findings from different tools that share a CWE
@@ -1301,16 +1683,27 @@ Rules for triage decisions, enforced by `open-axis triage` and the `update_findi
 Decisions are appended to `.open-axis/triage.jsonl` ([ADR 0009](adr/0009-committed-triage-ledger.md)):
 fingerprint, rule, status, labels, remark, evidence, actor (the git author identity, plus
 `agent:<runtime>` when an agent recorded it), and timestamp. Readers order events by fingerprint,
-then timestamp; the newest event per fingerprint is the current state, and all events form the
-**audit trail** (`open-axis findings --history <fingerprint>`). `open-axis init` marks the file
+then by moment in time (across time zones; events of one moment keep the file's order); the newest
+event per fingerprint is the current state, and all events form the
+**audit trail** (`open-axis findings --history <id>`). A new event is never dated before
+the one it follows, so a decision takes effect even after an event from a clock that ran ahead. A
+line ends at a line feed only. A line that is not UTF-8 or JSON, or that breaks one of the rules
+above, is skipped and decides nothing; `open-axis doctor` says how many there are. `open-axis init` marks the file
 `merge=union` in `.gitattributes`, so appends on different branches merge without conflicts.
 
 Rules can be disabled for a repository (`security.disabled_rules`, `reliability.disabled_rules`).
 Findings of a disabled rule are no longer reported; their ledger history is kept.
 
 Maintainability and architecture findings can also be accepted inline, with a comment on the unit's
-first line or the line above it: `open-axis: accept <rule> -- <reason>`. A suppression without a
+first line or the line above it: `open-axis: accept <rule> -- <reason>`. A module coupling finding
+covers its whole module, so its comment may be on any line of the module; a finding on a directory
+(`architecture/code-breakdown`, `architecture/mixed-roles`) covers the directory, so its comment may
+be on any line of any file directly in it. A suppression without a
 reason is ignored and reported as `note: suppression without reason`.
+
+Accepted findings stay visible: `ratings` (text and JSON `accepted_findings`), the
+`maintainability_get_ratings` tool and snapshots count them per model and property; `analyze`
+leaves them out of its refactoring candidates and writes their status to its report.
 
 ## 11. Change check
 
@@ -1328,6 +1721,13 @@ worse, and does the change meet the objectives?*
    before** from the base versions of the modified files.
 5. Evaluate each requested model ([§11.3](#113-findings-in-a-change)).
 6. Produce a verdict per model and overall ([§11.4](#114-verdict)).
+
+When nobody names models, a check covers the maintainability, security and open-source models, and
+four rules of the architecture model on their own, without its verdict: `cyclic-dependency`,
+`undesirable-dependency`, `code-breakdown` and `mixed-roles`. This default is the same for
+`open-axis check`, the git hooks, `check_changes` and the stop hook
+([ADR 0040](adr/0040-what-a-check-covers-by-default.md)). `open-axis check` then notes what it did
+not cover: new dependencies between components, bypassed gateways and reliability.
 
 ### 11.2 Matching units
 
@@ -1359,9 +1759,10 @@ unit is changed.
 | Model | Reported as `introduced` or `worsened` when |
 |---|---|
 | Maintainability, unit properties | a new unit is above low risk; or a changed unit's risk category is higher than at the base revision; or a changed unit's metric grew by more than 25% while staying above low risk |
-| Maintainability, duplication | a clone class with an instance overlapping changed lines that is new (introduced), or whose redundant lines grew compared with the base clone classes sharing its windows (worsened) |
+| Maintainability, duplication | a clone class with an instance overlapping changed lines that is new (introduced), or whose redundant lines grew compared with the base clone classes sharing its windows (worsened). The finding is located at the copy the change added or modified most lines of, and its message names the other copies (three at most, then their number) |
 | Maintainability, module coupling | a module whose fan-in crossed into a higher risk category because of the change |
-| Architecture | a dependency qualified `UNDESIRABLE`, `CYCLIC`, `BYPASSED_GATEWAY` or `NEW` ([§9.2.7](#927-rules-and-drift)); or a directory component (not a defined one) to which the change added loose files, ending above the code-breakdown limit and above its count at the base revision: `introduced` when it was at or under the limit, `worsened` when it was over. The finding is located at the first file added; moving loose files out of a directory over the limit is `improved`, or `fixed` once it is at or under the limit |
+| Maintainability, file roles | a changed module whose exports spread further over the families of roles ([§9.2.9](#929-file-roles)): `introduced` when it did not mix them at the base revision, `worsened` when its exports span more families, or as many with more exports outside its own family; and a changed file that breaks the casing of its siblings of the same role and did not at the base revision (`introduced`). A module whose exports spread less is `improved`, or `fixed` once it mixes no families; a file that broke its siblings' casing and no longer does, renamed or deleted, is `fixed`, under its fingerprint at the base revision |
+| Architecture | a dependency qualified `UNDESIRABLE`, `CYCLIC`, `BYPASSED_GATEWAY` or `NEW` ([§9.2.7](#927-rules-and-drift)); or a directory component (not a defined one) to which the change added loose files, ending above the code-breakdown limit and above its count at the base revision: `introduced` when it was at or under the limit, `worsened` when it was over. The finding is located at the first file added; moving loose files out of a directory over the limit is `improved`, or `fixed` once it is at or under the limit; or a directory component holding a changed file on either side that, after the change, mixes roles ([§9.2.9](#929-file-roles)) with more files to move than at the base revision: `introduced` when it did not mix them, `worsened` when it did. The finding is located at the changed files among those to move (else the changed files with a side), with the standing finding's advice; a directory with fewer files to move is `improved`, or `fixed` once it no longer mixes roles. Roles are read only for the files of the directories a change touched, and for the whole working side only when a finding needs the repository's directory names |
 | Security, reliability | a finding on an added or modified line that did not exist at the base revision |
 | Secrets | any secret in added lines or in the change's commits |
 | Open-source health | a dependency added or upgraded in a manifest or lockfile with a vulnerability, license or freshness risk above its objective; risks in other dimensions, or below the objective, are not reported |
@@ -1377,18 +1778,20 @@ Each model gets a verdict, following the objectives ([§9.6.2](#962-objectives))
 | Model | Verdict |
 |---|---|
 | Maintainability | `achieved` if the new-and-changed-code rating meets the objective. Otherwise, if the change modified existing files, compare the changed code before and after: `improved`, `unchanged` or `worsened`; if it only added files, compare the new code with the system rating at the base revision. Ratings of a change and the system rating it is compared with use the code-level properties only (unit properties, duplication and module coupling, with fan-in measured on the whole system); component properties need the whole system and are not rated for part of it. Ratings are compared truncated to two decimals. `unknown` when no production files changed. **Fails only when `worsened`.** Per-property objectives are evaluated the same way. |
-| Security, reliability | **Fails** when an introduced finding is more severe than the max-severity objective. |
+| Security, reliability | **Fails** when an introduced finding is more severe than the max-severity objective. Security is `unknown`, and **fails**, when the secret scanner is installed and enabled but failed: the change may hold a secret. A scanner that is not installed or not enabled is a choice, stated in a note, and does not change the verdict. In the stop hook the user, not the agent, is told that secrets were not checked. |
 | Open-source health | **Fails** when an added or upgraded dependency violates an objective **and** one newer version fixes every violation; violations without a fix are reported as `needs investigation` and do not fail. `unknown` when a dimension that has an objective could not be measured. |
 | Architecture | Never fails, unless `--fail-on` names `architecture`. |
 
-The overall verdict is `passed` when no model fails, else `failed`. A secret always makes the
-verdict `failed`. Hooks never block on a verdict ([ADR 0003](adr/0003-advisory-by-default.md)).
+The overall verdict is `passed` when no model fails, else `failed`. A `critical` secret always makes
+the verdict `failed`; a generic match in test code, which is `low`, does not. Hooks never block on a verdict ([ADR 0003](adr/0003-advisory-by-default.md)).
 
 In CI, `--fail-on` makes the command exit with status 1. Its value is a comma-separated list of:
 
 - `objectives`: the overall verdict is `failed`;
 - a severity (`low`, `medium`, `high`, `critical`): an `introduced` or `worsened` finding has at
-  least that severity (existing findings never count);
+  least that severity (existing findings never count, and neither do findings of the file-role
+  rules of [§9.2.9](#929-file-roles), which rest on a heuristic), or the security verdict is
+  `unknown`, since a missed secret would be `critical`;
 - `architecture`: an `introduced` or `worsened` architecture finding exists.
 
 The command fails when any listed condition holds.
@@ -1410,8 +1813,10 @@ open-axis hook <event> --runtime <claude-code|codex|generic>
 - **Fail open.** On any internal error, timeout or missing dependency, the hook exits 0 and, where
   the runtime supports it, shows one line to the user (`open-axis: check skipped: <reason>`). It
   MUST NOT exit with a status that the runtime interprets as blocking.
-- **Budget.** The hook stops work at `agent.budget_seconds` (default 20) and reports what it
-  finished, marking skipped models as `not run: time budget`.
+- **Budget.** The hook stops work at `agent.budget_seconds` (default 20; `post-edit`: 2 seconds)
+  and says `open-axis: check skipped: time budget`. The hooks that check code run in a worker
+  process that ends itself half a second later at the latest, whatever it is doing
+  ([ADR 0034](adr/0034-hooks-check-in-a-worker-process.md)).
 - **Quiet when irrelevant.** Outside a git repository, with `OPEN_AXIS_DISABLE=1`, or when the
   repository sets `agent.enabled = false`, every event returns immediately with no output.
 
@@ -1422,7 +1827,7 @@ open-axis hook <event> --runtime <claude-code|codex|generic>
 | `session-start` | Records the session's starting `HEAD`. Adds no context unless `agent.session_context = true`. |
 | `prompt` | Adds the enabled nudges ([§12.4](#124-nudges)) and any report queued by an earlier `notify`-mode stop, as additional context for the agent. |
 | `post-edit` | Off by default. When `agent.post_edit = true`, measures the edited file's units only (no scanners) and returns new unit findings as context. Budget 2 seconds. |
-| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers maintainability and, unless `agent.code_breakdown = false`, the code-breakdown rule of the architecture model on its own ([§11.3](#113-findings-in-a-change)): a file the session added to a directory over the limit of loose files. |
+| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers the models of `agent.models` (default: maintainability, security and open-source) and four rules of the architecture model on their own ([§11.3](#113-findings-in-a-change)): new cycles between components; dependencies that a configured rule forbids; unless `agent.code_breakdown = false`, code breakdown (a file the session added to a directory over the limit of loose files), and unless `agent.mixed_roles = false`, mixed roles (a directory the session made mix view and model files, or mix more of them). |
 
 Stop behaviour per mode:
 
@@ -1455,7 +1860,7 @@ Nudges are short, fixed texts added on every `prompt` event. Each can be switche
 | `guardrails` | on | Keep units short and focused, branching shallow, parameter lists small, and code in one place. Open Axis checks your change when you finish; you can check earlier with `guardrails_quality_check` or `open-axis check`. Resolve what your change introduced or worsened in production code. If you decide to keep something, say what and why. Fix security findings when the fix stays within your change; otherwise tell the user. |
 | `architecture_explorer` | on | Prefer the `open-axis:architecture-explorer` agent over a generic explorer for questions about code structure. |
 | `architecture_drift` | off | Before pushing or opening a pull request, run the `architecture-drift` skill; fix drift or explain why the new dependency is intended. |
-| `profile` | on when `.open-axis/profile.md` has behaviour guidance | Adds the profile's behaviour guidance verbatim, capped at 1,000 characters. |
+| `profile` | on when `.open-axis/profile.md` has behaviour guidance | Adds the profile's behaviour guidance, quoted and capped at 1,000 characters ([§16](#16-security-and-privacy)). A profile behind a symbolic link is ignored. |
 
 `open-axis init --agents-md` adds the same standing instructions to `AGENTS.md` (or `CLAUDE.md`) for
 agents without hook support.
@@ -1467,8 +1872,9 @@ turn:
 
 1. **Short.** At most `agent.max_findings` findings (default 10), secrets first, then most severe
    first, then the count of the rest with the command to see them. Target under 2,000 tokens.
-2. **Actionable.** Each finding: `path:line`, unit, measured value and base value, threshold, one
-   sentence of fix guidance.
+2. **Actionable.** Each finding: `path:line`, unit, what is wrong, one sentence of fix guidance.
+   For unit properties and module coupling, what is wrong is the measured value, the base value and
+   the threshold; every other finding shows its message.
 3. **No raw repository text** beyond identifiers (unit and file names). Messages are templates
    filled with measured values, so repository content cannot inject instructions; the exceptions are
    listed in [§16](#16-security-and-privacy).
@@ -1488,28 +1894,53 @@ Tools read the repository the server was started in. Unlike platform tools that 
 published analysis, Open Axis's tools describe the **working tree**, analysed on demand and cached;
 every result says which revision and whether uncommitted changes were included.
 
+**Workspace mode** ([ADR 0020](adr/0020-one-mcp-server-for-several-repositories.md)). Chat apps
+start one server for every conversation, not one per project. `open-axis mcp --roots DIR [DIR ...]`
+serves every git repository below the given folders; started outside a git repository without
+`--roots`, the server does the same for the folder it was started in, unless that is the user's
+home directory or a filesystem root, where it starts without tools. In workspace mode:
+
+- every tool below takes an extra optional parameter, `repository`: a repository's absolute path,
+  or its path relative to a root. It may be left out when the roots hold exactly one repository;
+- `list_repositories` (no parameters) returns `roots`, the `repositories` below them (each with its
+  `name`, its path relative to the innermost root, and its absolute path as `repository`), and
+  `truncated`. It looks up to 4 folders below each root, follows no symbolic links, skips hidden
+  folders and `node_modules`, `vendor`, `venv`, `site-packages` and `__pycache__`, does not look
+  inside a repository it found, and lists at most 500;
+- a repository is served only when both the folder named and its git top level lie inside a root
+  after symbolic links are resolved; anything else is a tool error;
+- every result also has `repository`, the absolute path of the repository it describes.
+
+`open-axis mcp --roots DIR --print-config codex|json` prints the client configuration that starts
+this server with the engine's absolute path: a `~/.codex/config.toml` table (Codex and the ChatGPT
+desktop app) or an `mcpServers` entry, and exits.
+
 | Tool | Parameters | Returns |
 |---|---|---|
-| `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass. No rating. |
+| `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass, unless `notes` says the file could not be measured. No rating. |
 | `check_changes` | `models`, `base` | the change check ([§11](#11-change-check)) |
-| `maintainability_get_ratings` | `component` (bool), `technology` (bool) | ratings per property, sub-characteristic and overall, optionally per top-level component and per language, with the model name and calibration status |
-| `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates ranked by weight, each with its fingerprint as `id` |
+| `maintainability_get_ratings` | `component` (bool), `technology` (bool) | ratings per property, sub-characteristic and overall, the accepted findings per model and property (`accepted_findings`), optionally per top-level component and per language, with the model name and calibration status |
+| `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates, most severe first and by weight within a severity, each with its fingerprint as `id`; `total` and `by_severity` |
 | `security_get_findings` | `severity_min` (default `low`), `model`, `path_prefix`, `limit` (≤ 100, default 25), `status` (default `RAW`, `REFINED`, `WILL_FIX`) | findings ranked by severity, then exploitability, with CWE, categories and location |
 | `reliability_get_findings` | as `security_get_findings` | reliability findings |
-| `opensource_get_risks` | `risk_dimension`, `risk_min` (default `medium`), `limit` | dependencies with their risk per dimension |
+| `opensource_get_risks` | `risk_dimension`, `risk_min` (default `medium`), `limit` | dependencies with their risk per dimension, and `risks`: the dependencies per dimension and risk level |
 | `opensource_get_vulnerabilities` | `severity_min` (default `medium`), `limit` | vulnerabilities ranked by CVSS, with affected, next and latest versions |
-| `get_finding` | `finding_id` | one finding with its full triage history |
+| `get_finding` | `finding_id` ([§10.3](#103-fingerprints)) | one finding with its full triage history |
 | `update_finding` | `finding_id`, `status`, `remark`, `evidence` (required for `ACCEPTED` and `FALSE_POSITIVE`), `impact` and `exploitability` (together) | records a triage decision ([§10.4](#104-statuses-and-triage)) |
-| `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind and LOC, and the dependencies among them with counts |
+| `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind, LOC and `stability` ([§9.2.10](#9210-dependency-direction-without-rules)), and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
-| `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind and property ratings |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies with the components they connect and the call-site lines; `total` and `truncated` |
-| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, and the dependencies between the groups with what entanglement would mark |
+| `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind, property ratings and `stability`; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect, the call-site lines, the `configured_rule` and its `reason`, and `less_stable_target`; `total` and `truncated`; `rules`, the number of configured rules, and a `note` on what is not checked: direction without rules, cycles with one top-level component; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side, the files to move and their `destinations`; `unstable`: dependencies on a markedly less stable sibling ([§9.2.10](#9210-dependency-direction-without-rules)). Every row has the `id` and triage `status` of the finding it belongs to |
+| `architecture_get_layer_proposal` | `path` (default: top-level components), `depth` (default 1) | a proposed layering ([§9.2.10](#9210-dependency-direction-without-rules)): `layers` top first with their components and `pattern`, `unlayered`, `cycles`, the `snippet` for the configuration file and its `snippet_place`, and the module dependencies that would break it (`breaking`, `total`, `truncated`) |
+| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files, `path` and references, the files that stay, a `note` on what is doubtful, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
 
 ### 12.7 Plugin: skills and agents
 
 The repository ships one plugin directory that installs as a Claude Code plugin and as a Codex
-plugin, and as plain skills for other agents (`npx skills add`). It contains the hooks
+plugin, and as plain skills for other agents (`npx skills add`). The Claude Code plugin also loads in
+Cowork. A second directory, `plugins/open-axis-desktop`, is a Claude Desktop extension (an MCP
+bundle, attached to each release) that runs the installed engine in workspace mode
+([§12.6](#126-mcp-server)) with the folders the user picks when installing it. It contains the hooks
 ([§12.2](#122-events-and-behaviour)), the MCP server definition, and the skills and agents below.
 The plugin runs an installed engine and never downloads one by itself: installing the engine is an
 explicit step, and its hooks fall back only to an engine already in uv's cache unless the user opts
@@ -1521,7 +1952,7 @@ record in their report.
 | Skill | What it does |
 |---|---|
 | `setup` | Detects languages, source roots, base branch, branch naming, test and generated patterns; writes `open-axis.toml` and, if the user states behaviour preferences, `.open-axis/profile.md`. Never overwrites populated fields silently. Never changes code. |
-| `change-feedback` | Runs the change check for the requested models (default: maintainability, security, open-source health; architecture on request) and explains the verdict per model. |
+| `change-feedback` | Runs the change check for the requested models (default: maintainability, security, open-source health; architecture and reliability on request) and explains the verdict per model. |
 | `architecture-drift` | `change-feedback architecture`: every new cross-component reference in the diff checked against the graph at the base revision; reports each as clean or drift, naming the existing file it should route through. |
 | `explore-architecture` | Hands a structural question to the `architecture-explorer` agent. |
 | `diagnose` | Metric-based models only (findings-based models are handed to `triage-findings`). **Maintainability**: reads all property ratings and the top 100 candidates per property, cross-references candidates that hurt several properties, tells a concentrated cluster from a diffuse spread, and applies the reject rules: rating within 0.1 of 4.0 without a cluster; generated, vendored or test code; `ACCEPTED` findings; fixes that visibly worsen another property; fixes that change an external interface (public API, serialized names, wire contracts). **Architecture**: picks the directory that owns the problem (structure rating below 3.5; 3.5–4.0 only as a fallback; never 4.0 or above), proposes a move, split, facade or rerouting with the edge arithmetic, or a utility role. Outputs one primary finding, runner-ups and rejected candidates as problem/solution pairs in the code's own terms, never projected rating gains, and writes a handover. Never changes code. |
@@ -1578,39 +2009,49 @@ it does not open an alert for every guideline). The engine is installed from the
 source, so the version is pinned with the action. Other CI systems run the same command;
 [ci.md](ci.md) has recipes.
 
+Tools and commands read a `path` the same way: relative to the repository root, a file, a
+directory, a defined component or a group; one that names nothing analysed is an error. References
+are counted as `references` everywhere; `architecture_get_internal` and
+`architecture_get_external_deps` also keep `count`, the split view and the graph `weight`, their
+earlier names for the same number.
+
 ## 13. Command-line interface
 
 | Command | Purpose |
 |---|---|
-| `open-axis init` | Detect languages, source roots, base branch and scope patterns; write `open-axis.toml`; add local paths to `.gitignore`; mark the triage ledger `merge=union` in `.gitattributes`; `--agents-md` adds standing instructions for agents to `AGENTS.md` (or `CLAUDE.md`). |
+| `open-axis init` | Detect languages, source roots, base branch and scope patterns; write `open-axis.toml` (with a base branch only when it is one of the remote: a local branch is not in every clone); add local paths to `.gitignore`; mark the triage ledger `merge=union` in `.gitattributes`; `--agents-md` adds standing instructions for agents to `AGENTS.md` (or `CLAUDE.md`). |
 | `open-axis check` | Change check ([§11](#11-change-check)). Options: `--base`, `--staged`, `--models`, `--format`, `--out <dir>`, `--sarif-models` (the models in `report.sarif`; `none` for none), `--detail-level default|full`, `--fail-on`, `--max-findings`. |
 | `open-axis analyze` | Full analysis of the system; writes `.open-axis/reports/latest.json`. |
-| `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale); `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
-| `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized`, `--history <id>`, `--format`. `findings add` records a manual security or reliability finding. |
+| `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale), with the accepted findings per property; `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
+| `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized` ([§9.6.4](#964-prioritised-findings)), `--limit` (default 50), `--history <id>`, `--format`. It says how many findings there are when it shows fewer. `findings add` records a manual security or reliability finding. |
 | `open-axis delta <from> <to>` | Delta quality between two revisions ([§9.1.11](#9111-delta-quality)). |
-| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
+| `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING \| --seed GROUPING]`, `roles [path]` (text or JSON), `propose-layers [path] [--depth N] [--limit N]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
 | `open-axis open-source` | Open-source health of the inventory, and the AI technology inventory. |
 | `open-axis sbom` | Write an SBOM: `--format cyclonedx-json|spdx-json`. |
 | `open-axis triage <id>` | Record a triage decision: `--status`, `--impact`, `--exploitability`, `--remark`, `--evidence`. |
 | `open-axis import-sarif <file>` | Import SARIF as `--model security|reliability` findings. |
-| `open-axis snapshot` | Write a snapshot for trends. |
+| `open-axis snapshot` | Write a snapshot for trends; `--revision REV` of an earlier commit. |
 | `open-axis report` | Render an HTML or Markdown report from the last analysis and given snapshots, or a multi-repository overview. |
 | `open-axis explain <rule>` | A rule's definition, thresholds and fix guidance. |
 | `open-axis hook <event>` | Hook contract ([§12.1](#121-hook-contract)) and git hooks ([§12.10](#1210-git-hooks-and-pre-commit)). |
-| `open-axis mcp` | MCP server ([§12.6](#126-mcp-server)); `--tools` restricts the exposed tools. |
-| `open-axis doctor` | Configuration, detected languages, available scanners, and what each missing one would add. |
+| `open-axis mcp` | MCP server ([§12.6](#126-mcp-server)); `--tools` restricts the exposed tools, `--roots` serves every repository below the given folders, `--print-config` prints a client configuration. |
+| `open-axis doctor` | Configuration, detected languages, and each scanner with what it adds and whether it runs. |
 
-Global options: `-C <path>` (the repository), `--network` (allow network access for this run,
-[§16](#16-security-and-privacy)), `--verbose`.
+Global options: `-C <path>` (the repository, or a folder in it), `--network` (allow network access for this run,
+[§16](#16-security-and-privacy)), `--verbose` (show the traceback of an internal error).
 
 Exit codes: `0` success (including findings, unless `--fail-on` matched), `1` `--fail-on` matched,
-`2` usage or configuration error, `3` internal error. Hooks always exit `0`.
+`2` usage or configuration error, `3` internal error, `141` the reader of the output closed it early
+(`open-axis findings | head`). Hooks always exit `0`. An option value that is empty, unknown or out of
+range is a usage error that names the valid values, never an empty result; only `--fail-on` may be
+empty, which never fails.
 
 ## 14. Configuration
 
 Configuration lives in `open-axis.toml` at the repository root, or in `[tool.open-axis]` in
 `pyproject.toml`. Unknown keys are an error (exit 2) naming the key. Every key has a default; an
-empty or missing file is valid. A JSON Schema for the file is published with each release.
+empty or missing file is valid. [configuration.md](configuration.md) introduces the settings most
+repositories need; this section lists all of them with their defaults.
 
 ```toml
 extends = ""                     # optional local path to a shared base configuration
@@ -1648,8 +2089,9 @@ open_source_max_severity = "high"
 component_depth = 1              # top-level components (§4)
 
 [architecture]
-utility = ['(^|/)(common|core|shared|utils?|libs?|helpers?|framework)(/|$)']
+utility = ['(^|/)(common|shared|utils?|libs?|helpers?|framework)(/|$)']
 rules = []                       # [{ from = "^src/ui/", to = "^src/db/", reason = "UI goes through services" }]
+                                 # [{ from_role = "logic", to_package = "^react$" }] (§9.2.7)
 layers = []                      # ["^src/ui/", "^src/services/", "^src/db/"]
 components = []                  # [{ name = "api", include = ["src/api/"], exclude = [] }]
 groups = []                      # [{ name = "frontend", include = ["web/", "mobile/"] }]
@@ -1659,6 +2101,13 @@ remove_dependencies = []
 merge_data_stores = []           # [{ name = "main", stores = ["default", "ShopContext"] }]
 history_months = 12
 process_metrics = true
+
+[roles]                          # file roles (§9.2.9)
+min_files = 6                    # code files a directory needs before mixed roles are checked
+min_minority = 2                 # files each of two sides needs for a directory to mix them
+neutral = ["types", "test", "story", "i18n"]
+io_modules = [...]               # regexes of import specifiers that do I/O (§9.2.9)
+define = []                      # [{ name = "model", include = ["**/model/**"], side = "model" }]
 
 [security]
 model = "owasp-top10-2021"
@@ -1683,7 +2132,8 @@ disabled_rules = []
 [open_source]
 source = "all"                   # all | sbom
 sbom = []                        # SBOM files to import, besides .open-axis/sbom/
-transitive = false
+transitive = false               # transitive dependencies count for license risk too
+transitive_vulnerabilities = true  # transitive dependencies count for vulnerability risk
 license_policy = "default"       # or a path to a policy file (see open-source.md)
 blocklist = []                   # regexes of internal package names, never sent anywhere
 exclude = []                     # [{ purl = "pkg:npm/left-pad", dimension = "activity", reason = "…" }]
@@ -1692,12 +2142,14 @@ osv_database = ""                # path to an offline OSV database
 [agent]
 enabled = true
 mode = "continue-once"           # continue-once | notify | off
+models = ["maintainability", "security", "open-source"]  # what the stop hook runs (§12.2)
 max_findings = 10
 budget_seconds = 20
 post_edit = false
 report_touched = false
 session_context = false
 code_breakdown = true            # the stop hook warns about files added to a flat directory
+mixed_roles = true               # the stop hook warns about a directory a change made mix roles
 nudges = { guardrails = true, architecture_explorer = true, architecture_drift = false, profile = true }
 
 [tools]                          # environment only: OPEN_AXIS__TOOLS__GITLEAKS=/opt/bin/gitleaks
@@ -1708,14 +2160,18 @@ enabled = false                  # §16
 
 **Pattern syntax.** Keys in `[scope]`, `security.include`, `security.exclude`,
 `reliability.include`, `reliability.exclude`, `architecture.flatten`, and the `include` and
-`exclude` lists of components and groups are gitignore-style globs ([§6.2](#62-categories)); a glob
+`exclude` lists of components, groups and defined roles are gitignore-style globs ([§6.2](#62-categories)); a glob
 that does not compile is a configuration error. `architecture.utility`,
 `architecture.rules`, `architecture.layers` and `open_source.blocklist` are regular expressions
-matched against repository-relative paths (or package names, for the blocklist).
+matched against repository-relative paths (or package names, for the blocklist and a rule's
+`to_package`), and
+`roles.io_modules` against import specifiers.
 
 **Precedence.** Command-line flags, then environment variables, then the configuration file, then
 the file named by `extends`, then defaults. `extends` takes a local path (never a URL), resolved
-relative to the file that contains it; chains are limited to 5 levels. Environment variables are
+relative to the file that contains it; chains are limited to 5 levels. That file may be outside the
+repository, so that repositories can share one; it is read as configuration only. A configuration
+file that is not UTF-8 or not TOML is a configuration error. Environment variables are
 named `OPEN_AXIS__<SECTION>__<KEY>` (double underscores, case-insensitive) and their values are
 parsed as TOML values (for example `OPEN_AXIS__AGENT__MAX_FINDINGS=5`,
 `OPEN_AXIS__SCOPE__EXCLUDE='["docs/"]'`). `OPEN_AXIS_DISABLE=1` turns every hook off.
@@ -1728,15 +2184,16 @@ using model `custom` in every output.
 | Format | Used for |
 |---|---|
 | `text` | Humans in a terminal. No colour when not a TTY or when `NO_COLOR` is set. |
-| `json` | Machines: `schema_version`, `verdict`, per-model verdicts, `ratings`, `findings`, `notes`; described by a JSON Schema published with each release. |
+| `json` | Machines: `schema_version`, `verdict`, per-model verdicts, `ratings`, `findings` ([§10.1](#101-schema)), `notes`. |
 | `sarif` | Code scanning (SARIF 2.1.0): one run per tool, rules with help text, `security-severity` for security findings, Open Axis fingerprints in `partialFingerprints`. |
 | `markdown` | Pull request comments and the agent report: a headline (`passed` or `failed`) with one line per model; a **Failed checks** table (risk, finding, details, location, suggested action); **Non-urgent findings** (collapsed); **Things that went well** (fixed and improved findings); and a **ratings** table with columns *system at base*, *changed code before*, *new and changed code*. Top 10 findings by default, all with `--detail-level full`. |
 | `junit` | CI test reports: one test case per model verdict, failures for failing models. |
 | `github` | GitHub Actions workflow annotations. |
 | runtime | Hook output for `claude-code`, `codex` and `generic` runtimes ([§12.1](#121-hook-contract)). |
 
-`open-axis check --out <dir>` writes `feedback.md`, one `<model>.json` per model, `junit.xml` and
-`report.sarif` at once.
+`open-axis check --out <dir>` writes `feedback.md`, `junit.xml`, `report.sarif` and one
+`<model>.json` per checked model at once: the `json` format with that model's verdict and findings
+only (`ratings` are the maintainability model's).
 
 ## 16. Security and privacy
 
@@ -1744,7 +2201,8 @@ using model `custom` in every output.
    ([ADR 0004](adr/0004-local-first.md)).
 2. **Network off by default.** With `network.enabled = false` (and without `--network`) Open Axis
    and the scanners it runs make no network requests; scanners are started with their own network
-   features (registries, metrics, update checks) disabled.
+   features (registries, metrics, update checks) disabled, and git never downloads missing objects
+   or runs a content filter (Git LFS would contact the host the repository names).
    Capabilities that need the network print `not run: needs network`. When enabled, it only
    contacts: `api.osv.dev` (vulnerabilities), `api.deps.dev` (package metadata, licenses,
    versions), and the public registries of the ecosystems in use. It only sends package
@@ -1753,17 +2211,30 @@ using model `custom` in every output.
 3. **Never execute analysed code.** Open Axis reads files and git objects. It does not import,
    evaluate, build or test the repository, never runs package managers, and runs only external tools
    that do not load code, plugins or executable configuration from the repository
-   ([§9.3.1](#931-sources)), on explicit file lists.
+   ([§9.3.1](#931-sources)), on explicit file lists. That includes the programs git itself would
+   start: every git process runs with hooks, the file system monitor, content filters, text
+   conversion, external diffs and signature checks switched off, whichever configuration file
+   names them, and does not look inside submodules
+   ([ADR 0033](adr/0033-git-without-trusting-the-repository.md)). This needs git 2.31 or later.
 4. **Untrusted input.** Repository content is untrusted. Parsers have size and time limits;
-   pathological input yields `not run: file too complex`, never a crash or a hang. Paths are
-   normalised and confined to the repository.
+   pathological input yields `not run: file too complex`, never a crash or a hang. A code file
+   whose units cannot be extracted is left out of every measurement; `ratings` and `analyze` name
+   it (JSON: `unmeasured_files`), and so does a change check when the change touches it. Paths are
+   normalised and confined to the repository, except a shared configuration that `extends` names
+   ([§14](#14-configuration)), and in the MCP server's workspace mode repositories are confined to
+   the roots ([§12.6](#126-mcp-server)).
 5. **Prompt-injection resistance.** Agent-facing output is built from templates and measured values.
    It includes identifiers (file, unit and component names) but no other text from the repository,
    with these explicit exceptions, each quoted and limited to 1,000 characters: the behaviour
-   guidance in `.open-axis/profile.md` (the `profile` nudge), triage remarks and evidence (returned
-   by `get_finding`), rule messages of scanner rules, and the source and category titles of a team
+   guidance in `.open-axis/profile.md` (the `profile` nudge), triage remarks, evidence and actors
+   (returned by `get_finding`), titles of manual findings (200 characters), the `reason`
+   of an architecture rule, rule messages of scanner rules, and the source and category titles of a team
    security model (`security.model_file`). Rule messages are taken from the rule
    definition without metavariable substitution, so matched source code never appears in them.
+   Text reports, annotations and finding messages keep each identifier on one line: line breaks,
+   control characters and invisible or reordering characters are shown escaped (`\n`, `\u202e`).
+   Markdown reports also escape markup, table cells and mentions in repository text. JSON keeps a
+   location's path as it is.
 6. **Secrets.** Secret findings show the rule, file and line, never the secret. Scanner output that
    contains secrets is redacted before it is stored or rendered: an imported SARIF file is stored
    without result messages, snippets, code flows and fixes. Fingerprints of secret findings hash
@@ -1775,15 +2246,18 @@ using model `custom` in every output.
 8. **Writes.** Open Axis writes only to `.open-axis/` in the repository; to `open-axis.toml`,
    `.gitignore`, `.gitattributes` and `AGENTS.md` or `CLAUDE.md` on `init` (the last two only with
    `--agents-md`); to the user cache and state directories; and to files named on the command line.
-9. **Supply chain.** Releases are built in GitHub Actions, published to PyPI with trusted
-   publishing and build attestations, and tagged from `main` only. Plugin manifests pin the engine
+   It does not write into the repository through a symbolic link: the command stops with exit
+   status 2 and names the path.
+9. **Supply chain.** Releases are built in GitHub Actions with build attestations, attached to a
+   GitHub release, and tagged from `main` only. Publishing to PyPI, with trusted publishing, is
+   prepared but not switched on. Plugin manifests pin the engine
    version they invoke.
 
 ## 17. Performance
 
-Budgets on a 2023-class laptop, for a 200,000-LOC repository, with warm caches:
+Design targets on a 2023-class laptop, for a 200,000-LOC repository, with warm caches:
 
-| Operation | Budget (p95) |
+| Operation | Target (p95) |
 |---|---|
 | `prompt` hook | 150 ms |
 | `stop` hook, change of ≤ 20 files, maintainability and architecture only | 3 s |
@@ -1791,9 +2265,16 @@ Budgets on a 2023-class laptop, for a 200,000-LOC repository, with warm caches:
 | `guardrails_quality_check` for one file | 1 s |
 | `open-axis analyze`, maintainability and architecture, cold cache | 60 s |
 
-Extraction results are cached by content hash in the user cache directory, so base versions and
-unchanged files are parsed once. A benchmark job tracks these numbers on pinned open-source
-repositories and blocks a release when a budget regresses by more than 20%.
+No job measures these times, so a release can miss them. What is enforced, and tested, is the time
+budget of the stop hook ([§12.1](#121-hook-contract)): a check that is not done after
+`agent.budget_seconds` is skipped, with a one-line notice.
+
+Extraction results (units, dependencies, export roles, string literals) are cached by content hash
+in the user cache directory, so base versions and unchanged files are parsed once.
+
+A cache key holds, besides the content, the engine's version, the extractor's library versions and
+a hash of the extractor's own source, so a development build never reads facts that other code of
+the same version cached.
 
 ## 18. Compatibility and versioning
 
@@ -1816,15 +2297,15 @@ model version is a new name, and the previous one stays selectable for at least 
 
 - **Unit tests** for every module, run on Linux, macOS and Windows and on every supported Python.
 - **Conformance fixtures** per language: small source files with expected units and metrics
-  (`tests/fixtures/units/`), expected dependency edges (`tests/fixtures/deps/`) and expected clones
-  (`tests/fixtures/clones/`). They are the normative definition of measurement.
+  (`tests/fixtures/units/`) and small projects with expected dependency edges
+  (`tests/fixtures/coupling/`, `tests/fixtures/interfaces/`). They are the normative definition of
+  measurement.
 - **Change-check scenarios**: temporary git repositories built in tests, with a base commit and a
   working-tree change, asserting the exact findings and verdicts.
 - **Hook contract tests**: recorded payloads from each runtime and the exact expected output.
 - **Property-based tests** for diff-range mapping, fingerprint stability and rating monotonicity
   (a worse risk profile never rates higher).
 - **Dogfooding**: CI runs `open-axis check` on its own pull requests.
-- **Benchmarks**: [§17](#17-performance).
 
 ## 20. Open questions
 
@@ -1958,7 +2439,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 | Multi-repository systems | Equivalent: multi-repository overview from snapshots | M6 |
 | Anonymised git history | Equivalent: history read locally, authors reduced to counts | M3 |
 | Proxy and custom CA | Yes, standard `HTTPS_PROXY` and system trust store | M5 |
-| Scope file with JSON Schema | Yes (`open-axis.toml`) | M1 |
+| Scope file with JSON Schema | Equivalent: `open-axis.toml`, validated when it is loaded, naming the wrong key; no JSON Schema | M1 |
 | Ingest SARIF, SBOM and metadata files from the repository | Yes (`.open-axis/sarif/`, `.open-axis/sbom/`, `[project]`) | M4, M5 |
 | Configuration through environment variables | Yes | M1 |
 | Upload limits and remote timeouts | Not applicable: nothing is uploaded | — |
@@ -1980,6 +2461,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 | Five architecture sub-characteristics with recursive, volume-weighted aggregation | Yes | M3 |
 | Benchmarked architecture ratings | Equivalent: published 4-star limits, open benchmark | M3, M7 |
 | Utility role, detected by name and configurable | Yes | M3 |
+| File roles (component, hook, style, logic, adapter, types), mixed directories and modules, file name casing | Yes, JavaScript and TypeScript ([§9.2.9](#929-file-roles)) | M3 |
 | Undesirable dependency rules with type and direction | Yes, plus layers | M3 |
 | Automatic cyclic dependency flagging | Yes | M3 |
 | Manual corrections: add and remove dependencies, merge data stores, flatten directories, groups | Yes | M3 |
@@ -2057,10 +2539,12 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 |---|---|---|
 | MCP server | Yes, local stdio, no token ([§12.6](#126-mcp-server)) | M2 |
 | Restricting the exposed tools | Yes (`open-axis mcp --tools`) | M2 |
+| One server for several repositories, for chat apps | Yes (`open-axis mcp --roots`, `list_repositories`, a Claude Desktop extension) | 0.11.0 |
 | `guardrails_quality_check`, `check_changes`, `get_finding`, `update_finding` | Yes | M2 |
 | `maintainability_get_ratings`, `maintainability_get_findings` | Yes | M2 |
 | `architecture_get_internal`, `architecture_get_external_deps`, `architecture_get_worst_dirs`, `architecture_get_findings` | Yes | M3 |
 | Split proposals for loose files (`architecture split`, `architecture_get_split_proposal`) | Yes, Open Axis's own | 0.10.0 |
+| Proposed layers (`architecture propose-layers`, `architecture_get_layer_proposal`) | Yes, Open Axis's own | 0.13.0 |
 | `security_get_findings`, `reliability_get_findings` | Yes | M4 |
 | `opensource_get_risks`, `opensource_get_vulnerabilities` | Yes | M5 |
 | Skills `setup`, `change-feedback`, `diagnose`, `autofix` | Yes ([§12.7](#127-plugin-skills-and-agents)) | M2 |
@@ -2096,18 +2580,20 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 ### B.1 Stop hook report to the agent
 
 ```text
-open-axis: failed. maintainability worsened (changed code 4.1 → 3.2, objective 3.5)
-model: open-axis-2026.1, base: origin/main
+open-axis: failed (base origin/main, model open-axis-2026.1)
+  maintainability  worsened: changed code 4.1 → 3.2, objective 3.5
+  security         achieved: no introduced findings
+  open-source      achieved: no added or upgraded packages
 
 1. src/checkout/discounts.py:88 apply_discount
    unit complexity 14 (was 6), guideline ≤ 5 [worsened, medium]
    Extract branches into well-named units, return early, or replace conditionals with a lookup or polymorphism.
 2. src/checkout/discounts.py:131
-   A block of 9 lines occurs 2 times across components (9 redundant lines). [introduced, low]
+   A block of 9 lines occurs 2 times across components (9 redundant lines). Also at src/orders/totals.py:40. [introduced, low]
    Extract the shared code into one unit and call it from every place that duplicated it.
 3. src/checkout/api.py:22 -> src/db/models.py
-   new dependency checkout -> db bypasses the entry modules of db [BYPASSED_GATEWAY, low]
-   Depend on the component through its entry modules instead of its internals.
+   A dependency on a module behind another component's entry modules: component src/checkout on src/db, 0 → 1 references. [introduced, low]
+   Call the component through its entry modules; if the entry modules lack what you need, extend them rather than reaching past them.
 
 Fix the cause. Do not split code arbitrarily, suppress rules, or change tests to make findings
 disappear. If you leave a finding, say why.

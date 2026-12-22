@@ -37,6 +37,30 @@ SEVERITY_OBJECTIVES = (
     "open_source_max_license_risk",
     "open_source_max_freshness_risk",
 )
+# Imports that make a module do I/O (SPEC §9.2.9): the file system and network of Node, HTTP
+# clients, database drivers and clients, cloud SDKs, and a module named as an API client or a
+# database (`../lib/api`, `@acme/db`). ORMs whose imports mostly declare a schema are not on it.
+# The roles Open Axis gives files itself (SPEC §9.2.9); `roles.define` adds more. An architecture
+# rule may name these and the defined ones.
+BUILTIN_ROLES = (
+    "component",
+    "hook",
+    "style",
+    "logic",
+    "types",
+    "adapter",
+    "test",
+    "story",
+    "i18n",
+)
+ROLE_IO_MODULES = (
+    r"^(node:)?(fs|fs/promises|http|https|http2|net|dgram|tls|dns|child_process)$",
+    r"^(axios|ky|got|node-fetch|cross-fetch|isomorphic-fetch|undici|superagent|ofetch)$",
+    r"^(pg|postgres|mysql2?|sqlite3|better-sqlite3|mongodb|redis|ioredis|knex)$",
+    r"^(@prisma/client|@supabase/supabase-js|firebase|@aws-sdk|@google-cloud)(/|$)",
+    r"(^|/)(api|api-client|apiClient|http|http-client|httpClient|db|database)(/index)?"
+    r"(\.[cm]?[jt]sx?)?$",
+)
 _LEVELS = ("none", "information", "low", "medium", "high", "critical")
 
 DEFAULTS: dict[str, Any] = {
@@ -63,7 +87,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "maintainability": {"component_depth": 1},
     "architecture": {
-        "utility": ["(^|/)(common|core|shared|utils?|libs?|helpers?|framework)(/|$)"],
+        "utility": ["(^|/)(common|shared|utils?|libs?|helpers?|framework)(/|$)"],
         "rules": [],
         "layers": [],
         "components": [],
@@ -74,6 +98,13 @@ DEFAULTS: dict[str, Any] = {
         "merge_data_stores": [],
         "history_months": 12,
         "process_metrics": True,
+    },
+    "roles": {
+        "min_files": 6,
+        "min_minority": 2,
+        "neutral": ["types", "test", "story", "i18n"],
+        "io_modules": list(ROLE_IO_MODULES),
+        "define": [],
     },
     "security": {
         "model": "owasp-top10-2021",
@@ -99,6 +130,7 @@ DEFAULTS: dict[str, Any] = {
         "source": "all",
         "sbom": [],
         "transitive": False,
+        "transitive_vulnerabilities": True,
         "license_policy": "default",
         "blocklist": [],
         "exclude": [],
@@ -107,12 +139,14 @@ DEFAULTS: dict[str, Any] = {
     "agent": {
         "enabled": True,
         "mode": "continue-once",
+        "models": ["maintainability", "security", "open-source"],
         "max_findings": 10,
         "budget_seconds": 20,
         "post_edit": False,
         "report_touched": False,
         "session_context": False,
         "code_breakdown": True,
+        "mixed_roles": True,
         "nudges": {
             "guardrails": True,
             "architecture_explorer": True,
@@ -138,6 +172,7 @@ _TABLE_LISTS = {
     ("architecture", "remove_dependencies"),
     ("architecture", "merge_data_stores"),
     ("open_source", "exclude"),
+    ("roles", "define"),
 }
 # Lists of gitignore-style globs (SPEC §14, "Pattern syntax").
 _GLOB_LISTS = {
@@ -158,6 +193,7 @@ SECURITY_MODELS = (
     "iso-5055-security",
     "owasp-asvs-4",
 )
+MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
 RELIABILITY_MODELS = ("reliability-top10", "iso-5055-reliability")
 _CHOICES = {
     ("security", "model"): SECURITY_MODELS,
@@ -178,6 +214,7 @@ class Config:
 
     values: Mapping[str, Any]
     source: Path | None
+    sections: frozenset[str] = frozenset()  # the keys that file itself holds, without `extends`
 
     def get(self, section: str, key: str) -> Any:
         return self.values[section][key]
@@ -194,17 +231,36 @@ def load_config(repo: Path, environ: Mapping[str, str] | None = None) -> Config:
         )
     merged = _merge(copy.deepcopy(DEFAULTS), repository)
     _apply_environment(merged, os.environ if environ is None else environ)
-    _check_architecture(merged["architecture"])
+    _check_roles(merged["roles"])
+    defined = (entry["name"] for entry in merged["roles"]["define"])
+    _check_architecture(merged["architecture"], (*BUILTIN_ROLES, *defined))
     _check_sla(merged["security"]["sla_days"])
     _check_open_source(merged["open_source"])
     _check_model_file(merged["security"]["model_file"])
-    return Config(merged, source)
+    _check_agent_models(merged["agent"]["models"])
+    return Config(merged, source, frozenset(raw))
 
 
-_RULE_KEYS = {"from", "to", "type", "bidirectional", "reason"}
+def _check_agent_models(models: list[Any]) -> None:  # Any: values read from TOML
+    unknown = [name for name in models if name not in MODELS]
+    if unknown:
+        raise ConfigError(f"agent.models: unknown model {unknown[0]!r}; use {', '.join(MODELS)}")
 
 
-def _check_architecture(section: Mapping[str, Any]) -> None:
+_RULE_KEYS = {
+    "from",
+    "to",
+    "from_role",
+    "to_role",
+    "to_package",
+    "type",
+    "bidirectional",
+    "reason",
+}
+_RULE_PATTERNS = {"from", "to", "to_package"}
+
+
+def _check_architecture(section: Mapping[str, Any], roles: tuple[str, ...]) -> None:
     """Regular expressions compile, rules are well formed and the history period is positive,
     so a mistake fails as a configuration error with the key named, not later (SPEC §14)."""
     for index, pattern in enumerate(section["utility"]):
@@ -213,12 +269,48 @@ def _check_architecture(section: Mapping[str, Any]) -> None:
         _regex(f"architecture.layers[{index}]", pattern)
     for index, rule in enumerate(section["rules"]):
         _check_rule(f"architecture.rules[{index}]", rule)
+        _check_rule_roles(f"architecture.rules[{index}]", rule, roles)
     _check_defined(section)
     for index, merge in enumerate(section["merge_data_stores"]):
         _check_merge(f"architecture.merge_data_stores[{index}]", merge)
     months = section["history_months"]
     if isinstance(months, bool) or not isinstance(months, int) or months < 1:
         raise ConfigError("architecture.history_months: expected a whole number of at least 1")
+
+
+def _check_roles(section: Mapping[str, Any]) -> None:
+    """Sizes are whole numbers, I/O patterns compile and defined roles are well formed
+    (SPEC §9.2.9)."""
+    for key in ("min_files", "min_minority"):
+        _at_least_one(f"roles.{key}", section[key])
+    for index, pattern in enumerate(section["io_modules"]):
+        _regex(f"roles.io_modules[{index}]", pattern)
+    for index, entry in enumerate(section["define"]):
+        _check_role(f"roles.define[{index}]", entry)
+
+
+def _at_least_one(where: str, value: Any) -> None:  # Any: a value read from TOML
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ConfigError(f"{where}: expected a whole number of at least 1")
+
+
+_ROLE_KEYS = {"name", "include", "exclude", "side"}
+_ROLE_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
+ROLE_SIDES = ("view", "model", "neutral")
+
+
+def _check_role(where: str, entry: Mapping[str, Any]) -> None:  # Any: values read from TOML
+    unknown = set(entry) - _ROLE_KEYS
+    if unknown:
+        raise ConfigError(f"{where}: unknown key {sorted(unknown)[0]!r}")
+    name = entry.get("name")
+    if not isinstance(name, str) or not _ROLE_NAME.match(name):
+        raise ConfigError(f"{where}.name: expected a lower-case name, such as model or page")
+    if entry.get("side", "view") not in ROLE_SIDES:
+        raise ConfigError(f"{where}.side: expected one of {', '.join(ROLE_SIDES)}")
+    _check_globs(f"{where}.include", entry.get("include"))
+    if entry.get("exclude", []) != []:
+        _check_globs(f"{where}.exclude", entry["exclude"])
 
 
 _DEFINED_KEYS = {"name", "include", "exclude"}
@@ -329,35 +421,90 @@ def _check_open_source(section: Mapping[str, Any]) -> None:
         _check_exclusion(f"open_source.exclude[{index}]", entry)
 
 
-def _check_exclusion(where: str, entry: Any) -> None:
+def _check_exclusion(where: str, entry: Any) -> None:  # Any: a value read from TOML
+    """An open-source exclusion: known keys, a reason, and at least one non-empty selector."""
     if not isinstance(entry, dict):
         raise ConfigError(f"{where}: expected a table such as {{ purl = ..., reason = ... }}")
+    for check in _EXCLUSION_CHECKS:
+        check(where, entry)
+
+
+def _exclusion_keys(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     unknown = set(entry) - {*_EXCLUDE_SELECTORS, "reason"}
     if unknown:
         raise ConfigError(f"{where}: unknown key {sorted(unknown)[0]!r}")
+
+
+def _exclusion_reason(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     if not isinstance(entry.get("reason"), str) or not entry["reason"].strip():
         raise ConfigError(f"{where}.reason: every exclusion needs a reason")
+
+
+def _exclusion_selected(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     if not any(key in entry for key in _EXCLUDE_SELECTORS):
         raise ConfigError(f"{where}: name a purl, path, advisory, license or dimension")
+
+
+def _exclusion_strings(where: str, entry: dict[str, Any]) -> None:  # Any: values read from TOML
     if not all(isinstance(entry.get(key, ""), str) for key in _EXCLUDE_SELECTORS):
         raise ConfigError(f"{where}: selectors are strings")
+
+
+def _exclusion_not_empty(where: str, entry: dict[str, Any]) -> None:  # Any: values from TOML
     empty = [key for key in _EXCLUDE_SELECTORS if key in entry and not entry[key].strip()]
     if empty:
         raise ConfigError(f"{where}.{empty[0]}: an empty selector would match everything")
+
+
+def _exclusion_dimension(where: str, entry: dict[str, Any]) -> None:  # Any: values from TOML
     if entry.get("dimension", "vulnerability") not in OPEN_SOURCE_DIMENSIONS:
         raise ConfigError(f"{where}.dimension: one of {', '.join(OPEN_SOURCE_DIMENSIONS)}")
+
+
+# In this order: the first check that fails names the problem.
+_EXCLUSION_CHECKS = (
+    _exclusion_keys,
+    _exclusion_reason,
+    _exclusion_selected,
+    _exclusion_strings,
+    _exclusion_not_empty,
+    _exclusion_dimension,
+)
 
 
 def _check_rule(where: str, rule: Mapping[str, Any]) -> None:
     unknown = set(rule) - _RULE_KEYS
     if unknown:
         raise ConfigError(f"{where}: unknown key {sorted(unknown)[0]!r}")
-    for key in ("from", "to"):
-        _regex(f"{where}.{key}", rule.get(key))
+    for key in sorted(_RULE_PATTERNS & set(rule)):
+        _regex(f"{where}.{key}", rule[key])
+    _check_rule_ends(where, rule)
     if rule.get("type", "CODE_CALL") != "CODE_CALL":
         raise ConfigError(f"{where}.type: only CODE_CALL dependencies are measured yet")
     if not isinstance(rule.get("bidirectional", False), bool):
         raise ConfigError(f"{where}.bidirectional: expected true or false")
+
+
+def _check_rule_ends(where: str, rule: Mapping[str, Any]) -> None:  # Any: values read from TOML
+    """A rule names where a dependency starts and one kind of end: modules or a package."""
+    starts = bool({"from", "from_role"} & set(rule))
+    on_modules, on_package = bool({"to", "to_role"} & set(rule)), "to_package" in rule
+    if not starts or on_modules == on_package:
+        raise ConfigError(
+            f"{where}: needs `from` or `from_role`, and either `to` or `to_role` or `to_package`"
+        )
+    if on_package and rule.get("bidirectional") is True:
+        raise ConfigError(f"{where}.bidirectional: a rule on a package goes one way")
+
+
+def _check_rule_roles(where: str, rule: Mapping[str, Any], roles: tuple[str, ...]) -> None:
+    """The roles a rule names exist: built in, or defined in `roles.define`."""
+    for key in ("from_role", "to_role"):
+        if key in rule and rule[key] not in roles:
+            expected = ", ".join(sorted(roles))
+            raise ConfigError(
+                f"{where}.{key}: unknown role {rule[key]!r}; expected one of {expected}"
+            )
 
 
 def _regex(where: str, pattern: Any) -> None:
@@ -384,8 +531,12 @@ def _read_repository_config(repo: Path) -> tuple[dict[str, Any], Path | None]:
 def _parse(path: Path) -> dict[str, Any]:
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as error:
+        raise ConfigError(f"{path.name}: not UTF-8 text (byte {error.start})") from error
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path.name}: {error}") from error
+    except RecursionError as error:
+        raise ConfigError(f"{path.name}: nested too deeply") from error
 
 
 def _resolve_extends(repo: Path, raw: dict[str, Any], depth: int) -> dict[str, Any]:

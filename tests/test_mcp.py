@@ -94,6 +94,7 @@ def test_tools_are_listed_with_schemas(git_repo: GitRepo) -> None:
         "architecture_get_worst_dirs",
         "architecture_get_findings",
         "architecture_get_split_proposal",
+        "architecture_get_layer_proposal",
         "opensource_get_risks",
         "opensource_get_vulnerabilities",
     ]
@@ -149,7 +150,9 @@ def test_ratings_findings_and_triage_round_trip(git_repo: GitRepo) -> None:
     assert "python" in ratings["structuredContent"]["technologies"]
 
     findings = _call(repo, "maintainability_get_findings", {"system_property": "unit_complexity"})
-    finding_id = findings["structuredContent"]["findings"][0]["id"]
+    content = findings["structuredContent"]
+    assert sum(content["by_severity"].values()) == content["total"]
+    finding_id = content["findings"][0]["id"]
     refused = _call(repo, "update_finding", {"finding_id": finding_id, "status": "ACCEPTED"})
     assert refused["isError"] is True
 
@@ -321,7 +324,7 @@ def test_remarks_reach_agents_only_quoted_and_capped(git_repo: GitRepo) -> None:
     assert remark.startswith('"""')
     assert remark.endswith('"""')
     assert len(remark) <= 1000 + 7
-    assert detail["history"][0]["actor"].endswith("agent:mcp")
+    assert detail["history"][0]["actor"].endswith('agent:mcp"""')
 
 
 def test_triage_records_the_client_as_the_agent_runtime(git_repo: GitRepo) -> None:
@@ -362,7 +365,7 @@ def test_triage_records_the_client_as_the_agent_runtime(git_repo: GitRepo) -> No
     responses = _session(repo, messages)
     assert responses[1]["result"]["isError"] is True
     detail = _call(repo, "get_finding", {"finding_id": finding_id})["structuredContent"]
-    assert detail["history"][0]["actor"].endswith("agent:claude-code")
+    assert detail["history"][0]["actor"].endswith('agent:claude-code"""')
 
 
 def test_check_changes_runs_only_the_requested_models(git_repo: GitRepo) -> None:

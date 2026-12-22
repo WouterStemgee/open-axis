@@ -15,7 +15,7 @@ from open_axis.triage.triage import Decision
 
 GROUPS = ("activity", "tool", "severity", "status", "cwe", "location", "model")
 ACTIVITIES = ("new", "recurring", "resolved")
-_STATUSES = ("RAW", "REFINED", "WILL_FIX", "ACCEPTED", "FALSE_POSITIVE", "FIXED")
+STATUSES = ("RAW", "REFINED", "WILL_FIX", "ACCEPTED", "FALSE_POSITIVE", "FIXED")
 
 
 def fixed_before(decisions: Iterable[Decision]) -> frozenset[str]:
@@ -56,7 +56,7 @@ def grouped(
 
 
 def _order(by: str, key: str) -> tuple[int, str]:
-    ranked = {"severity": SEVERITIES[::-1], "status": _STATUSES, "activity": ACTIVITIES}.get(by)
+    ranked = {"severity": SEVERITIES[::-1], "status": STATUSES, "activity": ACTIVITIES}.get(by)
     if ranked and key in ranked:
         return (ranked.index(key), key)
     return (len(ranked or ()), key)

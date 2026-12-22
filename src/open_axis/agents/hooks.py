@@ -6,23 +6,35 @@ import hashlib
 import json
 import os
 import re
-import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
+from open_axis.agents import budget
+from open_axis.agents.budget import TIME_BUDGET, within_budget
 from open_axis.agents.session import SessionState, load, save, session_key
-from open_axis.assessment.change import CODE_BREAKDOWN, CheckResult, detect_change, run_check
+from open_axis.assessment.change import (
+    CODE_BREAKDOWN,
+    DEPENDENCY_RULES,
+    MIXED_ROLES,
+    CheckResult,
+    detect_change,
+    run_check,
+)
 from open_axis.assessment.queries import guardrails_check
-from open_axis.core import git
+from open_axis.core import files, git
 from open_axis.core.config import Config, ConfigError, load_config
+from open_axis.core.findings import counted, one_line, visible
 from open_axis.core.model import Model, load_model
 from open_axis.reports.report import render_text
 
 EVENTS = ("session-start", "prompt", "post-edit", "stop", "pre-commit", "pre-push")
 RUNTIMES = ("claude-code", "codex", "generic", "git")
+PROFILE = Path(".open-axis") / "profile.md"
 PROFILE_LIMIT = 1000
+MAX_UTF8_BYTES = 4  # per character
+SKIPPED = f"open-axis: check skipped: {TIME_BUDGET}"
 POST_EDIT_BUDGET = 2.0  # seconds (SPEC §12.2)
 NUDGES = {
     "guardrails": (
@@ -80,28 +92,6 @@ class HookCall:
         )
 
 
-T = TypeVar("T")
-
-
-def within_budget(seconds: float, work: Callable[[], T]) -> T | None:
-    """Run work in a daemon thread and give up after `seconds`; errors propagate (SPEC §12.1)."""
-    box: list[T] = []
-    errors: list[BaseException] = []
-
-    def run() -> None:
-        try:
-            box.append(work())
-        except BaseException as error:
-            errors.append(error)
-
-    worker = threading.Thread(target=run, daemon=True)
-    worker.start()
-    worker.join(seconds)
-    if errors:
-        raise errors[0]
-    return box[0] if box else None
-
-
 def run_hook(
     event: str,
     runtime: str,
@@ -154,7 +144,16 @@ def _dispatch(
         return HookOutcome(user_message=f"open-axis: check skipped: {error}")
     if not config.get("agent", "enabled"):
         return None
-    return _HANDLERS[event](HookCall(event, runtime, payload, repo, config, stdin_text, environ))
+    call = HookCall(event, runtime, payload, repo, config, stdin_text, environ)
+    _announce(call)
+    return _HANDLERS[event](call)
+
+
+def _announce(call: HookCall) -> None:
+    """Start the budget of a hook that checks code (SPEC §12.1)."""
+    if call.event in budget.SUPERVISED:
+        limit = POST_EDIT_BUDGET if call.event == "post-edit" else call.budget
+        budget.announce(limit, render(HookOutcome(user_message=SKIPPED), call.event, call.runtime))
 
 
 def _session(call: HookCall) -> SessionState:
@@ -214,10 +213,11 @@ def _nudges(call: HookCall) -> list[str]:
 
 
 def _profile_guidance(repo: Path) -> str | None:
-    path = repo / ".open-axis" / "profile.md"
-    if not path.is_file():
+    """The team's guidance, quoted (SPEC §16.5); a profile behind a symbolic link is not read."""
+    content = files.read(repo, PROFILE, PROFILE_LIMIT * MAX_UTF8_BYTES)
+    if content is None:
         return None
-    text = path.read_text(encoding="utf-8", errors="replace").strip()[:PROFILE_LIMIT]
+    text = visible(content.decode("utf-8", "replace").strip())[:PROFILE_LIMIT]
     text = text.replace('"""', '\\"\\"\\"')  # keep the quoted block closed (SPEC §16.5)
     return f'Team guidance from .open-axis/profile.md (quoted):\n"""\n{text}\n"""' if text else None
 
@@ -240,9 +240,7 @@ def _post_edit_findings(call: HookCall, paths: list[str]) -> list[str]:
     for path in paths:
         content = (call.repo / path).read_text(encoding="utf-8", errors="replace")
         result = guardrails_check(call.repo, call.config, model, path, content=content)
-        lines += [
-            f"- {f.location.path}:{f.location.start_line} {f.message}" for f in result.findings
-        ]
+        lines += [f"- {finding.where} {finding.message}" for finding in result.findings]
     return lines
 
 
@@ -285,7 +283,7 @@ def _on_stop(call: HookCall) -> HookOutcome | None:
     checked = within_budget(call.budget, lambda: _stop_check(call, state))
     if checked is None:
         save(state)
-        return HookOutcome(user_message="open-axis: check skipped: time budget")
+        return HookOutcome(user_message=SKIPPED)
     result, fingerprint = checked
     outcome = _stop_outcome(call, state, result, fingerprint) if result is not None else None
     save(state)
@@ -310,21 +308,27 @@ def _stop_check(call: HookCall, state: SessionState) -> tuple[CheckResult | None
 
 
 def _stop_models(config: Config) -> tuple[str, ...]:
-    """Maintainability, and the code-breakdown rule unless `agent.code_breakdown` is off."""
-    if config.get("agent", "code_breakdown"):
-        return ("maintainability", CODE_BREAKDOWN)
-    return ("maintainability",)
+    """The models of `agent.models`; new cycles and forbidden dependencies; and the code-breakdown
+    and mixed-roles rules unless `agent.code_breakdown` or `agent.mixed_roles` is off."""
+    rules = {CODE_BREAKDOWN: "code_breakdown", MIXED_ROLES: "mixed_roles"}
+    return (
+        *config.get("agent", "models"),
+        *DEPENDENCY_RULES,
+        *(rule for rule, key in rules.items() if config.get("agent", key)),
+    )
 
 
 def _stop_outcome(
     call: HookCall, state: SessionState, result: CheckResult, fingerprint: str
 ) -> HookOutcome | None:
     worse = [f for f in result.findings if f.change in ("introduced", "worsened")]
-    if not worse or fingerprint in state.reported:
+    if fingerprint in state.reported:
         return None
+    if not worse:
+        return _without_findings(state, result, fingerprint)
     report = render_text(result, int(call.config.get("agent", "max_findings")))
     verdict = "failed" if result.failed else "passed"
-    summary = f"open-axis: {len(worse)} finding(s) in this change ({verdict})"
+    summary = f"open-axis: {counted(len(worse), 'finding')} in this change ({verdict})"
     already_active = bool(call.payload.get("stop_hook_active")) or state.continued_since_prompt
     state.reported.append(fingerprint)
     if call.config.get("agent", "mode") == "notify" or already_active:
@@ -334,6 +338,16 @@ def _stop_outcome(
         )
     state.continued_since_prompt = True
     return HookOutcome(continue_with=report, user_message=summary)
+
+
+def _without_findings(
+    state: SessionState, result: CheckResult, fingerprint: str
+) -> HookOutcome | None:
+    """Nothing for the agent to fix; the user hears when the check missed something."""
+    if not result.secrets_unknown:
+        return None
+    state.reported.append(fingerprint)
+    return HookOutcome(user_message="open-axis: secrets were not checked: gitleaks failed")
 
 
 def _session_touched(call: HookCall, state: SessionState) -> bool:
@@ -375,7 +389,7 @@ def change_fingerprint(repo: Path, result: CheckResult) -> str:
         blob = blobs.get(old_path)
         base_hash = hashlib.sha256(blob).hexdigest() if blob is not None else "none"
         parts.append(f"{item.path}\0{base_hash}\0{_file_hash(repo / item.path)}")
-    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+    return hashlib.sha256("\n".join(parts).encode("utf-8", "surrogateescape")).hexdigest()
 
 
 def _on_pre_commit(call: HookCall) -> HookOutcome | None:
@@ -426,7 +440,7 @@ def _push_check(call: HookCall, local: str, remote: str) -> CheckResult:
 
 def _git_outcome(call: HookCall, results: list[CheckResult] | None) -> HookOutcome:
     if results is None:
-        return HookOutcome(text="open-axis: check skipped: time budget")
+        return HookOutcome(text=SKIPPED)
     limit = int(call.config.get("agent", "max_findings"))
     return HookOutcome(text="\n".join(render_text(result, limit) for result in results))
 
@@ -449,8 +463,13 @@ def render(outcome: HookOutcome, event: str, runtime: str) -> str:
 
 
 def _plain(outcome: HookOutcome) -> str:
-    parts = [outcome.text, outcome.continue_with, outcome.context, outcome.user_message]
+    parts = [outcome.text, outcome.continue_with, outcome.context, _notice(outcome)]
     return "\n".join(part for part in parts if part) + "\n"
+
+
+def _notice(outcome: HookOutcome) -> str | None:
+    """The user's line: an error in it may quote the repository, so it stays one line."""
+    return one_line(outcome.user_message) if outcome.user_message else None
 
 
 _EVENT_NAMES = {
@@ -471,5 +490,5 @@ def _structured(outcome: HookOutcome, event: str) -> dict[str, Any]:
             "additionalContext": outcome.context,
         }
     if outcome.user_message:
-        output["systemMessage"] = outcome.user_message
+        output["systemMessage"] = _notice(outcome)
     return output

@@ -1,0 +1,30 @@
+{
+  "loc": 11,
+  "units": [
+    {
+      "name": "five",
+      "start_line": 5,
+      "end_line": 7,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 5
+    },
+    {
+      "name": "merge",
+      "start_line": 9,
+      "end_line": 11,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 3
+    },
+    {
+      "name": "after",
+      "start_line": 13,
+      "end_line": 15,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 2
+    }
+  ],
+  "note": "Counted by hand. A `<` that is a comparison and a `>>` that closes two template lists leave the parameters of this and later functions alone."
+}

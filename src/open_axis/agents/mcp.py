@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from open_axis import __version__
+from open_axis.core import git
 from open_axis.core.config import ConfigError
 
 MODERN_VERSIONS = ("2026-07-28",)
@@ -152,6 +153,7 @@ class Server:
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             raise _InvalidParamsError("arguments must be an object")
+        git.forget()  # repositories may have changed since the last call
         try:
             return _tool_result(tool.handler(arguments), is_error=False)
         except (ToolError, ConfigError) as error:
@@ -253,7 +255,8 @@ def repository_server(repo: Path | None, allowed: set[str] | None = None) -> Ser
         return Server(
             [],
             "Open Axis: the working directory is not a git repository, so there is nothing "
-            "to measure.",
+            "to measure. Start the server with --roots to serve the repositories below "
+            "chosen folders.",
         )
 
     instructions = (

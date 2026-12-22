@@ -1,4 +1,5 @@
-"""Read-only git plumbing. Open Axis never fetches, checks out or writes repository state."""
+"""Read-only git plumbing. Open Axis never fetches, checks out or writes repository state, and
+runs no program a repository configures (`git_process`)."""
 
 from __future__ import annotations
 
@@ -6,7 +7,6 @@ import atexit
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -14,21 +14,26 @@ from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 
+from open_axis.core import git_process
+from open_axis.core.git_process import run as _git
+
+GitError = git_process.GitError
+PartialCloneError = git_process.PartialCloneError
 _BASE_CANDIDATES = ("origin/main", "origin/master", "main", "master")
-_BATCH_HEADER_FIELDS = 3  # "<object id> <type> <size>"
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
-# Diffs must look the same whatever the user's git configuration says.
-_DIFF_OPTIONS = ("--no-color", "--no-ext-diff", "--no-textconv", "-M50%")
-_GLOBAL_OPTIONS = ("--literal-pathspecs", "-c", "core.quotePath=false", "-c", "color.ui=never")
-
-
-class PartialCloneError(RuntimeError):
-    """A partial clone that git could only read by downloading objects. Not a `GitError`, so no
-    caller takes it for a missing revision."""
-
-
-class GitError(RuntimeError):
-    """A git command failed."""
+BATCH_HEADER_FIELDS = 3  # "<object id> <type> <size>"
+_HUNK = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+# Diffs must look the same whatever the git configuration and the repository's attributes say
+# (`--text`: an attribute can call a source file binary). Git does not look for uncommitted
+# changes inside a submodule: it would run programs that the submodule configures.
+_DIFF_OPTIONS = (
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--text",
+    "--ignore-submodules=dirty",
+    "--submodule=short",
+    "-M50%",
+)
 
 
 class BaseRefError(ValueError):
@@ -78,31 +83,15 @@ class Diff:
         return ["--cached", base] if self.staged else [base]
 
 
-# Git never fetches missing objects of a partial clone on Open Axis's behalf: reading a revision
-# stays local (SPEC §16.2). A git without the switch refuses to run in a partial clone.
-OFFLINE = {"GIT_NO_LAZY_FETCH": "1"}
-
-
-def _git(
-    repo: Path, *args: str, env: Mapping[str, str] | None = None, stdin: bytes | None = None
-) -> bytes:
-    _refuse_lazy_fetch(str(repo))
-    environment = {**os.environ, **OFFLINE, **(env or {})}
-    result = subprocess.run(
-        ["git", *_GLOBAL_OPTIONS, "-C", str(repo), *args],
-        capture_output=True,
-        check=False,
-        env=environment,
-        input=stdin,
-    )
-    if result.returncode != 0:
-        message = result.stderr.decode("utf-8", "replace").strip()
-        raise GitError(f"git {' '.join(args)}: {message}")
-    return result.stdout
-
-
 def _text(repo: Path, *args: str, env: Mapping[str, str] | None = None) -> str:
     return _git(repo, *args, env=env).decode("utf-8", "replace")
+
+
+def _fields(repo: Path, *args: str, env: Mapping[str, str] | None = None) -> list[str]:
+    """The NUL-separated fields of a command that prints paths. Bytes that are not UTF-8 stay
+    recoverable, so git and the file system find the file again under its own name."""
+    output = _git(repo, *args, env=env).decode("utf-8", "surrogateescape")
+    return [field for field in output.split("\0") if field]
 
 
 def repo_root(path: Path) -> Path | None:
@@ -129,6 +118,15 @@ def committed_at(repo: Path, rev: str = "HEAD") -> str | None:
     return _text(repo, "log", "-1", "--format=%cI", rev).strip() or None
 
 
+def first_added(repo: Path, paths: tuple[str, ...], rev: str = "HEAD") -> int | None:
+    """The committer time (Unix seconds) of the oldest commit in a revision's history that added
+    one of `paths` (a file, or any file below a directory), or ``None`` when none did."""
+    if not rev_exists(repo, rev):
+        return None
+    times = _text(repo, "log", "--diff-filter=A", "--format=%ct", rev, "--", *paths).split()
+    return min((int(seconds) for seconds in times), default=None)
+
+
 def root_commit(repo: Path, rev: str = "HEAD") -> str | None:
     """The first root commit of a revision's history (the oldest commit without parents, by
     hash order when there are several): it identifies the repository across clones."""
@@ -146,7 +144,7 @@ def line_times(repo: Path, path: str, lines: list[int]) -> dict[int, int]:
         return {}
     ranges = [argument for line in wanted for argument in ("-L", f"{line},{line}")]
     try:
-        output = _text(repo, "blame", "--porcelain", *ranges, "--", path)
+        output = _text(repo, "blame", "--no-textconv", "--porcelain", *ranges, "--", path)
     except (GitError, OSError):
         return {}
     times: dict[int, int] = {}
@@ -167,68 +165,31 @@ def line_times(repo: Path, path: str, lines: list[int]) -> dict[int, int]:
 _BLAME_HEADER = re.compile(r"^([0-9a-f]{40}) \d+ (\d+)")
 
 
-@cache
-def _refuse_lazy_fetch(repo: str) -> None:
-    """In a partial clone, a git that cannot switch lazy fetching off would download missing
-    objects to read them: refuse instead."""
-    if _is_partial(repo) and not _can_stay_offline():
-        raise PartialCloneError(
-            "this is a partial clone, and this git cannot read it without downloading missing "
-            "objects (git --no-lazy-fetch is not supported); upgrade git, or analyse a full clone"
-        )
-
-
-def _is_partial(repo: str) -> bool:
-    """A partial clone: a promisor remote, `extensions.partialClone`, or promisor packs."""
-    config = subprocess.run(
-        [
-            "git",
-            "-C",
-            repo,
-            "config",
-            "--get-regexp",
-            r"^(extensions\.partialclone|remote\..*\.promisor)$",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    for line in config.stdout.splitlines():
-        key, _, value = line.partition(" ")
-        if key.endswith(".promisor") and value.strip().lower() in ("true", "yes", "on", "1"):
-            return True
-        if key == "extensions.partialclone" and value.strip():
-            return True
-    common = subprocess.run(
-        ["git", "-C", repo, "rev-parse", "--git-common-dir"],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.strip()
-    packs = (Path(repo) / common / "objects" / "pack") if common else None
-    return packs is not None and packs.is_dir() and any(packs.glob("*.promisor"))
-
-
-@cache
-def _can_stay_offline() -> bool:
-    """Whether git supports switching lazy fetching off (`--no-lazy-fetch`, `GIT_NO_LAZY_FETCH`)."""
-    probe = subprocess.run(["git", "--no-lazy-fetch", "version"], capture_output=True, check=False)
-    return probe.returncode == 0
-
-
 def is_ignored(repo: Path, path: str) -> bool:
     """Whether git ignores an untracked path (tracked files are never ignored). `check-ignore`
-    takes plain paths, so it runs without the global `--literal-pathspecs`."""
+    takes plain paths and refuses to run with literal pathspecs."""
     try:
-        result = subprocess.run(
-            ["git", "-C", str(repo), "check-ignore", "-q", "--", path],
-            capture_output=True,
-            check=False,
-            env={**os.environ, **OFFLINE},
-        )
-    except OSError:
+        _git(repo, "check-ignore", "-q", "--", path, env={"GIT_LITERAL_PATHSPECS": "0"})
+    except (GitError, OSError):
         return False
-    return result.returncode == 0
+    return True
+
+
+def forget() -> None:
+    """Read again what is kept about repositories: a long-running server calls this before each
+    request, since their configuration and worktrees may have changed."""
+    git_process.forget()
+    worktrees.cache_clear()
+
+
+@cache
+def worktrees(repo: Path) -> tuple[Path, ...]:
+    """The root of every working tree of the repository: this one, the main one and the linked
+    ones."""
+    listed = _git(repo, "worktree", "list", "--porcelain").splitlines()
+    prefix = b"worktree "
+    others = [os.fsdecode(line[len(prefix) :]) for line in listed if line.startswith(prefix)]
+    return (repo, *(Path(path) for path in others))
 
 
 def head(repo: Path) -> str | None:
@@ -256,7 +217,12 @@ def resolve_base_ref(repo: Path, configured: str | None) -> str | None:
     """Resolve the base branch (SPEC §7.1). An explicit base that does not exist is an error."""
     if configured:
         if not rev_exists(repo, configured):
-            raise BaseRefError(f"base branch not found: {configured}")
+            remote = f"origin/{configured}"
+            option = f"--base {remote}" if rev_exists(repo, remote) else "another --base"
+            raise BaseRefError(
+                f"base branch not found: {configured}. Fetch it, pass {option}, or set "
+                "project.base in open-axis.toml."
+            )
         return configured
     remote_default = default_remote_branch(repo)
     candidates = ([remote_default] if remote_default else []) + list(_BASE_CANDIDATES)
@@ -266,7 +232,8 @@ def resolve_base_ref(repo: Path, configured: str | None) -> str | None:
 def has_uncommitted_changes(repo: Path) -> bool:
     """Whether the working tree or the index differ from `HEAD`, untracked files included;
     Open Axis's own `.open-axis/` folder (snapshots, reports) does not count."""
-    lines = _text(repo, "status", "--porcelain", "--untracked-files=normal").splitlines()
+    options = ("--untracked-files=normal", "--ignore-submodules=dirty")
+    lines = _text(repo, "status", "--porcelain", *options).splitlines()
     return any(line.strip() and not _own_output(line) for line in lines)
 
 
@@ -306,21 +273,21 @@ def merge_base(repo: Path, ref: str, tip: str = "HEAD") -> str | None:
 
 def list_files(repo: Path, *, staged: bool = False) -> list[str]:
     """Return tracked and untracked, non-ignored files (only the index when ``staged``)."""
-    args = ["ls-files", "--cached", "-z"]
-    if not staged:
-        args[2:2] = ["--others", "--exclude-standard"]
-    return sorted({path for path in _text(repo, *args).split("\0") if path})
+    tracked = _fields(repo, "ls-files", "--cached", "-z")
+    return sorted({*tracked, *([] if staged else _untracked(repo))})
 
 
 def _untracked(repo: Path) -> list[str]:
-    output = _text(repo, "ls-files", "--others", "--exclude-standard", "-z")
-    return [path for path in output.split("\0") if path]
+    """Untracked files that git does not ignore. A folder (its name ends in a slash) is a nested
+    repository: its files belong to that repository."""
+    listed = _fields(repo, "ls-files", "--others", "--exclude-standard", "-z")
+    return [path for path in listed if not path.endswith("/")]
 
 
 def list_tree(repo: Path, rev: str) -> dict[str, int]:
     """Return the files (blobs) in a commit's tree with their sizes; submodules are left out."""
     sizes = {}
-    for entry in _text(repo, "ls-tree", "-r", "-l", "-z", rev).split("\0"):
+    for entry in _fields(repo, "ls-tree", "-r", "-l", "-z", rev):
         info, _, path = entry.partition("\t")
         fields = info.split()
         if path and fields[1] == "blob":
@@ -352,7 +319,7 @@ def read_blobs(repo: Path, rev: str, paths: list[str]) -> dict[str, bytes]:
 
 
 def _batch(repo: Path, rev: str, paths: list[str]) -> bytes:
-    request = "".join(f"{rev}:{path}\n" for path in paths).encode()
+    request = "".join(f"{rev}:{path}\n" for path in paths).encode("utf-8", "surrogateescape")
     return _git(repo, "cat-file", "--batch", stdin=request)
 
 
@@ -363,7 +330,7 @@ def _parse_batch(output: bytes, paths: list[str]) -> dict[str, bytes]:
         header_end = output.index(b"\n", offset)
         header = output[offset:header_end].split()
         offset = header_end + 1
-        if len(header) != _BATCH_HEADER_FIELDS:
+        if len(header) != BATCH_HEADER_FIELDS:
             continue  # "<name> missing" or "<name> ambiguous": no payload follows
         size = int(header[2])
         if header[1] == b"blob":
@@ -376,18 +343,17 @@ def _parse_batch(output: bytes, paths: list[str]) -> dict[str, bytes]:
 def diff_session(repo: Path, *, staged: bool) -> Iterator[Diff]:
     """Prepare diffs of the working side against a base.
 
-    For the working tree, untracked files are added to a temporary copy of the index as
-    intent-to-add entries, so git detects renames to them and reports them as added. The
-    repository's own index is never touched.
+    For the working tree git gets a temporary copy of the index: `git diff` refreshes the index
+    it reads, and the repository's own is never touched. Untracked files are added to the copy as
+    intent-to-add entries, so git detects renames to them and reports them as added.
     """
-    untracked = [] if staged else _untracked(repo)
-    if not untracked:
-        yield Diff(staged=staged)
+    if staged:
+        yield Diff(staged=True)
         return
     directory = Path(tempfile.mkdtemp(prefix="open-axis-index-"))
     _TEMPORARY.add(directory)
     try:
-        yield Diff(staged=False, env=_intent_index(repo, directory, untracked))
+        yield Diff(staged=False, env=_intent_index(repo, directory))
     finally:
         shutil.rmtree(directory, ignore_errors=True)
         _TEMPORARY.discard(directory)
@@ -404,25 +370,31 @@ def _remove_temporary() -> None:
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def _intent_index(repo: Path, directory: Path, untracked: list[str]) -> dict[str, str]:
+def _intent_index(repo: Path, directory: Path) -> dict[str, str]:
     index = directory / "index"
     git_path = _text(repo, "rev-parse", "--path-format=absolute", "--git-path", "index").strip()
     if Path(git_path).is_file():
-        shutil.copyfile(git_path, index)
+        # With its timestamp: git reads a file again when it is as new as the index, because an
+        # edit in the second of a commit can leave its size and time as they were.
+        shutil.copy2(git_path, index)
     env = {"GIT_INDEX_FILE": str(index)}
-    _git(repo, "add", "--intent-to-add", "--", *untracked, env=env)
+    untracked = _untracked(repo)
+    if not untracked:
+        return env
+    paths = "\0".join(untracked).encode("utf-8", "surrogateescape")
+    options = ("--pathspec-from-file=-", "--pathspec-file-nul")
+    _git(repo, "add", "--intent-to-add", *options, env=env, stdin=paths)
     return env
 
 
 def changed_files(repo: Path, base: str, diff: Diff) -> list[FileChange]:
     """List files that differ between ``base`` and the working tree (or the index)."""
     args = ["diff", "--name-status", "-z", *_DIFF_OPTIONS, *diff.target(base)]
-    changes = _parse_name_status(_text(repo, *args, env=diff.env))
+    changes = _parse_name_status(_fields(repo, *args, env=diff.env))
     return sorted(changes, key=lambda change: change.path)
 
 
-def _parse_name_status(output: str) -> list[FileChange]:
-    fields = [field for field in output.split("\0") if field]
+def _parse_name_status(fields: list[str]) -> list[FileChange]:
     changes: list[FileChange] = []
     index = 0
     while index < len(fields):
@@ -441,16 +413,25 @@ def _parse_name_status(output: str) -> list[FileChange]:
     return changes
 
 
-def changed_lines(repo: Path, base: str, change: FileChange, diff: Diff) -> set[int]:
-    """The added or modified lines of a changed file, and the neighbours of deleted lines."""
+def changed_lines(repo: Path, base: str, change: FileChange, diff: Diff) -> set[int] | None:
+    """The added or modified lines of a changed file, and the neighbours of deleted lines.
+    ``None``, every line, when the content changed and git does not say where."""
     args = ["diff", "-U0", "--inter-hunk-context=0", *_DIFF_OPTIONS, *diff.target(base)]
     paths = [change.base_path, change.path] if change.base_path else [change.path]
-    return _hunk_lines(_text(repo, *args, "--", *paths, env=diff.env))
+    output = _git(repo, *args, "--", *paths, env=diff.env)
+    lines = _hunk_lines(output)
+    return lines if lines or _same_content(output) else None
 
 
-def _hunk_lines(diff: str) -> set[int]:
+def _same_content(patch: bytes) -> bool:
+    """Whether a patch without hunks is only a rename or a change of file mode: git names the two
+    versions on an `index` line when the content differs."""
+    return patch.startswith(b"diff --git ") and b"\nindex " not in patch
+
+
+def _hunk_lines(patch: bytes) -> set[int]:
     lines: set[int] = set()
-    for match in _HUNK.finditer(diff):
+    for match in _HUNK.finditer(patch):
         start = int(match.group(1))
         count = int(match.group(2)) if match.group(2) is not None else 1
         # A pure deletion ("+start,0") removed lines after line ``start``: mark both neighbours.

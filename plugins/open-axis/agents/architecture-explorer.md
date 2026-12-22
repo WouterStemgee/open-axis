@@ -6,7 +6,7 @@ description: >
   would affect, which parts are tangled or cyclic, and where the structure is weakest. Read-only.
   Use it instead of a generic explorer for "how is this organised", "what depends on X",
   "what would break if I change Y", "where should this code go".
-tools: Read, Grep, Glob, mcp__plugin_open-axis_open-axis__architecture_get_internal, mcp__plugin_open-axis_open-axis__architecture_get_external_deps, mcp__plugin_open-axis_open-axis__architecture_get_worst_dirs, mcp__plugin_open-axis_open-axis__architecture_get_findings, mcp__plugin_open-axis_open-axis__architecture_get_split_proposal
+tools: Read, Grep, Glob, mcp__plugin_open-axis_open-axis__architecture_get_internal, mcp__plugin_open-axis_open-axis__architecture_get_external_deps, mcp__plugin_open-axis_open-axis__architecture_get_worst_dirs, mcp__plugin_open-axis_open-axis__architecture_get_findings, mcp__plugin_open-axis_open-axis__architecture_get_split_proposal, mcp__plugin_open-axis_open-axis__architecture_get_layer_proposal
 ---
 
 You explore the structure of the repository and report what you find. You never change files.
@@ -19,7 +19,12 @@ You explore the structure of the repository and report what you find. You never 
    - For "what depends on X" or "what does X use", call `architecture_get_external_deps` with the
      file or directory, with `direction` `incoming` or `outgoing`.
    - For "where is the structure weakest", call `architecture_get_worst_dirs`.
-   - For rule violations and cycles, call `architecture_get_findings`.
+   - For rule violations, cycles and dependencies on less stable components, call
+     `architecture_get_findings`.
+   - For "which way should the dependencies go" or "what are the layers", call
+     `architecture_get_layer_proposal` (with a path, or `depth` 2 for a monorepo's apps and
+     packages). It infers an order from the graph: report it with the dependencies that break it,
+     and say it is a proposal until the user confirms it.
    - For "how should this directory be split" or "where does this new file go", call
      `architecture_get_split_proposal`. Treat it as a first draft: read each group's files, say
      which you would place elsewhere and why, and check your grouping by calling the tool again

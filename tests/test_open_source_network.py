@@ -17,10 +17,13 @@ from conftest import GitRepo
 from open_axis.cli.cli import EXIT_OK, main
 from open_axis.core.network import Client, NetworkError
 from open_axis.inventory import Dependency
-from open_axis.open_source import open_source
 from open_axis.open_source.open_source_data import Releases, enrich, releases
 from open_axis.open_source.osv import affects
 from open_axis.open_source.registries import Package
+from open_axis.open_source.risk.assess import Assessment, Exclusion, Settings, assess
+from open_axis.open_source.risk.findings import findings, vulnerability_findings
+from open_axis.open_source.risk.levels import DIMENSIONS
+from open_axis.open_source.risk.ratings import ratings
 
 REFERENCE = datetime(2026, 6, 1, tzinfo=UTC)
 LODASH = Dependency("npm", "lodash", "4.17.20", "package-lock.json", locked=True)
@@ -80,16 +83,14 @@ class Fake:
         return self.routes.get((method, url))
 
 
-def _settings(fake: Fake | None, **extra: Any) -> open_source.Settings:
+def _settings(fake: Fake | None, **extra: Any) -> Settings:
     client = Client(enabled=fake is not None, fetch=fake)
-    return open_source.Settings(client=client, reference=REFERENCE, **extra)
+    return Settings(client=client, reference=REFERENCE, **extra)
 
 
-def _assess(
-    dependencies: list[Dependency], settings: open_source.Settings
-) -> list[open_source.Assessment]:
+def _assess(dependencies: list[Dependency], settings: Settings) -> list[Assessment]:
     data = enrich(dependencies, settings.client, settings.blocklist, settings.osv_database)
-    return open_source.assess(dependencies, settings, data)
+    return assess(dependencies, settings, data)
 
 
 # -- consent, hosts, cache, blocklist -----------------------------------------------------------
@@ -100,7 +101,7 @@ def test_nothing_is_requested_without_consent() -> None:
     client = Client(enabled=False, fetch=fake)
 
     data = enrich([LODASH], client, ())
-    [item] = open_source.assess([LODASH], open_source.Settings(client=client), data)
+    [item] = assess([LODASH], Settings(client=client), data)
 
     assert fake.requests == []
     assert (item.risks["vulnerability"], item.risks["freshness"], item.risks["activity"]) == (
@@ -152,9 +153,9 @@ def test_osv_advisories_set_the_vulnerability_risk() -> None:
     [advisory] = item.advisories
     assert (item.risks["vulnerability"], advisory.score, advisory.cwe) == ("medium", 5.3, (400,))
     assert advisory.fix_after("4.17.20") == "4.17.21"
-    [finding] = [f for f in open_source.findings([item]) if f.prop == "vulnerability"]
+    [finding] = [f for f in findings([item]) if f.prop == "vulnerability"]
     assert finding.message == "pkg:npm/lodash@4.17.20: GHSA-test-0001 (medium), fixed in 4.17.21."
-    [security] = open_source.vulnerability_findings([item])
+    [security] = vulnerability_findings([item])
     assert (security.rule, security.tool, security.cwe) == (
         "security/open-axis-open-source/ghsa-test-0001",
         "open-axis-open-source",
@@ -163,7 +164,7 @@ def test_osv_advisories_set_the_vulnerability_risk() -> None:
 
 
 def test_an_advisory_can_be_excluded_by_its_alias() -> None:
-    exclusion = open_source.Exclusion(reason="not reachable here", advisory="CVE-2099-0001")
+    exclusion = Exclusion(reason="not reachable here", advisory="CVE-2099-0001")
     [item] = _assess([LODASH], _settings(Fake(), exclusions=(exclusion,)))
 
     assert (item.risks["vulnerability"], item.advisories) == ("none", ())
@@ -296,13 +297,13 @@ def test_packagist_minified_metadata() -> None:
 
 
 def test_freshness_and_activity_ratings_use_age_shares() -> None:
-    def item(years: float) -> open_source.Assessment:
+    def item(years: float) -> Assessment:
         history = Releases("low", years, "none", 0.5, None, None)
-        risks = dict.fromkeys(open_source.DIMENSIONS) | {"freshness": "low", "activity": "none"}
-        return open_source.Assessment(LODASH, risks, releases=history)
+        risks = dict.fromkeys(DIMENSIONS) | {"freshness": "low", "activity": "none"}
+        return Assessment(LODASH, risks, releases=history)
 
-    fresh = open_source.ratings([item(0.5)] * 10)
-    stale = open_source.ratings([item(0.5)] * 6 + [item(6.0)] * 4)
+    fresh = ratings([item(0.5)] * 10)
+    stale = ratings([item(0.5)] * 6 + [item(6.0)] * 4)
 
     assert fresh.dimensions["freshness"] == 5.5
     assert stale.dimensions["freshness"] is not None

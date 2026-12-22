@@ -12,12 +12,16 @@ from pathlib import Path
 import pytest
 
 from open_axis.agents.hooks import EVENTS, RUNTIMES
+from open_axis.agents.mcp_workspace import workspace_server
+from open_axis.core.config import DEFAULTS, load_config
 
 ROOT = Path(__file__).parent.parent
 PLUGIN = ROOT / "plugins" / "open-axis"
+DESKTOP = ROOT / "plugins" / "open-axis-desktop"
 JSON_FILES = sorted(
     [
         *PLUGIN.rglob("*.json"),
+        *DESKTOP.glob("*.json"),
         *(ROOT / ".claude-plugin").glob("*.json"),
         *(ROOT / ".agents").rglob("*.json"),
     ]
@@ -49,16 +53,52 @@ def test_versions_agree() -> None:
     marketplace = json.loads(
         (ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8")
     )
+    codex = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    desktop = json.loads((DESKTOP / "manifest.json").read_text(encoding="utf-8"))
     launcher = (PLUGIN / "bin" / "open-axis-run").read_text(encoding="utf-8")
     pinned = re.search(r'OPEN_AXIS_PLUGIN_VERSION="([^"]+)"', launcher)
     assert pinned is not None
-    plugin = {manifest["version"], marketplace["plugins"][0]["version"], pinned.group(1)}
+    plugin = {
+        manifest["version"],
+        marketplace["plugins"][0]["version"],
+        codex["version"],
+        desktop["version"],
+        pinned.group(1),
+    }
     assert len(plugin) == 1, plugin
     package = _package_version()
     if ".dev" in package:  # between releases the plugin points at the latest release
         assert _numbers(plugin.pop()) < _numbers(package)
     else:  # a release moves the plugin to its own version (RELEASING.md)
         assert plugin == {package}
+
+
+# `open-axis@v1.2.3` in an install command or a workflow, and `rev: v1.2.3` for pre-commit.
+_PIN = re.compile(r"(?:open-axis@|\brev: )v(\d+\.\d+\.\d+)")
+
+
+def test_the_documentation_pins_the_released_version() -> None:
+    """Every version a reader would copy is the plugin's, so old recipes cannot stay behind
+    (RELEASING.md)."""
+    released = ".".join(map(str, _plugin_version()))
+    documents = [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *PLUGIN.parent.rglob("*.md")]
+    pins = {
+        path.relative_to(ROOT).as_posix(): set(_PIN.findall(path.read_text(encoding="utf-8")))
+        for path in documents
+        if path.name != "CHANGELOG.md"
+    }
+    stale = {path: found for path, found in pins.items() if found - {released}}
+    assert not stale, f"pinned versions other than {released}"
+    assert {"README.md", "docs/agents.md", "docs/ci.md"} <= {path for path in pins if pins[path]}
+
+
+def test_the_configuration_page_shows_valid_configuration(tmp_path: Path) -> None:
+    page = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+    examples = re.findall(r"^```toml\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
+    assert examples
+    for example in examples:
+        (tmp_path / "open-axis.toml").write_text(example, encoding="utf-8")
+        load_config(tmp_path, {})
 
 
 def test_hook_commands_use_known_events_and_runtimes() -> None:
@@ -104,6 +144,34 @@ def test_mcp_servers_run_the_installed_engine_without_downloading() -> None:
         server = json.loads((PLUGIN / name).read_text(encoding="utf-8"))["mcpServers"]["open-axis"]
         assert server["command"] == "open-axis"
         assert server["args"][-1] == "mcp"
+
+
+def test_the_desktop_extension_serves_the_chosen_folders_with_the_installed_engine() -> None:
+    """Claude Desktop starts the engine the user installed, in workspace mode (ADR 0020)."""
+    manifest = json.loads((DESKTOP / "manifest.json").read_text(encoding="utf-8"))
+    server = manifest["server"]
+    assert server["type"] == "binary"
+    assert server["mcp_config"]["command"] == "${user_config.engine}"
+    assert server["mcp_config"]["args"] == ["mcp", "--roots", "${user_config.roots}"]
+    roots = manifest["user_config"]["roots"]
+    assert (roots["type"], roots["multiple"], roots["required"]) == ("directory", True, True)
+    engine = manifest["user_config"]["engine"]
+    assert (engine["type"], engine["required"]) == ("file", True)
+    # Claude Desktop does not expand variables in defaults: one would name a file "${HOME}/...".
+    defaults = [str(option.get("default", "")) for option in manifest["user_config"].values()]
+    assert not any("${" in default for default in defaults)
+    assert (DESKTOP / manifest["icon"]).read_bytes().startswith(b"\x89PNG")
+
+
+def test_the_desktop_extension_lists_every_workspace_tool(tmp_path: Path) -> None:
+    manifest = json.loads((DESKTOP / "manifest.json").read_text(encoding="utf-8"))
+    listed = [tool["name"] for tool in manifest["tools"]]
+    assert sorted(listed) == sorted(workspace_server([tmp_path]).tools)
+
+
+def test_the_plugin_readme_lists_every_tool(tmp_path: Path) -> None:
+    readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    assert [name for name in workspace_server([tmp_path]).tools if f"`{name}`" not in readme] == []
 
 
 def test_the_launcher_downloads_only_with_consent() -> None:
@@ -153,8 +221,6 @@ def test_launcher_fails_open_for_hooks_with_a_wrong_engine(tmp_path: Path) -> No
 
 
 def test_the_architecture_explorer_agent_ships_with_the_nudge() -> None:
-    from open_axis.core.config import DEFAULTS  # noqa: PLC0415
-
     agent = DEFAULTS["agent"]
     assert isinstance(agent, dict)
     assert agent["nudges"]["architecture_explorer"] is True

@@ -23,10 +23,9 @@ DEFAULT_EXCLUDES: tuple[str, ...] = (
     ".vscode/",
     "build/",
     "dist/",
-    "out/",
-    "target/",
-    "bin/",
     "obj/",
+    "**/bin/**/Debug/",
+    "**/bin/**/Release/",
     ".next/",
     ".nuxt/",
     ".venv/",
@@ -37,6 +36,10 @@ DEFAULT_EXCLUDES: tuple[str, ...] = (
     "coverage/",
     ".open-axis/",
 )
+
+# Build output, except below a `src/` directory: there these names are packages of source code, such
+# as `src/main/java/acme/adapter/out/` and Cargo's `src/bin/`.
+BUILD_OUTPUT: tuple[str, ...] = ("out/", "target/", "bin/")
 
 DEFAULT_VENDORED: tuple[str, ...] = (
     "vendor/",
@@ -59,6 +62,10 @@ DEFAULT_GENERATED: tuple[str, ...] = (
     "*.g.dart",
     "*.freezed.dart",
 )
+
+# Build scripts written in a measured language configure the build; they hold none of the program's
+# code, so they are non-code like the Groovy `build.gradle` they stand in for (SPEC §6.2).
+BUILD_SCRIPTS: tuple[str, ...] = ("*.gradle.kts",)
 
 _GENERATED_MARKERS: tuple[str, ...] = (
     "@generated",
@@ -112,7 +119,7 @@ def classify(path: str, head: bytes, rules: ScopeRules) -> ClassifiedFile:
 
 
 def _language(path: str, rules: ScopeRules) -> Language | None:
-    language = language_for(path)
+    language = None if matches_any(path, BUILD_SCRIPTS) else language_for(path)
     if language is None or not rules.languages:
         return language
     allowed = {language_named(name) for name in rules.languages}
@@ -133,9 +140,14 @@ def _category(path: str, head: bytes, language: Language | None, rules: ScopeRul
 
 
 def _is_excluded(path: str, head: bytes, rules: ScopeRules) -> bool:
-    defaults = DEFAULT_EXCLUDES if rules.default_excludes else ()
     outside = source_root_of(path, rules.source_roots) is None
-    return outside or b"\0" in head or matches_any(path, defaults + rules.exclude)
+    default = rules.default_excludes and _is_excluded_by_default(path)
+    return outside or b"\0" in head or default or matches_any(path, rules.exclude)
+
+
+def _is_excluded_by_default(path: str) -> bool:
+    above_source = f"/{path}".partition("/src/")[0].removeprefix("/")
+    return matches_any(path, DEFAULT_EXCLUDES) or matches_any(above_source, BUILD_OUTPUT)
 
 
 def source_root_of(path: str, roots: tuple[str, ...]) -> str | None:

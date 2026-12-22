@@ -384,7 +384,7 @@ wheels = [
 
 [[package]]
 name = "open-axis"
-version = "0.11.0.dev0"
+version = "0.15.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "lizard" },
@@ -411,7 +411,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "lizard", specifier = ">=1.26.1,<1.27" },
+    { name = "lizard", specifier = "==1.26.1" },
     { name = "tree-sitter", specifier = ">=0.25,<0.28" },
     { name = "tree-sitter-c-sharp", specifier = ">=0.23,<0.25" },
     { name = "tree-sitter-go", specifier = ">=0.25,<0.26" },

@@ -46,6 +46,11 @@ class Model:
     def label(self) -> str:
         return self.name if self.calibrated else f"{self.name} (uncalibrated)"
 
+    @property
+    def loose_file_limit(self) -> int:
+        """The most loose files a directory holds within the code-breakdown guideline."""
+        return int(self.architecture_limits["code_breakdown"][0])
+
     def rate_architecture(self, prop: str, value: float) -> float:
         """Rate an architecture property value (SPEC §9.2.4, §9.6.1)."""
         four, kind = self.architecture_limits[prop]

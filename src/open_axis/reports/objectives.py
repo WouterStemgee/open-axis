@@ -3,12 +3,16 @@ revisions `improved`, `unchanged` or `worsened`."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, TypeGuard
 
 from open_axis.assessment.system import SystemResult
 from open_axis.core.config import Config
 from open_axis.core.findings import SEVERITIES
 from open_axis.core.rating import display
+from open_axis.maintainability.maintainability import MaintainabilityRatings
+from open_axis.open_source.open_source import OpenSourceResult
+from open_axis.security.findings_models import ModelFindings
 from open_axis.security.security import OPEN_STATUSES, above
 
 PROPERTIES = (
@@ -25,36 +29,50 @@ STATUSES = ("met", "not met", "unknown")
 
 def evaluate(config: Config, result: SystemResult) -> dict[str, dict[str, Any]]:
     """Every objective with a target: its target, the measured value and its status."""
-    found: dict[str, dict[str, Any]] = {}
-    targets = config.values["objectives"]
+    targets: dict[str, Any] = config.values["objectives"]  # Any: target values from TOML
+    found = {
+        name: _rating(float(targets[name]), value)
+        for name, value in _measured(targets, result).items()
+        if targets.get(name) is not None
+    }
+    found |= _severities(targets, result)
+    found |= _open_source(config, result)
+    return found
+
+
+def _measured(targets: dict[str, Any], result: SystemResult) -> dict[str, float | None]:
+    """The rated values that objectives can name; architecture only when it has a target, since
+    it reads the git history."""
     ratings = result.ratings
     measured: dict[str, float | None] = {
         "maintainability": ratings.overall,
         "test_code_ratio": result.test_code_ratio,
-        **{
-            name: ratings.properties[name].rating if name in ratings.properties else None
-            for name in PROPERTIES
-        },
+        **{name: _property(ratings, name) for name in PROPERTIES},
     }
     if targets.get("architecture") is not None:
         measured["architecture"] = result.architecture.system if result.architecture else None
-    for name, value in measured.items():
-        target = targets.get(name)
-        if target is not None:
-            found[name] = _rating(float(target), value)
+    return measured
+
+
+def _property(ratings: MaintainabilityRatings, name: str) -> float | None:
+    return ratings.properties[name].rating if name in ratings.properties else None
+
+
+def _severities(targets: dict[str, Any], result: SystemResult) -> dict[str, dict[str, Any]]:
+    """The worst open security and reliability findings against their objectives."""
+    found: dict[str, dict[str, Any]] = {}
     for model in ("security", "reliability"):
         target = targets.get(f"{model}_max_severity")
         if target is not None and model in result.models:
-            open_findings = [
-                finding.severity
-                for finding in result.models[model].findings
-                if finding.status in OPEN_STATUSES
-            ]
-            worst = max(open_findings, key=SEVERITIES.index, default="none")
-            status = "not met" if worst != "none" and above(worst, str(target)) else "met"
-            found[f"{model}_max_severity"] = {"target": target, "value": worst, "status": status}
-    found |= _open_source(config, result)
+            found[f"{model}_max_severity"] = _worst_open(result.models[model], target)
     return found
+
+
+def _worst_open(model: ModelFindings, target: Any) -> dict[str, Any]:  # Any: a TOML value
+    severities = (finding.severity for finding in model.findings if finding.status in OPEN_STATUSES)
+    worst = max(severities, key=SEVERITIES.index, default="none")
+    status = "not met" if worst != "none" and above(worst, str(target)) else "met"
+    return {"target": target, "value": worst, "status": status}
 
 
 # The open-source objectives and the risk dimension each limits (SPEC §9.6.2).
@@ -69,21 +87,41 @@ _RISKS = ("none", "low", "medium", "high", "critical")
 def _open_source(config: Config, result: SystemResult) -> dict[str, dict[str, Any]]:
     """The worst counted risk of a dimension against its objective; `unknown` when nothing
     in that dimension was measured (vulnerabilities: when OSV did not answer for every package)."""
-    health = result.open_source
-    found: dict[str, dict[str, Any]] = {}
-    for key, dimension in OPEN_SOURCE_OBJECTIVES.items():
-        target = config.values["objectives"].get(key)
-        if target is None:
-            continue
-        risks = [] if health is None else [item.counted(dimension) for item in health.assessments]
-        measured = [risk for risk in risks if risk is not None]
-        unknown = health is None or not measured
-        if dimension == "vulnerability":
-            unknown = health is None or not health.vulnerabilities_measured
+    targets: dict[str, Any] = config.values["objectives"]  # Any: target values from TOML
+    return {
+        key: _Dimension(result.open_source, dimension).status(targets[key])
+        for key, dimension in OPEN_SOURCE_OBJECTIVES.items()
+        if targets.get(key) is not None
+    }
+
+
+@dataclass(frozen=True)
+class _Dimension:
+    """One risk dimension of the open-source health of a system."""
+
+    health: OpenSourceResult | None
+    name: str
+
+    def status(self, target: Any) -> dict[str, Any]:  # Any: a TOML value
+        measured = self._measured()
+        if self._unknown(measured):
+            return {"target": target, "value": None, "status": "unknown"}
         worst = max(measured, key=_RISKS.index, default="none")
-        status = "unknown" if unknown else ("not met" if _beyond(worst, str(target)) else "met")
-        found[key] = {"target": target, "value": None if unknown else worst, "status": status}
-    return found
+        status = "not met" if _beyond(worst, str(target)) else "met"
+        return {"target": target, "value": worst, "status": status}
+
+    def _measured(self) -> list[str]:
+        if self.health is None:
+            return []
+        risks = (item.counted(self.name) for item in self.health.assessments)
+        return [risk for risk in risks if risk is not None]
+
+    def _unknown(self, measured: list[str]) -> bool:
+        if self.health is None:
+            return True
+        if self.name == "vulnerability":
+            return not self.health.vulnerabilities_measured
+        return not measured
 
 
 def _beyond(risk: str, target: str) -> bool:

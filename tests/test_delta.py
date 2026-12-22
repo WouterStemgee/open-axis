@@ -453,3 +453,33 @@ def test_a_snapshot_has_open_source_objectives_and_dependencies(
         {"purl": "pkg:npm/left-pad@1.3.0", "direct": True, "manifests": ["package-lock.json"]}
     ]
     assert data["open_findings"]["open-source"]  # the license finding is open
+
+
+def test_a_snapshot_of_an_earlier_revision_compares_with_today(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo({"src/app.py": "def f(x):\n    return x\n"})
+    baseline = git(repo, "rev-parse", "HEAD").strip()
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f"#!/bin/sh\ntouch '{repo}/hook-ran'\n", encoding="utf-8")
+    hook.chmod(0o755)
+    write(repo, {"src/more.py": _branchy("g", 8)})
+    commit(repo, "more")
+
+    assert main(["-C", str(repo), "snapshot", "--revision", baseline]) == EXIT_OK
+    path = Path(capsys.readouterr().out.strip().removeprefix("wrote "))
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    assert path == repo / ".open-axis" / "snapshots" / f"{baseline}.json"
+    assert (data["revision"], data["repository"]) == (baseline, repo.name)
+    assert data["ratings"]["volume"]["production_loc"] == 2
+    assert not (repo / "hook-ran").exists()  # the repository's hooks never run
+    assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_a_snapshot_of_an_unknown_revision_is_an_error(git_repo: GitRepo) -> None:
+    repo = git_repo({"src/app.py": "def f(x):\n    return x\n"})
+
+    assert main(["-C", str(repo), "snapshot", "--revision", "no-such-commit"]) != EXIT_OK
+    assert not (repo / ".open-axis" / "snapshots").exists()

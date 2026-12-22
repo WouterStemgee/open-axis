@@ -8,11 +8,14 @@ from importlib.metadata import version
 from pathlib import Path
 
 from open_axis import __version__
-from open_axis.core import git
+from open_axis.core import files, git
 from open_axis.core.config import Config
 from open_axis.core.model import load_model
 from open_axis.maintainability.analysis import scope_rules
+from open_axis.security import scanners
+from open_axis.security.security import FINDINGS_MODELS
 from open_axis.sources.scope import ScopeRules, classify
+from open_axis.triage.triage import malformed
 
 GITIGNORE_ENTRIES = (
     ".open-axis/reports/",
@@ -22,8 +25,8 @@ GITIGNORE_ENTRIES = (
 )
 GITATTRIBUTES_ENTRY = ".open-axis/triage.jsonl merge=union"
 CONFIG_TEMPLATE = """\
-# Open Axis configuration. Every key is optional; see docs/SPEC.md §14 for all of them.
-# https://github.com/WouterStemgee/open-axis
+# Open Axis configuration. Every key is optional; the common ones are explained in
+# https://github.com/WouterStemgee/open-axis/blob/main/docs/configuration.md
 
 [project]
 base = "{base}"                # base branch for change checks; empty: detect
@@ -51,30 +54,40 @@ AGENTS_MD_SECTION = f"""
 
 
 def add_agent_instructions(repo: Path) -> str:
-    """Append Open Axis's standing instructions to AGENTS.md (or CLAUDE.md), once."""
-    target = repo / "AGENTS.md"
-    if not target.exists() and (repo / "CLAUDE.md").exists():
-        target = repo / "CLAUDE.md"
-    existing = target.read_text(encoding="utf-8") if target.exists() else ""
+    """Append Open Axis's standing instructions to AGENTS.md (or CLAUDE.md), once. When AGENTS.md
+    is a link to CLAUDE.md, as some repositories have it, CLAUDE.md is the file to write."""
+    names = (Path("AGENTS.md"), Path("CLAUDE.md"))
+    target = next((name for name in names if _is_own_file(repo, name)), names[0])
+    existing = _existing(repo, target)
     if AGENTS_MD_MARKER in existing:
-        return f"{target.name} already has Open Axis's instructions"
-    separator = "" if not existing or existing.endswith("\n") else "\n"
-    target.write_text(existing + separator + AGENTS_MD_SECTION, encoding="utf-8")
-    return f"added Open Axis's instructions to {target.name}"
+        return f"{target} already has Open Axis's instructions"
+    files.append(repo, target, AGENTS_MD_SECTION)
+    return f"added Open Axis's instructions to {target}"
+
+
+def _is_own_file(repo: Path, name: Path) -> bool:
+    found = files.inside(repo, name)
+    return found is not None and found.is_file()
+
+
+def _existing(repo: Path, name: Path) -> str:
+    """The text of a file that is added to; it does not have to exist or be UTF-8."""
+    return (files.read(repo, name) or b"").decode("utf-8", "replace")
+
+
+CONFIG = Path("open-axis.toml")
+GITIGNORE = Path(".gitignore")
+GITATTRIBUTES = Path(".gitattributes")
 
 
 def initialise(repo: Path) -> list[str]:
-    """Write ``open-axis.toml`` (never overwriting) and ignore local state in ``.gitignore``."""
-    messages = []
-    config = repo / "open-axis.toml"
-    if config.exists():
-        messages.append("open-axis.toml already exists; left unchanged")
-    else:
-        base = git.resolve_base_ref(repo, None) or ""
-        config.write_text(CONFIG_TEMPLATE.format(base=base), encoding="utf-8")
-        messages.append(f"wrote open-axis.toml (base branch: {base or 'detect'})")
-    added = _ignore_local_state(repo / ".gitignore")
-    if _mark_union_merge(repo / ".gitattributes"):
+    """Write ``open-axis.toml`` (never overwriting) and ignore local state in ``.gitignore``.
+    Nothing is written when one of the files is a symbolic link."""
+    for name in (GITIGNORE, GITATTRIBUTES):
+        files.checked(repo, name)
+    messages = [_write_config(repo)]
+    added = _ignore_local_state(repo)
+    if _mark_union_merge(repo):
         messages.append("marked the triage ledger merge=union in .gitattributes")
     messages.append(
         f"added {', '.join(added)} to .gitignore"
@@ -84,23 +97,35 @@ def initialise(repo: Path) -> list[str]:
     return messages
 
 
-def _ignore_local_state(gitignore: Path) -> list[str]:
-    existing = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
+def _write_config(repo: Path) -> str:
+    if (repo / CONFIG).exists():
+        return f"{CONFIG} already exists; left unchanged"
+    base = _shared_base(repo)
+    files.write(repo, CONFIG, CONFIG_TEMPLATE.format(base=base))
+    return f"wrote {CONFIG} (base branch: {base or 'detect'})"
+
+
+def _shared_base(repo: Path) -> str:
+    """The base branch to write down: only one of the remote, because a local branch does not
+    exist in every clone. Empty leaves it to detection."""
+    base = git.resolve_base_ref(repo, None) or ""
+    return base if base.startswith("origin/") else ""
+
+
+def _ignore_local_state(repo: Path) -> list[str]:
+    existing = _existing(repo, GITIGNORE).splitlines()
     missing = [entry for entry in GITIGNORE_ENTRIES if entry not in existing]
     if missing:
-        prefix = "" if not existing or existing[-1] == "" else "\n"
+        prefix = "\n" if existing and existing[-1] else ""
         block = prefix + "# Open Axis local state\n" + "\n".join(missing) + "\n"
-        with gitignore.open("a", encoding="utf-8") as handle:
-            handle.write(block)
+        files.append(repo, GITIGNORE, block)
     return missing
 
 
-def _mark_union_merge(gitattributes: Path) -> bool:
-    existing = gitattributes.read_text(encoding="utf-8") if gitattributes.exists() else ""
-    if GITATTRIBUTES_ENTRY in existing.splitlines():
+def _mark_union_merge(repo: Path) -> bool:
+    if GITATTRIBUTES_ENTRY in _existing(repo, GITATTRIBUTES).splitlines():
         return False
-    separator = "" if not existing or existing.endswith("\n") else "\n"
-    gitattributes.write_text(f"{existing}{separator}{GITATTRIBUTES_ENTRY}\n", encoding="utf-8")
+    files.append(repo, GITATTRIBUTES, f"{GITATTRIBUTES_ENTRY}\n")
     return True
 
 
@@ -121,12 +146,37 @@ def diagnose(repo: Path, config: Config) -> list[str]:
         "files by category:",
     ]
     lines += [f"  {name:<11} {count}" for name, count in _categories(repo, scope_rules(config))]
-    lines += ["", "capabilities:", "  maintainability  available"]
-    lines += [
-        f"  {name:<16} arrives in a later release"
-        for name in ("architecture", "security", "reliability", "open-source")
+    skipped = malformed(repo)
+    if skipped:
+        lines += ["", f"triage ledger: {skipped} malformed line(s) skipped"]
+    return [*lines, "", "capabilities:", *_capabilities(repo, config)]
+
+
+def _capabilities(repo: Path, config: Config) -> list[str]:
+    """Every model is available; the findings models say which of their scanners are installed."""
+    lines = [f"  {name:<16} available" for name in ("maintainability", "architecture")]
+    for name in FINDINGS_MODELS:
+        lines += [f"  {name:<16} available", *_scanners(repo, config, name)]
+    network = "enabled" if config.get("network", "enabled") else "disabled"
+    return [*lines, f"  {'open-source':<16} available (network {network})"]
+
+
+# What each scanner adds to the built-in rules. Opengrep and Semgrep are one engine (SPEC §9.3.1).
+_SCANNER_ADDS = {
+    "gitleaks": "secrets in every file and in a change's commits",
+    "bandit": "security checks for Python",
+    "ruff": "bug patterns in Python",
+    "opengrep": "your rule files in {model}.rules, as Semgrep does",
+    "semgrep": "your rule files in {model}.rules, as Opengrep does",
+}
+
+
+def _scanners(repo: Path, config: Config, model: str) -> list[str]:
+    """A line per enabled scanner: what it adds, and whether it runs."""
+    return [
+        f"    {name:<14} {state} ({_SCANNER_ADDS[name].format(model=model)})"
+        for name, state in scanners.readiness(config, repo, model).items()
     ]
-    return lines
 
 
 def _categories(repo: Path, rules: ScopeRules) -> list[tuple[str, int]]:

@@ -1,0 +1,29 @@
+{
+  "edges": [
+    {"source": "Sources/App/main.swift", "target": "Sources/Core/Ledger.swift", "lines": [[5, 2]]},
+    {"source": "Sources/App/main.swift", "target": "Sources/Core/Money.swift", "lines": [[6, 12]]},
+    {"source": "Sources/App/main.swift", "target": "Sources/Net/Client.swift", "lines": [[4, 5]]},
+    {
+      "source": "Sources/Core/Ledger.swift",
+      "target": "Sources/Core/Money.swift",
+      "lines": [[4, 4], [7, 12], [16, 4], [17, 12]]
+    },
+    {"source": "Sources/Net/Client.swift", "target": "Sources/Core/Ledger.swift", "lines": [[6, 2]]},
+    {
+      "source": "Sources/Net/Client.swift",
+      "target": "Sources/Core/Money.swift",
+      "lines": [[6, 4], [10, 4]]
+    },
+    {
+      "source": "apps/ios/Shop/ShopApp.swift",
+      "target": "apps/ios/Shop/Views/CartView.swift",
+      "lines": [[6, 3], [6, 7]]
+    },
+    {
+      "source": "apps/ios/Shop/Views/CartView.swift",
+      "target": "apps/ios/Shop/Clamped.swift",
+      "lines": [[4, 2]]
+    }
+  ],
+  "external": {"Sources/Net/Client.swift": ["Alamofire"]}
+}

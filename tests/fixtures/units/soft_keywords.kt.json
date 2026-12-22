@@ -1,0 +1,30 @@
+{
+  "loc": 30,
+  "units": [
+    {
+      "name": "open",
+      "start_line": 13,
+      "end_line": 20,
+      "loc": 8,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "wait",
+      "start_line": 22,
+      "end_line": 26,
+      "loc": 5,
+      "mccabe": 1,
+      "parameters": 2
+    },
+    {
+      "name": "sound",
+      "start_line": 28,
+      "end_line": 32,
+      "loc": 5,
+      "mccabe": 4,
+      "parameters": 1
+    }
+  ],
+  "note": "Counted by hand. Kotlin that the tree-sitter grammar does not know: soft keywords as names, calls of `get` and `set`, `[]` in an annotation, a guard in a `when` arm (the arm counts, its `if` does not) and constructor modifiers on their own lines (ADR 0036)."
+}

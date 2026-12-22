@@ -7,11 +7,14 @@ module or creates no edge.
 from __future__ import annotations
 
 import json
+import time
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from conftest import GitRepo
-from open_axis.cli.cli import main
+from open_axis.cli.cli import EXIT_OK, main
 from open_axis.core.config import ConfigError
 from open_axis.dependencies import DependencyGraph, SourceModule, build_graph, correct
 
@@ -29,6 +32,7 @@ _LANGUAGES = {
     "go": "go",
     "rb": "ruby",
     "swift": "swift",
+    "scala": "scala",
 }
 
 
@@ -104,6 +108,25 @@ def test_python_star_imports_resolve_public_names() -> None:
         }
     )
     assert _lines(graph, "m/user.py", "m/names.py") == {(3, 1)}
+
+
+@pytest.mark.parametrize(
+    ("header", "type_only"),
+    [
+        ("if TYPE_CHECKING:\n    from m.names import Name\n", {4}),
+        ("if typing.TYPE_CHECKING:\n    from m.names import Name\n", {4}),
+        ("if not typing.TYPE_CHECKING:\n    from m.names import Name\n", set()),
+        ("if TYPE_CHECKING:\n    pass\nelse:\n    from m.names import Name\n", set()),
+        ("from __future__ import annotations\nfrom m.names import Name\n", {4}),
+        ("from __future__ import division\nfrom m.names import Name\n", set()),
+    ],
+)
+def test_python_annotations_that_never_run_are_type_only(header: str, type_only: set[int]) -> None:
+    user = f"{header}\ndef f(name: Name) -> None: ...\n"
+    names = {"m/__init__.py": "", "m/names.py": "class Name: ...\n"}
+    edge = _graph({**names, "m/user.py": user}).edges[("m/user.py", "m/names.py", "CODE_CALL")]
+    assert edge.weight == 1  # still an edge, so cycles and entanglement see it (ADR 0024)
+    assert edge.type_only_lines == type_only
 
 
 def test_python_ambiguous_module_names_create_no_edge() -> None:
@@ -198,6 +221,103 @@ def test_workspace_packages_resolve_to_their_sources() -> None:
         {"packages/core/package.json": '{"name": "@acme/core", "main": "dist/index.js"}'},
     )
     assert _edges(graph) == {("apps/web/main.ts", "packages/core/src/index.ts"): 1}
+
+
+COUPLING_FIXTURE = Path(__file__).parent / "fixtures" / "coupling" / "typescript"
+
+
+def test_typescript_fan_in_fixture_counts_only_runtime_references() -> None:
+    """The measurement fixture of ADR 0024: type-only statements, names forwarded from packages
+    and JSX closing tags add no fan-in (before ADR 0024 the fan-in summed to 13, now 8)."""
+    files = {
+        path.relative_to(COUPLING_FIXTURE).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(COUPLING_FIXTURE.rglob("*.ts*"))
+    }
+    expected = json.loads((COUPLING_FIXTURE / "expected.json").read_text(encoding="utf-8"))
+    graph = _graph(files)
+    edges = [
+        {key: edge.to_dict()[key] for key in ("source", "target", "weight", "type_only_weight")}
+        for _, edge in sorted(graph.edges.items())
+    ]
+    assert graph.fan_in() == expected["fan_in"]
+    assert edges == expected["edges"]
+
+
+@pytest.mark.parametrize("name", ["csharp", "monorepo", "python", "rust"])
+def test_coupling_fixture_through_the_graph_command(
+    name: str, git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each fixture's `note` says which references count; its numbers are counted by hand."""
+    folder = COUPLING_FIXTURE.parent / name
+    expected = json.loads((folder / "expected.json").read_text(encoding="utf-8"))
+    repo = git_repo(
+        {
+            path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8")
+            for path in sorted(folder.rglob("*"))
+            if path.is_file() and path.name != "expected.json"
+        }
+    )
+
+    assert main(["-C", str(repo), "architecture", "graph", "--format", "json"]) == 0
+    graph = json.loads(capsys.readouterr().out)
+
+    keys = ("source", "target", "weight", "type_only_weight")
+    assert [{key: edge[key] for key in keys} for edge in graph["edges"]] == expected["edges"]
+    assert graph["external"] == expected["external"]
+
+
+def test_typescript_type_positions_are_type_only() -> None:
+    graph = _graph(
+        {
+            "src/model.ts": (
+                "export interface Base {}\nexport class Impl {}\nexport const table = {};\n"
+            ),
+            "src/use.ts": (
+                "import { Base, Impl, table } from './model';\n"
+                "import * as m from './model';\n"
+                "interface Mine extends Base {}\n"
+                "class Own implements Base {}\n"
+                "const a = {} as Impl;\n"
+                "type Row = typeof table;\n"
+                "let b: m.Base | undefined;\n"
+                "class Sub extends Impl {}\n"
+                "const c = table;\n"
+                "const d: Base = new Impl();\n"
+            ),
+        }
+    )
+    edge = graph.edges[("src/use.ts", "src/model.ts", "CODE_CALL")]
+    assert edge.type_only_lines == {3, 4, 5, 6, 7}
+    assert edge.weight == 8
+    assert graph.fan_in()["src/model.ts"] == 3  # extends a class, a value, a constructor call
+
+
+def test_typescript_names_forwarded_from_packages_give_no_edge() -> None:
+    graph = _graph(
+        {
+            "src/db.ts": (
+                "import { sql } from 'drizzle-orm';\nexport { sql };\n"
+                "export { eq } from 'drizzle-orm';\nexport function open() {}\n"
+            ),
+            "src/index.ts": "export * from './db';\n",
+            "src/app.ts": "import { eq, sql, open } from './index';\neq(1);\nsql();\nopen();\n",
+        }
+    )
+    assert _edges(graph) == {("src/app.ts", "src/db.ts"): 1}
+
+
+def test_jsx_closing_tags_repeat_the_opening_reference() -> None:
+    graph = _graph(
+        {
+            "src/ui.tsx": "export function Card() {}\nexport const Parts = { Row: Card };\n",
+            "src/page.tsx": (
+                "import { Card, Parts } from './ui';\n"
+                "export const A = () => <Card>\n  x\n</Card>;\n"
+                "export const B = () => <Parts.Row>\n</Parts.Row>;\n"
+            ),
+        }
+    )
+    assert _lines(graph, "src/page.tsx", "src/ui.tsx") == {(2, 1), (5, 2)}
 
 
 def test_commonjs_require_and_exports() -> None:
@@ -321,8 +441,8 @@ def test_go_external_modules() -> None:
 
 
 def test_languages_without_a_resolver_are_partial() -> None:
-    graph = _graph({"a.swift": "import Foundation\n", "b.py": ""})
-    assert graph.partial == {"a.swift": "swift"}
+    graph = _graph({"a.scala": "import scala.util.Try\n", "b.py": ""})
+    assert graph.partial == {"a.scala": "scala"}
     assert set(graph.modules) == {"b.py"}
 
 
@@ -928,3 +1048,214 @@ def test_ruby_requires_reopened_classes_and_externals() -> None:
     }
     assert not [key for key in _edges(graph) if key[0] == "lib/uses.rb"]  # reopened: ambiguous
     assert graph.external["lib/acme.rb"] == {"faraday"}
+
+
+# -- Swift -------------------------------------------------------------------------------------
+
+SWIFT_FIXTURE = Path(__file__).parent / "fixtures" / "coupling" / "swift"
+
+
+def test_swift_fixture_resolves_within_targets_and_through_imports() -> None:
+    """A Swift package and an Xcode project: each edge with its line pairs (see the fixture's
+    README for the cases that must create no edge)."""
+    files = {
+        path.relative_to(SWIFT_FIXTURE).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(SWIFT_FIXTURE.rglob("*.swift"))
+    }
+    configs = {
+        path: (SWIFT_FIXTURE / path).read_text(encoding="utf-8")
+        for path in ("Package.swift", "apps/ios/Shop.xcodeproj/project.pbxproj")
+    }
+    expected = json.loads((SWIFT_FIXTURE / "expected.json").read_text(encoding="utf-8"))
+
+    graph = _graph(files, configs)
+
+    edges = [
+        {
+            "source": edge.source,
+            "target": edge.target,
+            "lines": [list(pair) for pair in sorted(edge.lines)],
+        }
+        for _, edge in sorted(graph.edges.items())
+    ]
+    assert edges == expected["edges"]
+    assert graph.to_dict()["external"] == expected["external"]
+    assert not graph.partial
+
+
+def test_swift_blanks_comments_and_strings_but_keeps_interpolations() -> None:
+    graph = _graph(
+        {
+            "Kit/Model.swift": 'struct Model {}\nfunc render() -> String { "" }\n',
+            "Kit/View.swift": (
+                "// Model\n"
+                "/* Model /* nested */ Model */\n"
+                'let a = "Model \\(render())"\n'
+                'let b = """\n  Model "quoted" \\("Model")\n  """\n'
+                'let c = ##"Model \\#(text) \\##(render()) "# Model"##\n'
+                "let d: Model? = nil\n"
+            ),
+        }
+    )
+
+    assert _lines(graph, "Kit/View.swift", "Kit/Model.swift") == {(3, 2), (7, 2), (8, 1)}
+
+
+def test_swift_bound_names_shadow_the_module() -> None:
+    graph = _graph(
+        {
+            "Kit/Decl.swift": "func total() -> Int { 0 }\nstruct Item {}\nlet limit = 3\n",
+            "Kit/Use.swift": (
+                "struct Box<Item> {\n"
+                "    let value: Item\n"
+                "    func run(limit: Int) -> Int { limit }\n"
+                "}\n"
+                "func sum(_ xs: [Int]) -> Int {\n"
+                "    for total in xs { _ = total }\n"
+                "    return 0\n"
+                "}\n"
+            ),
+            "Kit/Calls.swift": "func go() -> Int { total() }\n",
+            "Kit/Modes.swift": "enum Mode { case fast, slow(Int)\n case off }\nfunc off() {}\n",
+            "Kit/Switch.swift": "func pick() { fast(); slow(); off() }\n",
+            "Kit/Speed.swift": "func fast() {}\nfunc slow() {}\n",
+        }
+    )
+
+    # enum cases are members: `fast`, `slow` and `off` are ambiguous with them
+    assert _edges(graph) == {("Kit/Calls.swift", "Kit/Decl.swift"): 1}
+
+
+def test_swift_imports_resolve_only_to_local_modules_and_list_externals() -> None:
+    graph = _graph(
+        {
+            "Sources/Core/Money.swift": "public struct Money {}\n",
+            "Sources/Feature/Screen.swift": (
+                "import Core\nimport SwiftUI\nimport Alamofire\n\nlet m = Money()\n"
+            ),
+            "Sources/Other/Screen.swift": "let m = Money()\n",
+        },
+        {"Package.swift": 'let p = Package(name: "P", targets: [])\n'},
+    )
+
+    assert _edges(graph) == {("Sources/Feature/Screen.swift", "Sources/Core/Money.swift"): 1}
+    assert graph.external["Sources/Feature/Screen.swift"] == {"Alamofire"}
+
+
+def test_swift_files_outside_a_package_or_project_form_a_module_per_directory() -> None:
+    graph = _graph(
+        {
+            "scripts/a.swift": "struct Tool {}\n",
+            "scripts/b.swift": "let t = Tool()\n",
+            "scripts/sub/c.swift": "let t = Tool()\n",
+        }
+    )
+
+    assert _edges(graph) == {("scripts/b.swift", "scripts/a.swift"): 1}
+
+
+def test_swift_xcode_projects_reach_the_resolver(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The analysis hands the Xcode project to the resolver, so the app folder is one module."""
+    repo = git_repo(
+        {
+            "ios/App.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n{\n}\n",
+            "ios/App/Root.swift": "struct Root { let s = Session() }\n",
+            "ios/App/Sub/Session.swift": "struct Session {}\n",
+        }
+    )
+
+    assert main(["-C", str(repo), "architecture", "graph", "--format", "json"]) == 0
+    edges = json.loads(capsys.readouterr().out)["edges"]
+
+    assert [(edge["source"], edge["target"]) for edge in edges] == [
+        ("ios/App/Root.swift", "ios/App/Sub/Session.swift")
+    ]
+
+
+# -- Speed -------------------------------------------------------------------------------------
+
+
+def _long_file(functions: int, name: str) -> dict[str, str]:
+    """A TypeScript file of many functions that all use one import."""
+    body = "".join(
+        f"export function {name}{index}(x: number) {{\n  const y = a(x);\n  return y;\n}}\n"
+        for index in range(functions)
+    )
+    declared = "export function a(x: number) {}\n"
+    return {"src/a.ts": declared, "src/b.ts": f"import {{ a }} from './a';\n{body}"}
+
+
+def _many_files(count: int, name: str) -> dict[str, str]:
+    """Ruby files that each load five others."""
+    return {
+        f"lib/{name}/m{index}.rb": "".join(
+            f"require '{name}/m{(index + step) % count}'\n" for step in range(1, 6)
+        )
+        for index in range(count)
+    }
+
+
+@pytest.mark.parametrize(
+    ("repository", "size", "references"), [(_long_file, 8000, 1), (_many_files, 4000, 5)]
+)
+def test_large_inputs_are_read_in_linear_time(
+    repository: Callable[[int, str], dict[str, str]], size: int, references: int
+) -> None:
+    """One large input costs about what the same work costs in eight parts, however fast the
+    machine is. It cost six times as much when every name was compared with every declaration of
+    its file, and every `require` with every file of the repository."""
+
+    def cost(inputs: list[dict[str, str]]) -> float:
+        started = time.process_time()
+        graphs = [_graph(files) for files in inputs]
+        spent = time.process_time() - started
+        assert sum(sum(_edges(graph).values()) for graph in graphs) == size * references
+        return spent
+
+    parts = cost([repository(size // 8, f"part{part}x") for part in range(8)])
+    whole = cost([repository(size, "whole")])
+
+    assert whole < 3 * parts
+
+
+def _graph_edges(repo: Path, capsys: pytest.CaptureFixture[str]) -> set[tuple[str, str]]:
+    assert main(["-C", str(repo), "architecture", "graph"]) == EXIT_OK
+    graph = json.loads(capsys.readouterr().out)
+    return {(edge["source"], edge["target"]) for edge in graph["edges"]}
+
+
+def test_a_page_loaded_on_demand_is_a_dependency(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo(
+        {
+            "src/pages.ts": 'export const loadPlan = () => import("./Plan").then((m) => m.Plan);\n',
+            "src/Plan.tsx": "export function Plan() {\n  return <p>plan</p>;\n}\n",
+            "src/ledger.ts": "export function replay() {\n  return 1;\n}\n",
+            # In a type it loads nothing, and a path that is computed is not known.
+            "src/types.ts": 'export type Ledger = ReturnType<typeof import("./ledger").replay>;\n',
+            "src/any.ts": "export const load = (name: string) => import(`./${name}`);\n",
+        }
+    )
+
+    assert _graph_edges(repo, capsys) == {("src/pages.ts", "src/Plan.tsx")}
+
+
+def test_kotlin_that_the_grammar_cannot_read_keeps_its_dependencies(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A guard in a `when` arm cost the file its declarations, so nothing could depend on it."""
+    repo = git_repo(
+        {
+            "src/Door.kt": (
+                "package shop\n\nclass Labels {\n    fun of(it: Any) = when (it) {\n"
+                '        is Door if it.shut -> "shut"\n        else -> "other"\n    }\n}\n\n'
+                "class Door(val shut: Boolean)\n"
+            ),
+            "src/Shop.kt": "package shop\n\nclass Shop(private val door: Door)\n",
+        }
+    )
+
+    assert _graph_edges(repo, capsys) == {("src/Shop.kt", "src/Door.kt")}

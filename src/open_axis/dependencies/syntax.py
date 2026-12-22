@@ -11,7 +11,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Callable, Iterator
+import sys
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from importlib import import_module
@@ -22,7 +24,7 @@ from typing import Any
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
 from open_axis import __version__
-from open_axis.core.cache import cache_dir
+from open_axis.core.cache import cache_dir, source_fingerprint
 
 
 @dataclass(frozen=True)
@@ -36,7 +38,8 @@ class Import:
     - `star`: makes every public name of module `source` available (Python `from m import *`);
     - `reexport`: exports `member` of module `source` as `exported` (``None`` member: the module);
     - `reexport-star`: exports every name of module `source`;
-    - `export`: exports the local name `local` as `exported`.
+    - `export`: exports the local name `local` as `exported`;
+    - `dynamic`: loads module `source` where it runs and binds nothing (`import("./View")`).
     """
 
     local: str
@@ -49,11 +52,16 @@ class Import:
 
 @dataclass(frozen=True)
 class Use:
-    """A use of a name, with the members accessed on it (`name.member...`)."""
+    """A use of a name, with the members accessed on it (`name.member...`).
+
+    `type_only` marks a use as a type that is gone at run time: a TypeScript type position, or a
+    Python annotation that is never evaluated (SPEC §9.1.4).
+    """
 
     name: str
     members: tuple[str, ...]
     line: int
+    type_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,7 +83,7 @@ class ModuleSyntax:
                 for item in self.imports
             ],
             "definitions": self.definitions,
-            "uses": [[use.name, list(use.members), use.line] for use in self.uses],
+            "uses": [[use.name, list(use.members), use.line, use.type_only] for use in self.uses],
             "members": self.members,
             "shadowed": sorted(self.shadowed),
         }
@@ -86,7 +94,10 @@ class ModuleSyntax:
             package=data["package"],
             imports=tuple(Import(*item) for item in data["imports"]),
             definitions={str(key): int(value) for key, value in data["definitions"].items()},
-            uses=tuple(Use(name, tuple(members), line) for name, members, line in data["uses"]),
+            uses=tuple(
+                Use(name, tuple(members), line, type_only)
+                for name, members, line, type_only in data["uses"]
+            ),
             members={str(key): int(value) for key, value in data["members"].items()},
             shadowed=frozenset(data["shadowed"]),
         )
@@ -167,32 +178,50 @@ def is_field(node: Node, parent: Node | None, name: str) -> bool:
     return child is not None and child.start_byte == node.start_byte and child.type == node.type
 
 
+class Spans:
+    """Stretches of a file, such as its import statements, that a position can be looked up in."""
+
+    def __init__(self, nodes: Iterable[Node]) -> None:
+        self._merged: list[tuple[int, int]] = []
+        for start, end in sorted((node.start_byte, node.end_byte) for node in nodes):
+            if self._merged and start <= self._merged[-1][1]:
+                self._merged[-1] = (self._merged[-1][0], max(end, self._merged[-1][1]))
+            else:
+                self._merged.append((start, end))
+
+    def hold(self, node: Node) -> bool:
+        """Whether a node starts inside one of the stretches."""
+        index = bisect_right(self._merged, (node.start_byte, sys.maxsize)) - 1
+        return index >= 0 and node.start_byte < self._merged[index][1]
+
+
 # -- cache -------------------------------------------------------------------------------------
 
 
-# Bump whenever what a parser extracts changes, so cached results from before are not reused.
-SYNTAX_SCHEMA = 2
+@cache
+def grammar_versions() -> str:
+    """The versions of tree-sitter and its grammars, for the cache key of what is read with them."""
+    names = (
+        "tree-sitter",
+        "tree-sitter-python",
+        "tree-sitter-typescript",
+        "tree-sitter-javascript",
+        "tree-sitter-java",
+        "tree-sitter-go",
+        "tree-sitter-kotlin",
+        "tree-sitter-c-sharp",
+        "tree-sitter-rust",
+        "tree-sitter-php",
+        "tree-sitter-ruby",
+    )
+    return ",".join(f"{name}-{version(name)}" for name in names)
 
 
 @cache
 def _extractor() -> str:
-    grammars = ",".join(
-        f"{name}-{version(name)}"
-        for name in (
-            "tree-sitter",
-            "tree-sitter-python",
-            "tree-sitter-typescript",
-            "tree-sitter-javascript",
-            "tree-sitter-java",
-            "tree-sitter-go",
-            "tree-sitter-kotlin",
-            "tree-sitter-c-sharp",
-            "tree-sitter-rust",
-            "tree-sitter-php",
-            "tree-sitter-ruby",
-        )
-    )
-    return f"open-axis-{__version__}/syntax-{SYNTAX_SCHEMA}/{grammars}"
+    # The parsers are this subpackage's code: a change to one, released or not, starts a new cache.
+    code = source_fingerprint(Path(__file__).parent)
+    return f"open-axis-{__version__}/{code}/{grammar_versions()}"
 
 
 def cached_syntax(dialect: str, source: str, read: Callable[[str], ModuleSyntax]) -> ModuleSyntax:

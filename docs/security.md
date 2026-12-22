@@ -20,7 +20,12 @@ This page describes where the findings come from in this version.
 - Only scanners that read source text run: none of them loads code or plugins from the repository.
 - A scanner is found on `PATH`, or at a path in the environment
   (`OPEN_AXIS__TOOLS__GITLEAKS=/opt/bin/gitleaks`). Repository configuration cannot name one, and a
-  program inside the repository runs only from a location git ignores, such as `.venv/`.
+  program inside the repository, or inside another worktree of it, runs only from a location git
+  ignores, such as `.venv/`. The same goes for a link inside the repository to a program elsewhere.
+- A scanner that fails is reported as `not run: gitleaks failed`. In the change check, a Gitleaks
+  that is installed but fails makes the security verdict `unknown`, which fails: with `--fail-on`,
+  `objectives` and every severity exit with status 1. Without Gitleaks, a note says that secrets
+  were not checked, and the verdict rests on the other rules.
 - Scanners read a temporary tree of the files in scope, so dependencies, build output and files
   outside the scope are skipped. Gitleaks reads every file git knows.
 - Scanners use Open Axis's settings, not the repository's: `.gitleaks.toml`, `.gitleaksignore`,
@@ -48,13 +53,14 @@ SpotBugs) are import-only: run them in your own build and import their SARIF.
 - `open-axis import-sarif` stores only what Open Axis reads: no messages, snippets, code flows
   or fixes, so no source code or secret is kept.
 
-`findings --format sarif` and `check --out report.sarif` write one run per tool, with CWE tags and
+`findings --format sarif` and the `report.sarif` of `check --out <dir>` write one run per tool, with CWE tags and
 `security-severity` on security rules, for code scanning.
 
 ## Built-in rules
 
 The built-in rules favour precision over recall. They match single lines of code, skipping comments
 and blank lines.
+Text inside a string literal is not code, so only the credential rule looks there.
 
 | Rule | CWE | Severity | Languages |
 |---|---|---|---|
@@ -86,7 +92,9 @@ A hard-coded credential is flagged only when all of these hold:
 - the value is not a placeholder, a path, a URL, a pattern or a template;
 - the value contains a digit, or a symbol other than `-` and `_`.
 
-A swallowed exception (`except KeyError: pass`) is not flagged when a comment on the line says why.
+A swallowed exception (`except KeyError: pass`, `catch {}`) is not flagged when a comment says why:
+after it on its line, on the line above it, or on the line above the `try` it closes. Nor is an
+empty catch inside a string on its line, such as an inline script a page writes into its HTML.
 
 ## Scope
 
@@ -173,7 +181,10 @@ has a score. `scripts/build_cwe_benchmark.py` builds it from every yearly NVD fe
 published from 2021 to 2025 for `open-axis-2026`, recorded with the feeds' timestamps in the data
 file. Findings show the score as their measure (`cwe_benchmark_cvss`).
 
-- Secrets are always `critical`, also after triage.
+- Secrets are `critical`, also after triage.
+- Findings in test code are at most `low`, except a secret in a provider's token format (AWS,
+  GitHub, Stripe, …), which stays `critical`. Published test vectors (the RFC 4226 and RFC 6238
+  seeds) are not reported at all ([ADR 0023](adr/0023-security-findings-in-test-code.md)).
 - A tool's `information` result keeps that severity.
 - Reliability findings keep their rule's or tool's severity.
 - After triage, the Impact and Exploitability labels decide, and the measure is dropped.
@@ -193,9 +204,10 @@ need file-and-line evidence and the user's confirmation. The decisions are recor
 `.open-axis/triage.jsonl`. `open-axis triage` records the same decisions from the command line.
 
 An open security finding is due `security.sla_days` days after it was first detected: by default
-14 days for critical, 30 for high, 60 for medium and 90 for low. First detection is the commit that
-introduced the flagged line (git blame), and deadlines are measured to the committer date of
-`HEAD`. `open-axis ratings` reports the findings past their deadline per severity, and the JSON
+14 days for critical, 30 for high, 60 for medium and 90 for low. First detection is the later of
+the commit that introduced the flagged line (git blame) and the first commit that added
+`open-axis.toml` or `.open-axis/`, when the repository adopted Open Axis; without such a commit,
+`HEAD`. Deadlines are measured to the committer date of `HEAD`. `open-axis ratings` reports the findings past their deadline per severity, and the JSON
 output lists the most overdue ones. `security_get_findings` gives each finding its due date.
 
 ```toml

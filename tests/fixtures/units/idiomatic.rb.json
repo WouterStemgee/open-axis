@@ -1,0 +1,70 @@
+{
+  "loc": 58,
+  "units": [
+    {
+      "name": "rate",
+      "start_line": 4,
+      "end_line": 14,
+      "loc": 11,
+      "mccabe": 5,
+      "parameters": 4
+    },
+    {
+      "name": "one",
+      "start_line": 16,
+      "end_line": 16,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "rates=",
+      "start_line": 18,
+      "end_line": 20,
+      "loc": 3,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "self.label",
+      "start_line": 22,
+      "end_line": 33,
+      "loc": 12,
+      "mccabe": 4,
+      "parameters": 2
+    },
+    {
+      "name": "report",
+      "start_line": 35,
+      "end_line": 49,
+      "loc": 15,
+      "mccabe": 5,
+      "parameters": 1
+    },
+    {
+      "name": "shape",
+      "start_line": 51,
+      "end_line": 57,
+      "loc": 7,
+      "mccabe": 4,
+      "parameters": 1
+    },
+    {
+      "name": "==",
+      "start_line": 60,
+      "end_line": 62,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "hidden",
+      "start_line": 64,
+      "end_line": 64,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0
+    }
+  ],
+  "note": "Counted by hand. `unless`, `until`, `when`, `in` and `rescue` count, also as modifiers; `||=` counts as the `||` it is. The `def` in the heredoc is text."
+}

@@ -8,10 +8,6 @@ on:
 
 permissions: {}
 
-# While the repository is private, the Linux jobs run on the maintainer's self-hosted runners (label `azure`) and
-# the macOS and Windows tests do not run; once it is public, every job runs on GitHub-hosted runners again. Remove
-# those runners before the repository is made public: pull requests from forks would run on them.
-
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -19,7 +15,7 @@ concurrency:
 jobs:
   lint:
     name: Lint and type check
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -36,7 +32,7 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }})
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.event.repository.private && fromJSON('["self-hosted", "azure"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     strategy:
@@ -44,8 +40,9 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
-        # macOS and Windows on Python 3.14, only while the repository is public (see above)
-        include: ${{ fromJSON(github.event.repository.private && '[]' || '[{"os":"macos-latest","python":"3.14"},{"os":"windows-latest","python":"3.14"}]') }}
+        include:
+          - { os: macos-latest, python: "3.14" }
+          - { os: windows-latest, python: "3.14" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,12 +51,25 @@ jobs:
         with:
           enable-cache: false
           python-version: ${{ matrix.python }}
+      # One job has the real secret scanner; the others show what happens without it.
+      - name: Install gitleaks
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: uv sync --locked
       - run: uv run pytest
 
   docs:
     name: Docs
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -76,7 +86,7 @@ jobs:
 
   workflows:
     name: Workflow security
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -90,7 +100,7 @@ jobs:
 
   dogfood:
     name: Dogfood
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -111,7 +121,7 @@ jobs:
     name: CI OK
     if: always()
     needs: [lint, test, docs, workflows, dogfood]
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "azure"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Require every job to succeed

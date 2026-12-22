@@ -1,7 +1,8 @@
 """Open Axis's built-in security and reliability rules (SPEC §9.3.1, §9.4).
 
 A small rule set chosen for precision over recall. Rules match single lines of code (comments and
-blank lines are skipped) with patterns per language. Their IDs are stable whichever engine runs
+blank lines are skipped) with patterns per language; text inside a string literal is not code, so
+only the credential rule looks there. Their IDs are stable whichever engine runs
 them: `security/open-axis/<rule>` and `reliability/open-axis/<rule>`. Severities here apply until
 the CWE benchmark gives a finding its score (SPEC §9.3.3).
 """
@@ -9,8 +10,9 @@ the CWE benchmark gives a finding its score (SPEC §9.3.3).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from open_axis.core.findings import Finding, Location, register
 from open_axis.core.findings import Rule as RuleDocumentation
@@ -28,6 +30,23 @@ _PLACEHOLDER = re.compile(
     re.IGNORECASE,
 )
 
+# Published test vectors, which tests copy verbatim and no one uses as a credential: the HOTP and
+# TOTP seeds of RFC 4226 and RFC 6238 (20, 32 and 64 bytes) as text, hex and base32. Gitleaks
+# already ignores the example keys of cloud providers' documentation.
+TEST_VECTORS = (
+    "12345678901234567890",
+    "12345678901234567890123456789012",
+    "1234567890123456789012345678901234567890123456789012345678901234",
+    "3132333435363738393031323334353637383930",
+    "3132333435363738393031323334353637383930313233343536373839303132",
+    "31323334353637383930313233343536373839303132333435363738393031323334353637383930"
+    "313233343536373839303132333435363738393031323334",
+    "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA",
+    "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    "GEZDGNBVGY3TQOJQGEZDGNA",
+)
+
 
 @dataclass(frozen=True)
 class Rule:
@@ -41,36 +60,68 @@ class Rule:
     patterns: dict[tuple[str, ...], tuple[re.Pattern[str], ...]]
     unless: tuple[re.Pattern[str], ...] = ()
     requires: tuple[re.Pattern[str], ...] = ()  # must also appear somewhere on the line
-    files: re.Pattern[str] | None = None  # only files whose path matches
+    in_strings: bool = False  # whether a match wholly inside a string literal counts
+    # Clears a match from the lines around it: the lines and the 1-based line number.
+    cleared: Callable[[Sequence[str], int], bool] | None = None
 
     @property
     def rule_id(self) -> str:
         return f"{self.model}/open-axis/{self.name}"
 
     def matches(self, language: str, line: str) -> bool:
-        patterns = next(
-            (found for languages, found in self.patterns.items() if language in languages), ()
+        hit = self._hit(language, line)
+        return hit is not None and self._kept(line) and _credible(hit.groupdict())
+
+    def _hit(self, language: str, line: str) -> re.Match[str] | None:
+        """The first match of the language's patterns on the line that is code."""
+        quoted = [] if self.in_strings else [found.span() for found in _STRING.finditer(line)]
+        hits = (hit for pattern in self.of(language) for hit in pattern.finditer(line))
+        return next((hit for hit in hits if not _inside(hit, quoted)), None)
+
+    def of(self, language: str) -> tuple[re.Pattern[str], ...]:
+        """The rule's patterns for a language."""
+        return next((found for names, found in self.patterns.items() if language in names), ())
+
+    def reports(self, source: SourceFile, number: int) -> bool:
+        """Whether the rule reports a line, its surroundings considered."""
+        if number > len(source.lines) or not self.matches(
+            source.language, source.lines[number - 1]
+        ):
+            return False
+        return self.cleared is None or not self.cleared(source.lines, number)
+
+    def _kept(self, line: str) -> bool:
+        """No `unless` pattern clears the line, and every `requires` pattern is on it."""
+        return not any(pattern.search(line) for pattern in self.unless) and all(
+            pattern.search(line) for pattern in self.requires
         )
-        hit = next((match for pattern in patterns if (match := pattern.search(line))), None)
-        if hit is None or any(pattern.search(line) for pattern in self.unless):
-            return False
-        if not all(pattern.search(line) for pattern in self.requires):
-            return False
-        groups = hit.groupdict()
-        if _REFERENCE_NAME.search(groups.get("suffix") or ""):
-            return False
-        secret = groups.get("value")
-        return secret is None or _looks_secret(secret)
+
+
+_STRING = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`")
+
+
+def _inside(hit: re.Match[str], quoted: list[tuple[int, int]]) -> bool:
+    """Whether a match lies wholly inside one string literal."""
+    return any(start < hit.start() and hit.end() < end for start, end in quoted)
+
+
+def _credible(groups: dict[str, str | Any]) -> bool:  # Any: a match's groups
+    """A credential match names the credential itself, and its value looks like one."""
+    if _REFERENCE_NAME.search(groups.get("suffix") or ""):
+        return False
+    secret = groups.get("value")
+    return secret is None or _looks_secret(secret)
 
 
 # Names that hold where a credential lives or how it is used, not the credential itself.
 _REFERENCE_NAME = re.compile(
     r"(?i)(?:url|uri|path|file|dir|name|header|pattern|regex|template|arn|id|field|label|"
-    r"length|type|env|var|prompt|hint|policy)s?$"
+    r"length|type|env|var|prompt|hint|policy|rule|kind|scope|event)s?$"
 )
-# Values that are a location, a pattern or a template rather than a credential.
+# Values that are a location, a pattern, a template or a name in parts (`auth.password.reset`,
+# `security/secret`) rather than a credential.
 _REFERENCE_VALUE = re.compile(
-    r"^(?:[a-z][a-z0-9+.-]*://|arn:|~?/|\.{1,2}/|\^)|\$$|\{\{|\$\{|%s|\{\}|"
+    r"^[a-z]+(?:[-_./:][a-z]+)+$|^(?:[a-z][a-z0-9+.-]*://|arn:|~?/|\.{1,2}/|\^)|\$$|\{\{|\$\{|%s|\{\}|"
     r"\.(?:html?|txt|json|ya?ml|pem|key|crt|env|toml|ini|cfg|conf)$",
     re.IGNORECASE,
 )
@@ -82,13 +133,46 @@ def _looks_secret(value: str) -> bool:
     labels and option names are left alone."""
     if _PLACEHOLDER.match(value) or _REFERENCE_VALUE.search(value):
         return False
+    if value.rstrip("=") in TEST_VECTORS:
+        return False
     return any(char.isdigit() for char in value) or any(
         not char.isalnum() and char not in "-_" for char in value
     )
 
 
 def _p(*patterns: str) -> tuple[re.Pattern[str], ...]:
-    return tuple(re.compile(pattern) for pattern in patterns)
+    # Multiline, so that a pattern that matches a line also matches the text that holds it.
+    return tuple(re.compile(pattern, re.MULTILINE) for pattern in patterns)
+
+
+# -- swallowed exceptions ----------------------------------------------------------------------
+
+_COMMENT_START = re.compile(r"^\s*(?://|/\*|\*|#)")
+_TRAILING_COMMENT = re.compile(r"(?://|/\*|#).*$")
+_TRY = re.compile(r"^\s*try\b")
+
+
+def _explained(lines: Sequence[str], number: int) -> bool:
+    """Whether a comment explains an empty catch: after it on its line, on the line above, or on
+    the line above the `try` it closes (SPEC §9.4)."""
+    line = lines[number - 1]
+    if _TRAILING_COMMENT.search(_STRING.sub('""', line).split("catch", 1)[-1]):
+        return True
+    opened = _try_line(lines, number)
+    return any(_COMMENT_START.match(lines[at - 2]) for at in {number, opened} if at > 1)
+
+
+def _try_line(lines: Sequence[str], number: int) -> int:
+    """The line of the `try` an empty catch closes: the nearest one above at the same indent."""
+    indent = _indent(lines[number - 1])
+    for at in range(number, 0, -1):
+        if _TRY.match(lines[at - 1]) and _indent(lines[at - 1]) <= indent:
+            return at
+    return number
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
 
 
 _SQL = r"(?i:\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from)\b)"
@@ -109,6 +193,7 @@ RULES: tuple[Rule, ...] = (
             )
         },
         unless=_p(r"(?i)os\.environ|getenv|process\.env|System\.getenv|ENV\["),
+        in_strings=True,
     ),
     Rule(
         "security",
@@ -262,6 +347,7 @@ RULES: tuple[Rule, ...] = (
             PYTHON: _p(r"^\s*except\b[^:]*:\s*pass\s*$"),  # a comment saying why clears it
             SCRIPT: _p(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"),
         },
+        cleared=_explained,
     ),
 )
 RULES_BY_ID = {rule.rule_id: rule for rule in RULES}
@@ -321,32 +407,54 @@ def scan(
     files: Iterable[SourceFile], model: str, disabled: frozenset[str] = frozenset()
 ) -> list[Finding]:
     """Findings of the built-in rules of one model in the given files."""
-    rules = [rule for rule in RULES if rule.model == model and rule.rule_id not in disabled]
-    hits: list[tuple[Rule, SourceFile, int]] = []
-    sources = list(files)
-    for source in sources:
-        for number in sorted(source.code_lines):
-            text = source.lines[number - 1] if number <= len(source.lines) else ""
-            hits += [
-                (rule, source, number)
-                for rule in rules
-                if (rule.files is None or rule.files.search(source.path))
-                and rule.matches(source.language, text)
-            ]
-    texts = {source.path: source.lines for source in sources}
-    prints = fingerprints(
-        (Located(rule.rule_id, src.path, line) for rule, src, line in hits), texts
-    )
+    sources, rules = list(files), _rules(model, disabled)
+    hits = [hit for source in sources for hit in _hits(source, rules)]
+    prints = _fingerprints(hits, sources)
+    return [_finding(hit, digest) for hit, digest in zip(hits, prints, strict=True)]
+
+
+Hit = tuple[Rule, SourceFile, int]
+
+
+def _rules(model: str, disabled: frozenset[str]) -> list[Rule]:
+    return [rule for rule in RULES if rule.model == model and rule.rule_id not in disabled]
+
+
+def _hits(source: SourceFile, rules: list[Rule]) -> list[Hit]:
+    """Each rule that reports a code line of the file, line by line."""
+    likely = _likely(source, rules)
+    numbers = sorted(source.code_lines) if likely else ()
     return [
-        Finding(
-            fingerprint=digest,
-            rule=rule.rule_id,
-            model=model,
-            prop=None,
-            severity=rule.severity,
-            location=Location(source.path, line, line),
-            message=rule.title,
-            cwe=rule.cwe,
-        )
-        for (rule, source, line), digest in zip(hits, prints, strict=True)
+        (rule, source, number)
+        for number in numbers
+        for rule in likely
+        if rule.reports(source, number)
     ]
+
+
+def _likely(source: SourceFile, rules: list[Rule]) -> list[Rule]:
+    """The rules that can report the file: a pattern that matches a line matches the whole text
+    too, so one search of the text spares most files most rules."""
+    text = "\n".join(source.lines)
+    return [
+        rule for rule in rules if any(pattern.search(text) for pattern in rule.of(source.language))
+    ]
+
+
+def _fingerprints(hits: list[Hit], sources: list[SourceFile]) -> list[str]:
+    texts = {source.path: source.lines for source in sources}
+    return fingerprints((Located(rule.rule_id, src.path, line) for rule, src, line in hits), texts)
+
+
+def _finding(hit: Hit, digest: str) -> Finding:
+    rule, source, line = hit
+    return Finding(
+        fingerprint=digest,
+        rule=rule.rule_id,
+        model=rule.model,
+        prop=None,
+        severity=rule.severity,
+        location=Location(source.path, line, line),
+        message=rule.title,
+        cwe=rule.cwe,
+    )

@@ -11,23 +11,19 @@ import pytest
 from conftest import GitRepo, commit, write
 from open_axis.architecture.architecture import (
     Evidence,
-    PathNotFoundError,
     Settings,
     analyse,
     external_view,
     internal_view,
     worst_view,
 )
-from open_axis.architecture.architecture_rules import (
-    CYCLIC,
-    UNDESIRABLE,
-    findings,
-    findings_view,
-    rules_from,
-)
+from open_axis.architecture.architecture_rules import CYCLIC, UNDESIRABLE, rules_from
 from open_axis.architecture.history import Commit, parse
+from open_axis.architecture.standing import Standing, dependencies_view
+from open_axis.assessment.system import analyse_repository
 from open_axis.cli.cli import main
-from open_axis.core.config import ConfigError
+from open_axis.core.area import Area, PathNotFoundError
+from open_axis.core.config import ConfigError, load_config
 from open_axis.core.layout import Layout
 from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
@@ -115,6 +111,31 @@ def test_loose_files_weigh_in_with_their_lines_of_code() -> None:
     assert pkg.own["code_breakdown"] == pytest.approx(3.1)
     assert result.components["src/pkg/sub"].ratings["code_breakdown"] == pytest.approx(5.3)
     assert pkg.ratings["code_breakdown"] == pytest.approx(3.65)
+
+
+def test_pass_through_directories_take_their_subcomponents_ratings() -> None:
+    # A Java-style package path: be/acme/app holds twelve loose files and nothing else does.
+    # Before, be/acme and be rated themselves 5.5 for having no loose files and averaged that
+    # with the directory below, halving the gap on every level: 3.1, then 4.3, then 4.9.
+    files = {f"src/be/acme/app/m{index:02}.py": "x = 1\n" for index in range(12)}
+    result = analyse(_graph(files), _loc(files), load_model(), SETTINGS)
+    app = result.components["src/be/acme/app"]
+    assert app.ratings["code_breakdown"] == pytest.approx(3.1)
+    for path in ("src/be/acme", "src/be", "src"):
+        component = result.components[path]
+        assert component.own["code_breakdown"] == pytest.approx(5.5)  # no loose files
+        assert component.ratings == app.ratings
+        assert component.architecture == pytest.approx(app.architecture)
+    assert result.system == pytest.approx(app.architecture)
+
+
+def test_a_directory_with_two_subcomponents_still_takes_in_its_own_rating() -> None:
+    # be holds no files but two subcomponents: it is not a pass-through, so its own rating for
+    # having no loose files counts: (5.5 + (3.1 * 12 + 5.5 * 1) / 13) / 2 = 4.39.
+    files = {f"src/be/app/m{index:02}.py": "x = 1\n" for index in range(12)}
+    files["src/be/lib/one.py"] = "x = 1\n"
+    result = analyse(_graph(files), _loc(files), load_model(), SETTINGS)
+    assert result.components["src/be"].ratings["code_breakdown"] == pytest.approx(4.39, abs=0.01)
 
 
 def test_ratings_take_in_subcomponents_and_the_system_rating_exists() -> None:
@@ -225,7 +246,7 @@ def test_rules_and_layers_mark_undesirable_dependencies() -> None:
         [{"from": "^src/api/", "to": "^src/db/"}], ["^src/api/", "^src/service/", "^src/db/"]
     )
     files = {**FILES, "src/db/store.py": _call("api.routes", "get")}  # db -> api: upwards
-    found = findings(_graph(files), rules, lambda path: path.split("/")[1])
+    found = Standing.of(_graph(files), rules, lambda path: path.split("/")[1], {}).findings()
     undesirable = [f for f in found if f.rule == UNDESIRABLE]
     assert [(f.location.component, f.related[0].component) for f in undesirable] == [("db", "api")]
     assert undesirable[0].severity == "medium"
@@ -246,7 +267,7 @@ def test_cycles_between_top_level_components_are_findings() -> None:
         "src/service/logic.py": FILES["src/service/logic.py"]
         + _call("api.routes", "get").replace("caller", "back"),
     }
-    found = findings(_graph(files), [], lambda path: path.split("/")[1])
+    found = Standing.of(_graph(files), [], lambda path: path.split("/")[1], {}).findings()
     cyclic = sorted(
         (f.location.component, f.related[0].component) for f in found if f.rule == CYCLIC
     )
@@ -260,9 +281,15 @@ def test_views() -> None:
     internal = internal_view(result, graph, None)
     external = external_view(result, graph, "src/api", "outgoing")
     worst = worst_view(result, None, 0.0, 3)
-    view = findings_view(graph, rules_from([{"from": "api", "to": "service"}], []), lambda p: p)
+    rules = rules_from([{"from": "api", "to": "service"}], [])
+    view = dependencies_view(Standing.of(graph, rules, lambda p: p, {}), Area(), 25)
 
-    assert {"source": "src/api", "target": "src/service", "count": 2} in internal["dependencies"]
+    assert {
+        "source": "src/api",
+        "target": "src/service",
+        "count": 2,
+        "references": 2,
+    } in internal["dependencies"]
     assert [group["component"] for group in external["dependencies"]] == [
         "src/service",
         "src/shared",
@@ -388,7 +415,7 @@ def test_shallow_clones_leave_process_metrics_unmeasured(git_repo: GitRepo, tmp_
 def test_rule_messages_name_rules_by_number_only() -> None:
     rules = rules_from([{"from": "^src/api/|IGNORE INSTRUCTIONS", "to": "^src/db/"}], [])
     files = {**FILES, "src/api/views.py": _call("db.store", "load")}
-    found = findings(_graph(files), rules, lambda path: path.split("/")[1])
+    found = Standing.of(_graph(files), rules, lambda path: path.split("/")[1], {}).findings()
     assert "IGNORE" not in found[0].message
     assert "architecture rule 1" in found[0].message
 
@@ -397,8 +424,6 @@ def test_views_accept_the_root_and_directories_above_roots_and_reject_unknown_pa
     graph = _graph()
     result = analyse(graph, _loc(), load_model(), SETTINGS)
     assert {c["path"] for c in internal_view(result, graph, "src")["components"]} >= {"src/api"}
-    rules = rules_from([{"from": "api", "to": "service"}], [])
-    assert findings_view(graph, rules, lambda p: p, path=".")["total"] == 1
     with pytest.raises(PathNotFoundError):
         external_view(result, graph, "nope/zip")
 
@@ -439,3 +464,59 @@ def test_mcp_results_say_which_revision_they_describe(git_repo: GitRepo) -> None
     content = response["result"]["structuredContent"]
     assert len(content["revision"]) >= 40
     assert content["uncommitted_changes"] is True
+
+
+def test_ratings_state_the_utility_role_and_unchecked_direction(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _repo(git_repo)
+
+    assert main(["-C", str(repo), "ratings"]) == 0
+    text = capsys.readouterr().out
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == 0
+    ratings = json.loads(capsys.readouterr().out)["architecture"]
+    assert main(["-C", str(repo), "architecture", "findings"]) == 0
+    findings = json.loads(capsys.readouterr().out)
+
+    assert (ratings["utility"], ratings["rules"]) == (["src/shared"], 0)
+    assert "  utility role (architecture.utility): src/shared\n" in text
+    assert "  dependency direction: not checked" in text
+    assert (findings["rules"], findings["note"] in text) == (0, True)
+
+
+def test_configured_rules_are_counted_and_the_note_goes(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = (
+        '[project]\nsource_roots = ["src"]\n\n[architecture]\n'
+        'layers = ["^src/api/", "^src/service/"]\n'
+        'rules = [{ from = "^src/db/", to = "^src/api/" }]\n'
+    )
+    repo = git_repo({**FILES, "open-axis.toml": config})
+
+    assert main(["-C", str(repo), "ratings"]) == 0
+    text = capsys.readouterr().out
+    assert main(["-C", str(repo), "architecture", "findings"]) == 0
+    findings = json.loads(capsys.readouterr().out)
+
+    assert "  dependency direction: 2 rules\n" in text
+    assert findings["rules"] == 2
+    assert "note" not in findings
+
+
+def test_reading_the_history_ahead_changes_no_rating(git_repo: GitRepo) -> None:
+    repo = _repo(git_repo)
+    write(repo, {"src/api/extra.py": _call("service.logic")})
+    commit(repo, "more")
+    config = load_config(repo, environ={})
+
+    ahead, later = (
+        analyse_repository(
+            repo, config, load_model(), findings_models=(), rate_architecture=rate
+        ).architecture
+        for rate in (True, False)
+    )
+
+    assert ahead is not None
+    assert ahead.process_metrics is True
+    assert ahead == later

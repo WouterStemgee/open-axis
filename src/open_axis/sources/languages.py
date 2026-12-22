@@ -8,15 +8,19 @@ from pathlib import PurePosixPath
 
 @dataclass(frozen=True)
 class Language:
-    """A supported programming language."""
+    """A supported programming language. `imports` is a pattern for the start of a line that
+    declares an import, include or package, which duplication leaves out."""
 
     name: str
     extensions: tuple[str, ...]
     test_globs: tuple[str, ...]
-    import_prefixes: tuple[str, ...]
+    imports: str
 
 
-_C_FAMILY_IMPORTS = ("#include", "#import")
+_C_FAMILY_IMPORTS = r"#include|#import"
+_JS_IMPORTS = r"import |export \* from |export \{|(?:const |let |var )[^=]*=\s*require\("
+# `using` also starts statements, which are code: `using (var x = Open())`, `using var x = Open();`.
+_CSHARP_IMPORTS = r"namespace |(?:global )?using (?!\(|[\w.<>?, \[\]]+ \w+\s*=)"
 _JS_TEST_GLOBS = (
     "*.test.*",
     "*.spec.*",
@@ -25,30 +29,30 @@ _JS_TEST_GLOBS = (
 )
 
 LANGUAGES: tuple[Language, ...] = (
-    Language("python", (".py",), ("test_*.py", "*_test.py", "conftest.py"), ("import ", "from ")),
+    Language("python", (".py",), ("test_*.py", "*_test.py", "conftest.py"), r"import |from "),
     Language(
         "typescript",
         (".ts", ".tsx", ".mts", ".cts"),
         _JS_TEST_GLOBS,
-        ("import ", "export * from ", "export {"),
+        _JS_IMPORTS,
     ),
     Language(
         "javascript",
         (".js", ".jsx", ".mjs", ".cjs"),
         _JS_TEST_GLOBS,
-        ("import ", "export * from ", "export {", "require("),
+        _JS_IMPORTS + r"|require\(",
     ),
     Language(
         "java",
         (".java",),
         ("*Test.java", "*Tests.java", "*IT.java", "**/src/test/**", "**/src/*Test/**"),
-        ("import ", "package "),
+        r"import |package ",
     ),
     Language(
         "kotlin",
         (".kt", ".kts"),
         ("*Test.kt", "*Tests.kt", "**/src/test/**", "**/src/*Test/**"),
-        ("import ", "package "),
+        r"import |package ",
     ),
     Language(
         "csharp",
@@ -66,21 +70,21 @@ LANGUAGES: tuple[Language, ...] = (
             "**/IntegrationTests/**",
             "**/FunctionalTests/**",
         ),
-        ("using ", "namespace "),
+        _CSHARP_IMPORTS,
     ),
-    Language("go", (".go",), ("*_test.go",), ("import ", "package ")),
-    Language("rust", (".rs",), ("**/tests/**",), ("use ", "mod ", "extern crate ")),
+    Language("go", (".go",), ("*_test.go",), r"import |package "),
+    Language("rust", (".rs",), ("**/tests/**",), r"use |mod |extern crate "),
     Language(
         "php",
         (".php",),
         ("*Test.php", "**/Tests/**"),
-        ("use ", "namespace ", "require", "include"),
+        r"use |namespace |require|include",
     ),
     Language(
         "ruby",
         (".rb",),
         ("*_spec.rb", "*_test.rb", "**/spec/**"),
-        ("require ", "require_relative "),
+        r"require |require_relative ",
     ),
     Language("c", (".c", ".h"), ("test_*.c", "*_test.c"), _C_FAMILY_IMPORTS),
     Language(
@@ -89,14 +93,14 @@ LANGUAGES: tuple[Language, ...] = (
         ("test_*.cpp", "*_test.cpp", "*_test.cc"),
         _C_FAMILY_IMPORTS,
     ),
-    Language("swift", (".swift",), ("*Tests.swift", "*Test.swift", "**/Tests/**"), ("import ",)),
+    Language("swift", (".swift",), ("*Tests.swift", "*Test.swift", "**/Tests/**"), r"import "),
     Language(
         "scala",
         (".scala",),
         ("*Test.scala", "*Spec.scala", "**/src/test/**"),
-        ("import ", "package "),
+        r"import |package ",
     ),
-    Language("dart", (".dart",), ("*_test.dart",), ("import ", "export ", "part ")),
+    Language("dart", (".dart",), ("*_test.dart",), r"import |export |part "),
 )
 
 COMMON_TEST_GLOBS: tuple[str, ...] = (

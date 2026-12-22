@@ -9,12 +9,17 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo
-from open_axis.architecture.architecture import PathNotFoundError, Settings, analyse
-from open_axis.architecture.architecture_split import Inputs, Sources, propose, split_view, words
+from open_axis.architecture.architecture import Settings, analyse
+from open_axis.architecture.split.architecture_split import Inputs, propose, words
+from open_axis.architecture.split.split_roles import Roles, role_groups, spelled
+from open_axis.architecture.split.split_view import Given, Sources, split_view
 from open_axis.cli.cli import main
+from open_axis.core.area import PathNotFoundError
 from open_axis.core.layout import Defined, Layout
 from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
+from open_axis.roles.folders import Destination
+from open_axis.roles.mixed import Separation
 
 
 def _imports(*names: str) -> str:
@@ -105,8 +110,11 @@ def test_a_front_end_does_not_pull_in_what_it_uses() -> None:
 
 
 def _many(prefix: str, count: int, topic: str = "report") -> dict[str, str]:
+    """A family: files named alike, each using the first."""
     return {
-        f"src/app/{prefix}_{index}.py": _module(f"{prefix}{index}", topic=topic)
+        f"src/app/{prefix}_{index}.py": _module(
+            f"{prefix}_{index}", *([f"{prefix}_0"] if index else []), topic=topic
+        )
         for index in range(count)
     }
 
@@ -185,8 +193,14 @@ def test_a_shared_role_suffix_outweighs_a_smaller_first_word_family() -> None:
     # ResponseError shares its first word with one file and its last word with three: it joins
     # the larger family, like the other errors.
     files = {
-        f"src/app/{name}.py": _module(name.lower(), topic="failure")
-        for name in ("ResponseError", "ResponseCache", "TimeoutError", "ParseError", "Cli")
+        f"src/app/{name}.py": _module(name, *uses, topic="failure")
+        for name, uses in (
+            ("ResponseError", ()),
+            ("ResponseCache", ()),
+            ("TimeoutError", ("ResponseError",)),
+            ("ParseError", ("ResponseError",)),
+            ("Cli", ()),
+        )
     }
     files |= {f"src/app/x{index}.py": _module(f"x{index}") for index in range(8)}
     groups = _groups(_view(files))
@@ -208,7 +222,7 @@ def test_a_grouping_is_checked_for_cycles_between_groups(tmp_path: Path) -> None
         "store": ["order_store", "user_store"],
         "nowhere": ["missing"],
     }
-    view = split_view(result, sources, "src/app", grouping)
+    view = split_view(result, sources, "src/app", Given(grouping))
     assert _groups(view) == {
         "sales": ["invoice", "orders", "shipping", "users"],
         "store": ["order_store", "user_store"],
@@ -219,18 +233,221 @@ def test_a_grouping_is_checked_for_cycles_between_groups(tmp_path: Path) -> None
     assert lines == {("sales", "store")}
     assert view["dependencies"]["violations"] == []
     with pytest.raises(ValueError, match="in two groups"):
-        split_view(result, sources, "src/app", {"a": ["orders"], "b": ["orders.py"]})
+        split_view(result, sources, "src/app", Given({"a": ["orders"], "b": ["orders.py"]}))
 
 
-def test_the_proposal_reports_cycles_between_its_groups() -> None:
+def test_the_proposal_reports_cycles_between_families() -> None:
     files = dict(FILES)
-    # users now calls into the order files and the order files into users: a cycle.
+    # users now calls into the order files and the order files into users: the order and user
+    # families depend on each other from the start. The proposal says so first.
     files["src/app/users.py"] = _module("users", "user_store", "orders", topic="user account")
     files["src/app/orders.py"] = _module("orders", "order_store", "invoice", "users", topic="order")
     view = _view(files)
     kinds = {item["kind"] for item in view["dependencies"]["violations"]}
     assert "cyclic" in kinds
     assert view["dependencies"]["entanglement"] > 0
+    assert view["cycle_free"] is False
+
+
+# Two families that depend one way, alpha on beta, and a file that is most like alpha but that
+# beta uses: in alpha it would close a cycle, in beta too.
+CYCLE = {
+    "src/app/alpha_one.py": _module("alpha_one", "alpha_two", "beta_one", topic="alpha alpha"),
+    "src/app/alpha_two.py": _module("alpha_two", topic="alpha alpha"),
+    "src/app/beta_one.py": _module("beta_one", "beta_two", topic="beta beta"),
+    "src/app/beta_two.py": _module("beta_two", "middle", topic="beta beta"),
+    "src/app/middle.py": _module("middle", "alpha_two", topic="alpha alpha alpha"),
+} | {f"src/app/x{index}.py": _module(f"x{index}") for index in range(8)}
+
+
+def test_no_merge_adds_a_cycle_between_groups() -> None:
+    view = _view(CYCLE)
+    assert _groups(view) == {"alpha": ["alpha_one", "alpha_two"], "beta": ["beta_one", "beta_two"]}
+    assert "src/app/middle.py" in view["staying"]
+    assert view["cycle_free"] is True
+    assert view["dependencies"]["violations"] == []
+
+
+def test_a_name_alone_makes_no_group() -> None:
+    # Three views end in Block but none uses another: no block family. Each joins the part it
+    # belongs to by its references instead.
+    files = {
+        f"src/app/{name}.py": _module(name, *uses, topic="tax figures")
+        for name, uses in (
+            ("DividendBlock", ("figures",)),
+            ("GainsBlock", ("figures",)),
+            ("TobBlock", ("figures",)),
+            ("figures", ()),
+        )
+    }
+    # Enough other files that figures, used by three, is not shared.
+    files |= {f"src/app/x{index}.py": _module(f"x{index}") for index in range(16)}
+    groups = _groups(_view(files))
+    assert "block" not in groups
+    assert groups == {"figures": ["DividendBlock", "GainsBlock", "TobBlock", "figures"]}
+
+
+def test_a_file_without_references_to_its_neighbours_stays() -> None:
+    files = dict(FILES)
+    # Talks about orders, but nothing in the package uses it and it uses nothing there.
+    files["src/app/devices.py"] = _module("devices", topic="order order cart invoice")
+    view = _view(files)
+    assert "src/app/devices.py" in view["staying"]
+
+
+def test_a_seed_starts_the_proposal(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
+    graph, result = _result()
+    sources = Sources(graph, FILES, load_model())
+    # The user wants a store group, keeps invoice at the top, and names a file that is not there.
+    seed = {"store": ["order_store", "user_store"], "top": ["invoice"], "gone": ["missing"]}
+    view = split_view(result, sources, "src/app", Given(seed, seed=True))
+    groups = _groups(view)
+    # The seed keeps its name and grows with the files most like it.
+    assert {"order_store", "user_store"} <= set(groups["store"])
+    assert "src/app/invoice.py" in view["staying"]
+    assert view["unknown"] == ["missing"]
+    assert all("invoice" not in files for files in groups.values())
+    # A seed of one file is a group of its own.
+    view = split_view(result, sources, "src/app", Given({"clock": ["clock"]}, seed=True))
+    assert _groups(view)["clock"] == ["clock"]
+
+    repo = git_repo(FILES)
+    (repo / "open-axis.toml").write_text('[project]\nsource_roots = ["src"]\n')
+    (repo / "seed.toml").write_text('top = ["invoice"]\nstore = ["order_store", "user_store"]\n')
+    arguments = ["-C", str(repo), "architecture", "split", "src/app", "--format", "json"]
+    assert main([*arguments, "--seed", str(repo / "seed.toml")]) == 0
+    assert "order_store" in _groups(json.loads(capsys.readouterr().out))["store"]
+    both = ["--seed", str(repo / "seed.toml"), "--check", str(repo / "seed.toml")]
+    assert main([*arguments, *both]) == 2
+
+
+def test_mcp_takes_a_seed(git_repo: GitRepo) -> None:
+    from open_axis.agents.mcp import repository_server  # noqa: PLC0415
+
+    repo = git_repo(FILES)
+    (repo / "open-axis.toml").write_text('[project]\nsource_roots = ["src"]\n')
+    server = repository_server(repo)
+
+    def call(arguments: dict[str, Any]) -> dict[str, Any]:
+        response = server.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "architecture_get_split_proposal", "arguments": arguments},
+            }
+        )
+        assert response is not None
+        return response
+
+    seeded = call({"path": "src/app", "seed": {"store": ["order_store", "user_store"]}})
+    assert "user_store" in _groups(seeded["result"]["structuredContent"])["store"]
+    both = call({"seed": {"a": ["orders"]}, "grouping": {"a": ["orders"]}})
+    assert both["result"]["isError"] is True
+
+
+def test_the_text_warns_about_cycles_first(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo(FILES)
+    (repo / "open-axis.toml").write_text('[project]\nsource_roots = ["src"]\n')
+    grouping = repo / "grouping.toml"
+    # orders uses invoice, and invoice and shipping use order_store and orders: split this way,
+    # a and b depend on each other.
+    grouping.write_text('a = ["orders", "order_store"]\nb = ["invoice", "shipping"]\n')
+    assert (
+        main(["-C", str(repo), "architecture", "split", "src/app", "--check", str(grouping)]) == 0
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "warning: these groups would depend on each other in a cycle: a -> b"
+
+
+# -- roles: logic apart from views ---------------------------------------------------------------
+
+WEB = Path(__file__).parent / "fixtures" / "split" / "web"
+
+
+def _place(name: str) -> Destination:
+    return Destination(f"src/app/{name}")
+
+
+def test_role_groups_hold_only_what_closes_no_cycle() -> None:
+    views = {"A.tsx", "B.tsx", "Shared.tsx", "Kin.tsx", "KinParts.tsx"}
+    leaving = {"data.ts", "logic.ts"}
+    files = [*views, *leaving, "styles.ts", "impure.styles.ts"]
+    references = [
+        ("A.tsx", "logic.ts"),
+        ("B.tsx", "Shared.tsx"),
+        ("Shared.tsx", "styles.ts"),
+        ("impure.styles.ts", "A.tsx"),  # a style that uses a view stays with the views
+        ("KinParts.tsx", "styles.ts"),
+    ]
+    # Shared and KinParts are used by much of the directory; KinParts belongs with Kin by name.
+    shared = {"Shared.tsx", "KinParts.tsx", "logic.ts"}
+    apart = Separation(
+        leaving=((_place("model"), frozenset(leaving)),),
+        views=frozenset(views),
+        styles=frozenset({"styles.ts", "impure.styles.ts"}),
+        shared=_place("ui"),
+    )
+    assert [
+        (group.path, group.files) for group in role_groups(Roles(files, references, shared), apart)
+    ] == [
+        ("src/app/model", ["data.ts", "logic.ts"]),
+        ("src/app/ui", ["Shared.tsx", "styles.ts"]),
+    ]
+    assert role_groups(Roles(files, references, shared), None) == []  # does not mix roles
+
+
+def test_groups_are_spelled_as_the_repository_writes_directories() -> None:
+    assert spelled("report", {"reports": 3}) == "reports"
+    assert spelled("report", {"report": 1, "reports": 3}) == "report"
+    assert spelled("report", {}) == "report"
+
+
+def _split(repo: Path, capsys: pytest.CaptureFixture[str], path: str) -> dict[str, Any]:
+    capsys.readouterr()
+    assert main(["-C", str(repo), "architecture", "split", path, "--format", "json"]) == 0
+    view: dict[str, Any] = json.loads(capsys.readouterr().out)
+    return view
+
+
+def test_a_user_interface_splits_into_logic_shared_ui_and_parts(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fixture copies a tax screen's directory: an overview and reports, the logic and hooks
+    they share, styles and a tip every view uses. A sibling directory names its folders `models`
+    and `views`."""
+    files = {
+        path.relative_to(WEB).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(WEB.rglob("*.ts*"))
+    }
+    repo = git_repo({**files, "open-axis.toml": '[project]\nsource_roots = ["src"]\n'})
+    view = _split(repo, capsys, "src/taxes")
+    assert _groups(view) == {
+        # The views of the overview render each other; OverviewParts names the part.
+        "overview": [
+            "Deadlines",
+            "DividendBlock",
+            "GainsBlock",
+            "Overview",
+            "OverviewParts",
+            "TobBlock",
+            "tob-declaration",
+        ],
+        "report": ["CapitalGainsReport", "DividendTaxReport", "ReportParts", "TobReport"],
+        # Logic and hooks, shared or not, in the folder name the repository already uses.
+        "models": ["declaration", "export-lines", "model"],
+        # Styles and the views much of the directory uses.
+        "views": ["Exemptions", "Tip", "styles"],
+    }
+    # The three Blocks and the three Reports share a last word but no references: no families.
+    # Export and YearControl reference only the logic and the styles: they stay.
+    assert [Path(file).name for file in view["staying"]] == ["Export.tsx", "YearControl.tsx"]
+    assert view["cycle_free"] is True
+    assert (view["loose_files"], view["loose_files_after"]) == (19, 2)
+    assert view["code_breakdown"] == pytest.approx(1.97, abs=0.01)
+    assert view["code_breakdown_after"] == pytest.approx(5.1)
 
 
 def test_cli_checks_a_grouping(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:

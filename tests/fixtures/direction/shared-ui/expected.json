@@ -1,0 +1,13 @@
+{
+  "stability": {
+    "components": {"afferent": 2, "efferent": 4, "instability": 0.67},
+    "lib": {"afferent": 4, "efferent": 0, "instability": 0.0},
+    "pages": {"afferent": 0, "efferent": 2, "instability": 1.0},
+    "ui": {"afferent": 5, "efferent": 1, "instability": 0.17}
+  },
+  "unstable": [
+    {"source": "ui", "target": "components", "location": "ui/Table.tsx", "gap": 0.5}
+  ],
+  "layers": [["pages"], ["components"], ["ui", "lib"]],
+  "breaking": [["ui/Table.tsx", "components/TableScroll.tsx"]]
+}
