@@ -97,9 +97,9 @@ def test_the_fixture_findings_say_what_to_do() -> None:
         "(src/components/plan/model)."
     )
     assert messages["maintainability/mixed-role-file"].startswith(
-        "model.ts exports React code (usePerson, useTaxData); I/O (markDeclared); pure logic "
-        "(monthName, moneyOr, share). Split it: move the I/O into an adapter module; move the pure "
-        "logic into a module of its own"
+        "model.ts exports React code (usePerson, useTaxData) and, not used by it, I/O "
+        "(markDeclared) and pure logic (monthName, moneyOr, share). Split it: move the I/O into an "
+        "adapter module; move the pure logic into a module of its own"
     )
     assert messages["maintainability/file-name-casing"].endswith("Rename it TobDeclaration.tsx.")
 
@@ -384,10 +384,11 @@ def test_a_utility_directory_is_not_a_role_directory() -> None:
 # -- the module rule ---------------------------------------------------------------------------
 
 
-def test_one_helper_next_to_a_component_is_not_a_mixed_module() -> None:
-    one = _component("Button") + "export const buttonClass = (x: string) => x;\n"
-    two = one + "export const linkClass = (x: string) => x;\n"
-    snapshot = _snapshot({"src/a/Button.tsx": one, "src/b/Button.tsx": two})
+def test_a_few_helpers_next_to_a_component_are_not_a_mixed_module() -> None:
+    names = ("buttonClass", "linkClass", "iconClass")
+    helpers = [f"export const {name} = (x: string) => x;\n" for name in names]
+    two = _component("Button") + "".join(helpers[:2])
+    snapshot = _snapshot({"src/a/Button.tsx": two, "src/b/Button.tsx": two + helpers[2]})
 
     found = _findings(snapshot, SETTINGS)
 
@@ -395,6 +396,27 @@ def test_one_helper_next_to_a_component_is_not_a_mixed_module() -> None:
         ("src/b/Button.tsx", "low")
     ]
     assert "where it is tested without React code." in found[0].message
+
+
+def test_what_a_query_uses_itself_is_its_helper() -> None:
+    """A server module keeps its cache key, parser and mapper beside its query: no reviewer moves
+    them. The same functions beside a query that uses none of them are a module of their own."""
+    pure = "".join(
+        f"export function {name}(value: string) {{\n  return value.trim();\n}}\n"
+        for name in ("cacheKey", "parseRow", "toRate")
+    )
+    using = (
+        "function mapped(row: string) {\n  return toRate(parseRow(row));\n}\n"
+        "export async function readRates(id: string) {\n"
+        "  return mapped(await fetch(cacheKey(id)).then((found) => found.text()));\n}\n"
+    )
+    apart = "export async function readRates(id: string) {\n  return fetch(id);\n}\n"
+    snapshot = _snapshot({"src/a/rates.ts": pure + using, "src/b/rates.ts": pure + apart})
+
+    found = _findings(snapshot, SETTINGS)
+
+    assert [finding.location.path for finding in found] == ["src/b/rates.ts"]
+    assert "exports I/O (readRates) and, not used by it, pure logic (cacheKey" in found[0].message
 
 
 # -- file name casing --------------------------------------------------------------------------
@@ -543,6 +565,7 @@ def test_architecture_views_list_roles_and_mixed_directories(
         "code_files": 11,
         "sides": {"model": 2, "view": 9},
         "move": ["src/components/taxes/export-lines.ts", "src/components/taxes/model.ts"],
+        "destinations": {"model": "src/components/taxes/model"},
         "status": "RAW",
     }
     assert cli["mixed_roles"] == []

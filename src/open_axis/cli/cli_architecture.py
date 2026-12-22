@@ -21,8 +21,9 @@ from open_axis.architecture.architecture import (
 )
 from open_axis.architecture.direction import layering
 from open_axis.architecture.direction.layering import BREAKING_LIMIT
-from open_axis.architecture.split_view import Given, Sources, split_view
+from open_axis.architecture.split_view import Given
 from open_axis.assessment.architecture_findings import Query, findings_report
+from open_axis.assessment.splits import split_report
 from open_axis.assessment.system import analyse_architecture, repository_area, working_snapshot
 from open_axis.cli.cli_agent import CommandError, repository
 from open_axis.core.area import PathNotFoundError
@@ -207,12 +208,10 @@ def _propose_layers(run: _Run) -> int:
 
 
 def _split(run: _Run) -> int:
-    snapshot = run.snapshot
-    texts = {module.path: module.text for module in snapshot.source_modules()}
     given = _given(run.args)
-    sources = Sources(snapshot.graph(), texts, snapshot.model)
+    analysed = (run.snapshot, run.analysed())
     try:
-        view = split_view(run.analysed(), sources, run.args.path, given)
+        view = split_report(run.config, analysed, run.args.path, given)
     except ValueError as error:
         raise CommandError(str(error)) from error
     return run.show(view, _split_text)
@@ -251,13 +250,21 @@ def _split_text(view: dict[str, Any]) -> str:
     for group in view["groups"]:
         lines += [
             "",
-            f"{group['name']}/  {len(group['files'])} files, {group['internal_references']} "
+            f"{_place(view, group)}  {len(group['files'])} files, {group['internal_references']} "
             f"references inside, {group['external_references']} with the rest",
             "  " + ", ".join(Path(file).name for file in group["files"]),
         ]
     lines += ["", f"stay ({len(view['staying'])})"]
     lines.append("  " + ", ".join(Path(file).name for file in view["staying"]))
+    lines += ["", view["note"]] if "note" in view else []
     return "\n".join([*lines, *_between(view)]) + "\n"
+
+
+def _place(view: dict[str, Any], group: dict[str, Any]) -> str:
+    """Where a group goes: its name for a subdirectory, its path elsewhere."""
+    inside = Path(group["path"]).parent.as_posix() == view["component"]
+    place = f"{group['name'] if inside else group['path']}/"
+    return f"{place} (exists: move them into it)" if group["existing"] else place
 
 
 def _cycle_warning(view: dict[str, Any]) -> list[str]:

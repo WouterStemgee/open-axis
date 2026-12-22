@@ -20,9 +20,10 @@ from open_axis.architecture.architecture import (
 from open_axis.architecture.architecture_rules import rules_from
 from open_axis.architecture.history import Commit, parse
 from open_axis.architecture.standing import CYCLIC, UNDESIRABLE, Standing, dependencies_view
+from open_axis.assessment.system import analyse_repository
 from open_axis.cli.cli import main
 from open_axis.core.area import Area, PathNotFoundError
-from open_axis.core.config import ConfigError
+from open_axis.core.config import ConfigError, load_config
 from open_axis.core.layout import Layout
 from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
@@ -501,3 +502,21 @@ def test_configured_rules_are_counted_and_the_note_goes(
     assert "  dependency direction: 2 rules\n" in text
     assert findings["rules"] == 2
     assert "note" not in findings
+
+
+def test_reading_the_history_ahead_changes_no_rating(git_repo: GitRepo) -> None:
+    repo = _repo(git_repo)
+    write(repo, {"src/api/extra.py": _call("service.logic")})
+    commit(repo, "more")
+    config = load_config(repo, environ={})
+
+    ahead, later = (
+        analyse_repository(
+            repo, config, load_model(), findings_models=(), rate_architecture=rate
+        ).architecture
+        for rate in (True, False)
+    )
+
+    assert ahead is not None
+    assert ahead.process_metrics is True
+    assert ahead == later

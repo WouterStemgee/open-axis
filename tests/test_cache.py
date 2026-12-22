@@ -8,7 +8,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from open_axis import __version__
-from open_axis.core.cache import cache_dir, source_fingerprint
+from open_axis.core.cache import cache_dir, cached, source_fingerprint
 from open_axis.maintainability.units import cached_extract
 
 KOTLIN = "fun answer(): Int {\n    return 42\n}\n"
@@ -55,3 +55,18 @@ def test_a_tsx_file_and_a_ts_file_with_the_same_text_are_cached_apart() -> None:
     tsx = cached_extract("card.tsx", text, "source.ts")
 
     assert (ts.units[0].markup, tsx.units[0].markup) == (0, 3)
+
+
+def test_a_cached_value_is_computed_once_and_again_when_its_entry_is_damaged() -> None:
+    computed: list[int] = []
+
+    def compute() -> list[int]:
+        computed.append(1)
+        return [len(computed)]
+
+    assert cached("numbers", ("a", "b"), compute) == [1]
+    assert cached("numbers", ("a", "b"), compute) == [1]
+    assert cached("numbers", ("a", "c"), compute) == [2]  # another key
+    for entry in (cache_dir() / "numbers").rglob("*.json"):
+        entry.write_text("{", encoding="utf-8")
+    assert cached("numbers", ("a", "b"), compute) == [3]

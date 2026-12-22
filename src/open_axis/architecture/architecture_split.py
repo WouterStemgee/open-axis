@@ -13,17 +13,20 @@ subcomponents for them the way a person would group them (ADR 0014):
    are left out: an entry point uses everything, which says nothing about where those files
    belong.
 
-Two families never merge, and no group grows beyond the code breakdown limit. A file left on its
-own stays. Nothing is moved: the proposal is advice, read from source text only.
+Two families never merge, no merge puts groups (the component's existing subdirectories included)
+on a new cycle, and no group grows beyond the code breakdown limit. A group whose files never
+reference each other dissolves, unless a role or the user makes it. A file left on its own stays.
+Nothing is moved: the proposal is advice, read from source text only.
 """
 
 from __future__ import annotations
 
 import heapq
+import itertools
 import math
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 from posixpath import basename, splitext
@@ -32,9 +35,12 @@ from typing import Any
 from open_axis.architecture.architecture import (
     Component,
 )
-from open_axis.architecture.split_roles import Roles, folder_name, role_groups, spelled
+from open_axis.architecture.split_roles import RoleGroup, Roles, role_groups, spelled
+from open_axis.core.rating import PERCENT
 from open_axis.dependencies.graph import DependencyGraph
 from open_axis.maintainability.components import cycles_of, entanglement
+from open_axis.roles.classify import is_catalogue
+from open_axis.roles.separate import Separation
 
 MARKERS = frozenset(
     {"__init__", "__main__", "index", "main", "mod", "lib", "doc", "package-info", "module-info"}
@@ -71,18 +77,24 @@ _STOP = frozenset(_STOP_WORDS.split())
 
 @dataclass(frozen=True)
 class Group:
-    """A proposed subcomponent: its name, its files, and the references among them and between
-    them and the rest of the component."""
+    """A proposed subcomponent: its name, its files, the references among them and between them
+    and the rest of the component, the directory they go to, and whether that exists already."""
 
     name: str
     files: tuple[str, ...]
     internal: int
     external: int
+    path: str = ""
+    existing: bool = False
+    linked: int = 0  # its files that reference another of them, or that one references
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
+            "path": self.path,
+            "existing": self.existing,
             "files": list(self.files),
+            "linked_files": self.linked,
             "internal_references": self.internal,
             "external_references": self.external,
         }
@@ -111,6 +123,7 @@ class Inputs:
     # Groups the user seeded, by name, with their files; `top` lists files that stay.
     seeds: Mapping[str, list[str]] = field(default_factory=dict)
     folders: Mapping[str, int] = field(default_factory=dict)  # directory names in the repository
+    separation: Separation | None = None  # how its file roles come apart, when it mixes them
 
 
 def words(name: str) -> list[str]:
@@ -127,8 +140,9 @@ def stem(path: str) -> str:
 def propose(inputs: Inputs) -> Proposal:
     """The proposal for the loose files of one component."""
     split = _Split.of(inputs)
-    clusters = _merged(split)
-    groups = _largest_first([split.group(files) for files in clusters if split.is_group(files)])
+    clusters = _cohering(split, _merged(split))
+    names = _names(split, [files for files in clusters if split.is_group(files)])
+    groups = _largest_first([split.group(files, name) for name, files in names.items()])
     single = [files[0] for files in clusters if not split.is_group(files)]
     loose = tuple(sorted(inputs.component.files))
     return Proposal(
@@ -143,7 +157,7 @@ def check(inputs: Inputs, grouping: Mapping[str, Iterable[str]]) -> tuple[Propos
     loose = sorted(inputs.component.files)
     split = _Split(inputs, _references(inputs), {}, [], set())
     named, unknown = _resolved(_without_top(grouping), loose)
-    groups = [replace(split.group(files), name=name) for name, files in sorted(named.items())]
+    groups = [split.group(files, name) for name, files in sorted(named.items())]
     staying = tuple(_without(loose, _members(named)))
     proposal = Proposal(inputs.component.path, tuple(loose), _largest_first(groups), staying)
     return proposal, unknown
@@ -197,32 +211,40 @@ def _lookup(loose: Iterable[str]) -> dict[str, str]:
 
 
 def dependencies(inputs: Inputs, proposal: Proposal) -> dict[str, Any]:
-    """The references between a proposal's groups, and what component entanglement (SPEC §9.1.6)
-    would mark among them: cycles, indirect cycles and transitive lines."""
-    group_of = {file: group.name for group in proposal.groups for file in group.files}
+    """The references between a proposal's groups, and between them and the component's existing
+    subdirectories (named by path), with what component entanglement (SPEC §9.1.6) would mark
+    among them: cycles, indirect cycles and transitive lines. What only the existing
+    subdirectories do to each other is left out."""
+    groups = {group.name for group in proposal.groups}
+    placed = {file: group.name for group in proposal.groups for file in group.files}
+    joined = {group.path: group.name for group in proposal.groups}
+    placed |= {child: joined.get(child, child) for child in inputs.component.children}
     lines: Counter[tuple[str, str]] = Counter()
     for (source, target), count in _references(inputs).items():
-        ends = group_of.get(source), group_of.get(target)
+        ends = placed.get(source), placed.get(target)
         if ends[0] is not None and ends[1] is not None and ends[0] != ends[1]:
             lines[(ends[0], ends[1])] += count
-    marked = entanglement(dict(lines))
+    ours = [ring for ring in cycles_of(lines) if ring & groups]
+    marked = [
+        item
+        for item in entanglement(dict(lines)).violations
+        if {item.source, item.target} & groups
+        or any({item.source, item.target} <= ring for ring in ours)
+    ]
+    shown = {line: count for line, count in sorted(lines.items()) if set(line) & groups}
+    total = sum(shown.values())
     return {
-        "lines": [
-            {"source": a, "target": b, "references": n, "weight": n}
-            for (a, b), n in sorted(lines.items())
-        ],
+        "lines": [_line(line, count) for line, count in shown.items()],
         "violations": [
-            {
-                "source": v.source,
-                "target": v.target,
-                "kind": v.kind,
-                "references": v.weight,
-                "weight": v.weight,
-            }
-            for v in marked.violations
+            {**_line((item.source, item.target), item.weight), "kind": item.kind} for item in marked
         ],
-        "entanglement": marked.degree,
+        "entanglement": PERCENT * sum(item.weight for item in marked) / total if total else None,
+        "cycle_free": not ours,
     }
+
+
+def _line(line: tuple[str, str], count: int) -> dict[str, Any]:
+    return {"source": line[0], "target": line[1], "references": count, "weight": count}
 
 
 # -- the units of a component and their references ---------------------------------------------
@@ -237,7 +259,7 @@ class _Split:
     families: dict[str, list[str]]  # families by name, and the groups the user seeded
     fixed: list[str]  # markers, shared files and files the user keeps at the top: they stay
     front: set[str]  # the files of front-end families
-    closed: dict[str, list[str]] = field(default_factory=dict)  # role groups: nothing joins them
+    roles: list[RoleGroup] = field(default_factory=list)  # nothing joins a role group
     seeded: set[str] = field(default_factory=set)  # files in a group the user seeded
     similarity: dict[tuple[str, str], float] = field(default_factory=dict)
 
@@ -249,17 +271,22 @@ class _Split:
         front = _front_ends(families, usage.users)
         fixed = placed.fixed(usage, families)
         split = cls(inputs, usage.references, families | placed.seeds, fixed, front)
-        split.closed, split.seeded = placed.roles, _members(placed.seeds)
+        split.roles, split.seeded = placed.roles, _members(placed.seeds)
         split.similarity = _similarities(split)
         return split
+
+    @property
+    def closed(self) -> dict[str, list[str]]:
+        """The files of each role group, by its name."""
+        return {group.name: group.files for group in self.roles}
 
     def candidates(self) -> list[str]:
         return [file for file in sorted(self.inputs.component.files) if file not in self.fixed]
 
-    def linked(self) -> set[str]:
-        """The loose files that reference another loose file or that one references."""
-        loose = set(self.inputs.component.files)
-        return {file for pair in self.references if set(pair) <= loose for file in pair}
+    def linked(self, files: Iterable[str]) -> set[str]:
+        """The files that reference another of these files or that one references."""
+        among = set(files)
+        return {file for pair in self.references if set(pair) <= among for file in pair}
 
     def touches(self, first: list[str], second: list[str]) -> bool:
         """Whether a file of one cluster references a file of the other."""
@@ -270,7 +297,7 @@ class _Split:
         """Whether two clusters may merge: never into a new cycle between groups, and in a
         directory with role groups, only views that reference each other (a part's views render
         each other)."""
-        if self.closed and not self.touches(*(clusters.files[key] for key in pair)):
+        if self.roles and not self.touches(*(clusters.files[key] for key in pair)):
             return False
         return not self.adds_cycle(clusters.files, pair)
 
@@ -284,8 +311,10 @@ class _Split:
         return not before.joined(ring, parts)
 
     def cycles(self, clusters: Mapping[str, list[str]]) -> list[set[str]]:
-        """The sets of groups on a cycle together; a cluster of one file is no group and stays."""
+        """The sets of groups on a cycle together, with the component's subdirectories; a cluster
+        of one file is no group and stays."""
         owner = {key: files for key, files in clusters.items() if self.is_group(files)}
+        owner |= {child: [child] for child in self.inputs.component.children}
         return cycles_of(_lines_between(self.references, _owners(owner)))
 
     def is_seed(self, files: list[str]) -> bool:
@@ -295,14 +324,31 @@ class _Split:
         """Whether a cluster is a group: two files or more, or a group the user seeded."""
         return len(files) > 1 or self.is_seed(files)
 
-    def group(self, files: list[str]) -> Group:
+    def group(self, files: list[str], name: str) -> Group:
+        """A group of files under a name: a role group goes where its role goes, and one named
+        like an existing subdirectory, whatever its case, goes into that."""
         inside = set(files)
         internal = external = 0
         for (source, target), count in sorted(self.references.items()):
             ends = (source in inside) + (target in inside)
             internal += count if ends == BOTH_ENDS else 0
             external += count if ends == 1 else 0
-        return Group(_name(self, files), tuple(sorted(files)), internal, external)
+        path, existing = self._place(name)
+        linked = len(self.linked(files))
+        shown = basename(path) if existing and not self._is_role(name) else name
+        return Group(shown, tuple(sorted(files)), internal, external, path, existing, linked)
+
+    def _is_role(self, name: str) -> bool:
+        return any(group.name == name for group in self.roles)
+
+    def _place(self, name: str) -> tuple[str, bool]:
+        """The directory of a group, and whether the component has it already."""
+        component = self.inputs.component
+        inside = name if component.path == "." else f"{component.path}/{name}"
+        path = next((group.path for group in self.roles if group.name == name), inside)
+        known = {child.casefold(): child for child in sorted(component.children)}
+        found = known.get(path.casefold())
+        return (path, False) if found is None else (found, True)
 
 
 def _references(inputs: Inputs) -> Counter[tuple[str, str]]:
@@ -364,8 +410,8 @@ class _Placed:
     at the top, package markers, role groups, and the free files left for families and merging."""
 
     seeds: dict[str, list[str]]
-    staying: list[str]  # files the user keeps at the top, and package markers
-    roles: dict[str, list[str]]
+    staying: list[str]  # files the user keeps at the top, package markers and catalogues
+    roles: list[RoleGroup]
     free: list[str]
 
     @classmethod
@@ -373,11 +419,12 @@ class _Placed:
         seeds = {name: sorted(files) for name, files in _without_top(inputs.seeds).items()}
         top = list(inputs.seeds.get(TOP, ()))
         loose = _without(sorted(inputs.component.files), _members(seeds) | set(top))
-        staying = sorted([*top, *(file for file in loose if stem(file) in MARKERS)])
-        rest = _without(loose, set(staying))
-        roles = _named_roles(Roles(rest, usage.references, usage.shared(set())), inputs.folders)
-        free = _without(rest, _members(roles))
-        return cls(**_seeded_roles(seeds, roles), staying=staying, free=free)
+        marks = [file for file in loose if stem(file) in MARKERS or is_catalogue(file)]
+        rest = _without(loose, set(marks))
+        roles = role_groups(Roles(rest, usage.references, usage.shared(set())), inputs.separation)
+        free = _without(rest, {file for group in roles for file in group.files})
+        seeds, roles = _seeded_roles(seeds, roles)
+        return cls(seeds, sorted([*top, *marks]), roles, free)
 
     def fixed(self, usage: _Usage, families: Mapping[str, list[str]]) -> list[str]:
         """Files that stay: those placed at the top, and shared free files outside a family. In
@@ -386,18 +433,13 @@ class _Placed:
         return sorted([*self.staying, *(file for file in self.free if file in shared)])
 
 
-def _named_roles(roles: Roles, folders: Mapping[str, int]) -> dict[str, list[str]]:
-    """The role groups, named after the folders the repository uses for them."""
-    return {folder_name(role, folders): files for role, files in role_groups(roles).items()}
-
-
 def _seeded_roles(
-    seeds: dict[str, list[str]], roles: dict[str, list[str]]
-) -> dict[str, dict[str, list[str]]]:
+    seeds: dict[str, list[str]], roles: list[RoleGroup]
+) -> tuple[dict[str, list[str]], list[RoleGroup]]:
     """A role group the user seeded under its name joins that seed."""
-    for name in sorted(roles.keys() & seeds.keys()):
-        seeds[name] = sorted(seeds[name] + roles.pop(name))
-    return {"seeds": seeds, "roles": roles}
+    joined = {group.name: group.files for group in roles if group.name in seeds}
+    grown = {name: sorted([*files, *joined.get(name, [])]) for name, files in seeds.items()}
+    return grown, [group for group in roles if group.name not in seeds]
 
 
 def _members(families: Mapping[str, list[str]]) -> set[str]:
@@ -672,6 +714,16 @@ def _merged(split: _Split) -> list[list[str]]:
     return sorted(clusters.files.values())
 
 
+def _cohering(split: _Split, clusters: list[list[str]]) -> list[list[str]]:
+    """The clusters, without those that only wording holds together: their files stay."""
+    given = [set(files) for files in split.closed.values()]
+    kept: list[list[str]] = []
+    for files in clusters:
+        holds = split.is_seed(files) or set(files) in given or split.linked(files)
+        kept += [files] if holds else [[file] for file in files]
+    return sorted(kept)
+
+
 def _start(split: _Split) -> _Clusters:
     """One cluster per family, seed and role group, and per other candidate file, with their
     similarity sums."""
@@ -695,7 +747,7 @@ def _seeds(split: _Split) -> list[tuple[list[str], int]]:
 def _singles(split: _Split, placed: set[str]) -> list[tuple[list[str], int]]:
     """The candidate files in no family, seed or role group, each a cluster; one that references
     no loose file and that none references never merges and stays."""
-    linked = split.linked()
+    linked = split.linked(split.inputs.component.files)
     single = _without(split.candidates(), placed)
     return [([file], PLAIN if file in linked else CLOSED) for file in single]
 
@@ -781,15 +833,26 @@ def _pair_sum(clusters: _Clusters, other: int, parts: tuple[int, int]) -> float:
 # -- names -------------------------------------------------------------------------------------
 
 
-def _name(split: _Split, files: list[str]) -> str:
-    """A group's name: the name of its seed or role group; else its family's, or else the stem of
-    the file the others reference most, written as the repository writes a directory."""
-    seeds = {name: members for name, members in split.families.items() if split.is_seed(members)}
-    given = _covering(split.closed | seeds, files)
-    if given:
-        return given
-    found = _covering(split.families, files) or _built_on(split, files)
-    return spelled(found, split.inputs.folders)
+def _names(split: _Split, clusters: list[list[str]]) -> dict[str, list[str]]:
+    """The groups by name, each name once whatever its case: many file systems see `Steps` and
+    `steps` as one directory. Seeds and role groups take their names first."""
+    given = {**split.closed, **{n: f for n, f in split.families.items() if split.is_seed(f)}}
+    named = {name: files for files in clusters if (name := _covering(given, files))}
+    taken = {name.casefold() for name in named}
+    for files in clusters:
+        if not _covering(given, files):
+            options = [*filter(None, [_covering(split.families, files)]), *_built_on(split, files)]
+            written = [spelled(option, split.inputs.folders) for option in options]
+            name = next(name for name in _distinct(written) if name.casefold() not in taken)
+            taken.add(name.casefold())
+            named[name] = files
+    return named
+
+
+def _distinct(names: list[str]) -> Iterator[str]:
+    """The names, then the first of them with a number, for when all are taken."""
+    yield from names
+    yield from (f"{names[0]}_{number}" for number in itertools.count(2))
 
 
 def _covering(named: Mapping[str, list[str]], files: list[str]) -> str:
@@ -798,16 +861,18 @@ def _covering(named: Mapping[str, list[str]], files: list[str]) -> str:
     return next((name for name, members in sorted(named.items()) if set(members) <= inside), "")
 
 
-def _built_on(split: _Split, files: list[str]) -> str:
-    """The stem of the file the others reference most, the module they build on (then the most
-    referenced from anywhere, then the first by path), without a generic last word."""
+def _built_on(split: _Split, files: list[str]) -> list[str]:
+    """The stems of the files, the module the others build on first: the one they reference most
+    (then the most referenced from anywhere, then the first by path), without a generic last
+    word."""
     inside = set(files)
     within: Counter[str] = Counter()
     anywhere: Counter[str] = Counter()
-    for (source, target), count in split.references.items():
-        anywhere[target] += count
-        within[target] += count if source in inside else 0
-    return _specific(stem(min(files, key=lambda file: (-within[file], -anywhere[file], file))))
+    for (source, target), references in split.references.items():
+        anywhere[target] += references
+        within[target] += references if source in inside else 0
+    ranked = sorted(files, key=lambda file: (-within[file], -anywhere[file], file))
+    return [_specific(stem(file)) for file in ranked]
 
 
 def _specific(name: str) -> str:

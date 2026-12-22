@@ -2,9 +2,10 @@
 next to pure formatters and an API write (SPEC §9.2.9, §10.2).
 
 The families are React code (component, hook, style), pure logic, and I/O (adapter); types and
-constants belong to none. A module's own family is that of its role. It is mixed when it exports at
-least two declarations of another family: one helper next to a component is common, a module of
-them is two modules.
+constants belong to none. A module's own family is that of its role. An export of another family
+that the module's own exports use is their helper: the parser and the cache key of a query belong
+beside it. The module is mixed when at least three of its exports are of another family and no
+helpers: they are a module of their own.
 
 In the change check, a changed module is reported when its exports spread over more families than
 before, or put more declarations outside its own family, and as better when they spread less
@@ -26,7 +27,7 @@ RULE = "maintainability/mixed-role-file"
 PROPERTY = "file_roles"
 REACT, PURE, IO = "React code", "pure logic", "I/O"
 FAMILIES = {COMPONENT: REACT, HOOK: REACT, STYLE: REACT, LOGIC: PURE, ADAPTER: IO}
-MIN_OTHERS = 2  # exports of another family that make a module mixed
+MIN_OTHERS = 3  # exports of another family, helpers left out, that make a module mixed
 NAMES_SHOWN = 4
 _ADVICE = {
     PURE: "move the pure logic into a module of its own, where it is tested without {without}",
@@ -50,10 +51,21 @@ def own_family(exports: tuple[Export, ...]) -> str | None:
 
 
 def others(exports: tuple[Export, ...]) -> dict[str, list[Export]]:
-    """The exports outside the module's own family, when there are enough to make it mixed."""
+    """The exports outside the module's own family that its own do not use, when there are enough
+    to make it mixed."""
     own = own_family(exports)
-    found = {family: items for family, items in families(exports).items() if family != own}
+    helpers = {name for item in exports if FAMILIES.get(item.role) == own for name in item.uses}
+    apart = tuple(item for item in exports if item.name not in helpers)
+    found = {family: items for family, items in families(apart).items() if family != own}
     return found if sum(map(len, found.values())) >= MIN_OTHERS else {}
+
+
+def spread_of(exports: tuple[Export, ...]) -> dict[str, list[Export]]:
+    """What a mixed module holds: its own family, then the others without their helpers."""
+    own = own_family(exports)
+    return {family: items for family, items in families(exports).items() if family == own} | others(
+        exports
+    )
 
 
 def findings(snapshot: Snapshot, roles: dict[str, FileRole]) -> list[Finding]:
@@ -66,7 +78,7 @@ def findings(snapshot: Snapshot, roles: dict[str, FileRole]) -> list[Finding]:
 
 
 def finding(snapshot: Snapshot, item: FileRole) -> Finding:
-    spread = families(item.exports)
+    spread = spread_of(item.exports)
     outside = [export for exports in others(item.exports).values() for export in exports]
     outside.sort(key=lambda export: (export.line, export.name))
     total = snapshot.volume().loc
@@ -90,12 +102,15 @@ def finding(snapshot: Snapshot, item: FileRole) -> Finding:
 
 def message(item: FileRole) -> str:
     """What the module exports, by family, and what to move."""
-    spread = families(item.exports)
-    listed = "; ".join(f"{family} ({_names(exports)})" for family, exports in spread.items())
+    spread = spread_of(item.exports)
+    listed = [f"{family} ({_names(exports)})" for family, exports in spread.items()]
     without = " or ".join(family for family in spread if family != PURE)
     advice = "; ".join(_ADVICE[family].format(without=without) for family in others(item.exports))
     name = PurePosixPath(item.path).name
-    return f"{name} exports {listed}. Split it: {advice}."
+    return (
+        f"{name} exports {listed[0]} and, not used by it, {' and '.join(listed[1:])}. "
+        f"Split it: {advice}."
+    )
 
 
 def _names(exports: list[Export]) -> str:
@@ -114,7 +129,7 @@ def spread(item: FileRole | None) -> Spread:
     outside = others(item.exports) if item is not None and item.code else {}
     if item is None or not outside:
         return 0, 0
-    return len(families(item.exports)), sum(map(len, outside.values()))
+    return len(spread_of(item.exports)), sum(map(len, outside.values()))
 
 
 @dataclass(frozen=True)
@@ -150,7 +165,7 @@ class _Compared:
         before, after = self.spreads
         name = PurePosixPath(self.path or "").name
         if not after[0]:
-            return f"{name} no longer exports declarations of another family than its own."
+            return f"{name} no longer mixes roles."
         return (
             f"{name} mixes fewer roles: {after[1]} exports outside its own family across "
             f"{after[0]} families (was {before[1]} across {before[0]})."

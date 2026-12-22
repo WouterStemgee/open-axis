@@ -140,8 +140,8 @@ RULES: dict[str, Rule] = {
             "architecture/code-breakdown",
             "architecture",
             "Code breakdown",
-            "A directory with more than 10 source files directly in it (its loose files); in a "
-            "change check, one that the change added to.",
+            "A directory with more than 10 source files directly in it (its loose files), "
+            "translation catalogues left out; in a change check, one that the change added to.",
             "Group the directory's files into subdirectories by purpose. "
             "`open-axis architecture split <directory>` proposes a grouping, and "
             "`--check GROUPING` shows whether the groups would depend on each other in a cycle.",
@@ -153,16 +153,16 @@ RULES: dict[str, Rule] = {
             "A directory with at least 6 code files whose files sit on two sides or more, each "
             "with at least 2 files: views (components, styles) next to model code (hooks, logic, "
             "I/O adapters).",
-            "Move the files of the smaller side into a subdirectory of their own, named as the "
-            "repository already names such directories (model/, ui/). Tests, stories, types and "
-            "catalogues stay where they are.",
+            "Move the files the finding names to the place it names, which follows how the "
+            "repository already keeps such files. Tests, stories, types and catalogues stay where "
+            "they are. If the directory is meant to be mixed, accept the finding with a reason.",
         ),
         Rule(
             "maintainability/mixed-role-file",
             "maintainability",
             "Mixed-role file",
-            "A module that exports at least 2 declarations outside the family of its role: React "
-            "code (components, hooks, styles), pure logic, or I/O.",
+            "A module that exports at least 3 declarations outside the family of its role (React "
+            "code: components, hooks, styles; pure logic; or I/O) that its own exports do not use.",
             "Split the module along its families: pure logic into a module of its own, where it "
             "is tested without React, and I/O into an adapter module.",
         ),

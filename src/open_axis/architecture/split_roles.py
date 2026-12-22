@@ -1,11 +1,10 @@
-"""Role groups for split proposals: logic apart from views (SPEC §9.2.8, ADR 0026).
+"""Role groups for split proposals: logic apart from views (SPEC §9.2.8, ADR 0026, ADR 0038).
 
-A directory of a user interface mixes **views** (components in `.tsx`, `.jsx`, `.vue` or `.svelte`
-files) with the **logic** they share (plain scripts and hooks) and the **ui** pieces every view uses
-(styles, and views that much of the directory uses). People who restructure such a directory move
-the logic into one folder (`model/`), the shared ui pieces into another (`ui/`), and the views
-into folders per part. This module finds those roles where they are obvious and names their
-folders the way the repository already names them.
+A directory of a user interface mixes views with the logic they share and the pieces every view
+uses (styles, small shared views). People who restructure such a directory move the logic into one
+folder (`model/`), the shared pieces into another (`ui/`), and the views into folders per part.
+Which files are views and which are logic, and where the ones that leave go, is what the file roles
+say (`roles.separate`): the same answer as the `architecture/mixed-roles` finding.
 """
 
 from __future__ import annotations
@@ -16,17 +15,27 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from posixpath import basename, splitext
 
-VIEW = "view"
-MODEL = "model"
-UI = "ui"
-VIEW_SUFFIXES = frozenset({".tsx", ".jsx", ".vue", ".svelte"})
-SCRIPT_SUFFIXES = frozenset({".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"})
-STYLE_WORDS = frozenset({"style", "styles", "theme"})
-MIN_FILES = 2  # a role is obvious from this many views and this many other files
-# The folder names each role group may take: the one the repository uses most, else the first.
-FOLDER_NAMES = {MODEL: ("model", "models", "logic", "domain"), UI: ("ui", "views", "view")}
-_HOOK = re.compile(r"use[A-Z0-9]")
+from open_axis.roles.folders import Destination
+from open_axis.roles.separate import Separation
+
+MIN_FILES = 2  # one file makes no role group
 _WORD = re.compile(r"[A-Za-z][a-z0-9]*")
+
+
+@dataclass(frozen=True)
+class RoleGroup:
+    """Files that leave together because of their role, and the directory they go to."""
+
+    path: str
+    name: str
+    files: list[str]
+
+    @classmethod
+    def of(cls, destination: Destination, files: Iterable[str]) -> RoleGroup:
+        """Named after its directory, or after the role-first home it is in (`hooks` for
+        `src/hooks/taxes`)."""
+        name = basename(destination.home) if destination.home else destination.name
+        return cls(destination.path, name, sorted(files))
 
 
 @dataclass(frozen=True)
@@ -39,72 +48,30 @@ class Roles:
     shared: set[str]
 
 
-def role_of(file: str) -> str | None:
-    """A file's role by its name: a view, logic (model) or a style (ui); None when it is no
-    script of a user interface."""
-    name, suffix = splitext(basename(file))
-    if suffix not in VIEW_SUFFIXES | SCRIPT_SUFFIXES:
-        return None
-    if _last_word(name) in STYLE_WORDS:
-        return UI
-    if _HOOK.match(name) or suffix in SCRIPT_SUFFIXES:
-        return MODEL
-    return VIEW
+def role_groups(roles: Roles, separation: Separation | None) -> list[RoleGroup]:
+    """The groups of a directory that mixes roles: each side that leaves it, and what its views
+    share. Each needs two files. None when it does not mix roles."""
+    if separation is None:
+        return []
+    candidates = set(roles.files)
+    groups = [RoleGroup.of(place, files & candidates) for place, files in separation.leaving]
+    shared = _shared(roles, (separation.views & candidates, separation.styles & candidates))
+    groups.append(RoleGroup.of(separation.shared, shared))
+    return [group for group in groups if len(group.files) >= MIN_FILES]
 
 
-def _last_word(name: str) -> str:
-    found = _WORD.findall(name)
-    return found[-1].lower() if found else ""
+def _shared(roles: Roles, staying: tuple[frozenset[str], frozenset[str]]) -> set[str]:
+    """Styles that use no view, and shared views that use no view outside this group: moving
+    others would close a cycle."""
+    views, styles = staying
+    uses = _uses(roles.references)
+    chosen = (views & roles.shared) - _kin(views)
+    while leaving := {file for file in chosen if uses[file] & (views - chosen)}:
+        chosen -= leaving
+    return {file for file in styles if not uses[file] & views} | chosen
 
 
-def role_groups(roles: Roles) -> dict[str, list[str]]:
-    """The model and ui groups of a directory whose roles are obvious: at least two views, at
-    least two other files, and every file a script of a user interface. Logic and styles that
-    reference no view, and shared views that reference no other views, join their role's group;
-    a role group needs two files. Empty when roles are not obvious."""
-    found = _Found({file: role_of(file) for file in roles.files}, _uses(roles.references))
-    if not found.obvious():
-        return {}
-    ui = found.ui(roles.shared)
-    model = found.pure(found.of_role(MODEL), found.views | set(ui))  # these would close a cycle
-    groups = {MODEL: model, UI: ui}
-    return {role: sorted(files) for role, files in groups.items() if len(files) >= MIN_FILES}
-
-
-@dataclass(frozen=True)
-class _Found:
-    """The role of each file, and the files each one references."""
-
-    roles: dict[str, str | None]
-    uses: Mapping[str, set[str]]
-
-    @property
-    def views(self) -> set[str]:
-        return set(self.of_role(VIEW))
-
-    def of_role(self, role: str) -> list[str]:
-        return [file for file, found in self.roles.items() if found == role]
-
-    def obvious(self) -> bool:
-        """Whether every file has a role, and at least two are views and two are not."""
-        views = len(self.of_role(VIEW))
-        others = len(self.roles) - views
-        return None not in self.roles.values() and min(views, others) >= MIN_FILES
-
-    def pure(self, files: list[str], apart: set[str]) -> list[str]:
-        """The files that reference none of those set apart."""
-        return [file for file in files if not self.uses[file] & apart]
-
-    def ui(self, shared: set[str]) -> list[str]:
-        """Styles that use no view, and shared views that use no view outside the ui group."""
-        views = self.views
-        chosen = (views & shared) - _kin(views)
-        while leaving := chosen - set(self.pure(sorted(chosen), views - chosen)):
-            chosen -= leaving
-        return [*self.pure(self.of_role(UI), views), *chosen]
-
-
-def _kin(views: set[str]) -> set[str]:
+def _kin(views: Iterable[str]) -> set[str]:
     """Views whose names start with the same word as another view's: they belong to one part."""
     first = Counter(_first_word(file) for file in views)
     return {file for file in views if first[_first_word(file)] > 1}
@@ -120,13 +87,6 @@ def _uses(references: Iterable[tuple[str, str]]) -> defaultdict[str, set[str]]:
     for source, target in references:
         uses[source].add(target)
     return uses
-
-
-def folder_name(role: str, folders: Mapping[str, int]) -> str:
-    """The name of a role's folder: the one of its names the repository uses most for
-    directories, the first on a tie."""
-    names = FOLDER_NAMES[role]
-    return max(names, key=lambda name: (folders.get(name, 0), -names.index(name)))
 
 
 def spelled(name: str, folders: Mapping[str, int]) -> str:

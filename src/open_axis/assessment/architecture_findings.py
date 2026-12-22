@@ -21,8 +21,8 @@ from open_axis.assessment.system import (
 )
 from open_axis.core.config import Config
 from open_axis.maintainability.analysis import Snapshot, one_component
+from open_axis.roles import mixed
 from open_axis.roles.classify import settings_of as role_settings
-from open_axis.roles.views import mixed_view
 
 _LISTS = ("dependencies", "unstable", "flat", "mixed_roles")
 
@@ -45,7 +45,7 @@ def findings_report(
     report = {
         **dependencies_view(standing_dependencies(config, snapshot), area, query.limit),
         **breakdown.flat_view(snapshot, area),
-        **mixed_view(snapshot, role_settings(config), area),
+        **mixed.view(snapshot, role_settings(config), area),
         "rules": rules,
         **({"note": "; ".join(notes)} if notes else {}),
     }

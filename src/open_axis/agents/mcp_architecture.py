@@ -14,9 +14,10 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.direction.layering import Scope, proposal_view, propose
-from open_axis.architecture.split_view import Given, Sources, split_view
+from open_axis.architecture.split_view import Given
 from open_axis.architecture.standing import FINDINGS_LIMIT
 from open_axis.assessment.architecture_findings import Query, findings_report
+from open_axis.assessment.splits import split_report
 from open_axis.assessment.system import analyse_architecture, working_snapshot
 from open_axis.core.config import Config, load_config
 from open_axis.core.model import load_model
@@ -190,11 +191,9 @@ def _split(analysis: _Analysis) -> Tool:
     def handler(arguments: dict[str, Any]) -> dict[str, Any]:
         path = _relative(analysis.repo, arguments.get("path"))
         given = _given(arguments)
-        _, snapshot, result = analysis.run()
-        texts = {module.path: module.text for module in snapshot.source_modules()}
-        sources = Sources(snapshot.graph(), texts, snapshot.model)
+        config, snapshot, result = analysis.run()
         try:
-            return split_view(result, sources, path, given)
+            return split_report(config, (snapshot, result), path, given)
         except ValueError as error:
             raise ToolError(str(error)) from error
 
