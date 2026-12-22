@@ -38,7 +38,7 @@ Install the command with [uv](https://docs.astral.sh/uv/) (Open Axis is not on P
 git 2.31 or later:
 
 ```bash
-uv tool install git+https://github.com/WouterStemgee/open-axis@v0.13.0
+uv tool install git+https://github.com/WouterStemgee/open-axis@v0.14.0
 ```
 
 Then, in any git repository:
