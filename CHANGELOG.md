@@ -8,6 +8,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Finding ids you can type.** `findings` starts every line with a short id, and `triage`,
+  `findings --history` and the MCP tools `get_finding` and `update_finding` take it, or any first
+  digits that name one finding. `findings` also says how many findings there are, and
+  `No findings.` when there are none.
+- `doctor` says what each scanner adds, and `--verbose` shows the traceback of an internal error
+  (it did nothing before).
+
 ### Changed
 
 - **A check now covers what the README promises.** `open-axis check`, the git hooks, the MCP tool and
@@ -24,6 +33,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   when there were untracked files.
 - `open-axis snapshot --revision` writes the revision from git objects instead of checking it out.
   Files kept in Git LFS are their pointers, as in the change check.
+- **`findings` lists what to do next first.** Text output now uses the prioritised order (security,
+  then reliability, then the rest by severity); before, a critical secret could come after medium
+  maintainability findings. JSON and SARIF keep their order; `--rank` chooses either.
+- **`check --out` writes one `<model>.json` per checked model**, as documented. Before, everything
+  went into `maintainability.json`, whichever models ran.
+- **Values that select nothing are errors.** An empty or unknown value for `check --models`,
+  `--sarif-models`, `findings --property`, `--status` or `ratings --component` and `--technology`,
+  and a `--max-findings` or `--limit` below 1, exit with status 2 and name the valid values. Before,
+  several of them looked like a clean result: `check --models "" --fail-on objectives` passed.
 
 ### Security
 
@@ -39,6 +57,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **Edits right after a commit are no longer missed.** With an untracked file in the repository, an edit
+  that kept a file's size and was made within a second of the commit was left out of the check.
 - **Fewer false security findings.** Text inside a string literal is no longer read as code, and names
   such as `SECRET_RULE = "security/secret"` or `"auth.password.reset"` are not credentials. That
   removed 30 of the 41 built-in findings on Open Axis itself, all false.
@@ -51,6 +71,13 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - An interrupted or terminated `snapshot --revision` removes its temporary worktree, and one started
   from a git hook no longer reads the hook's index.
 - A failing Bandit is reported as not run instead of as a scan without findings.
+- A duplication finding in a change check is located at the copy the change made, and names the
+  other copies. Before, it could point at a file the change never touched.
+- `report` shows the share of low-risk code (it was always 0), and says which dimensions a partial
+  open-source rating leaves out, as `ratings` does. `ratings` names those dimensions once.
+- `open-axis findings | head` stops quietly instead of reporting an internal error.
+- `architecture graph --format dot` quotes the graph's name, which is not valid DOT without quotes.
+- `delta` names an unknown revision without git's own error text.
 
 ## [0.13.0] - 2026-12-21
 

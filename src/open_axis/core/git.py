@@ -369,7 +369,8 @@ def _intent_index(repo: Path, directory: Path) -> dict[str, str]:
     index = directory / "index"
     git_path = _text(repo, "rev-parse", "--path-format=absolute", "--git-path", "index").strip()
     if Path(git_path).is_file():
-        # With its time: git compares the content of files written in the same second.
+        # With its timestamp: git reads a file again when it is as new as the index, because an
+        # edit in the second of a commit can leave its size and time as they were.
         shutil.copy2(git_path, index)
     env = {"GIT_INDEX_FILE": str(index)}
     untracked = _untracked(repo)

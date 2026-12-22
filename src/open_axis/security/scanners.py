@@ -221,26 +221,34 @@ def _farm(target: Target, *, copy: bool = False) -> Iterator[Path]:
 
 def _place(target: Target, path: str, destination: Path, *, copy: bool) -> None:
     if target.content_of is not None:
-        content = target.content_of(path)
-        if content is not None:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with destination.open("xb") as handle:  # never drop a file for one named alike
-                handle.write(content)
+        _place_content(target.content_of(path), destination)
         return
     source = target.repo / path
     if not source.is_file() or source.is_symlink():
         return
-    if destination.exists() and destination.samefile(source):
-        return  # another spelling of a name this disk does not tell apart
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if not copy:
-        try:
-            destination.symlink_to(source)
-        except OSError:  # no symbolic links (for example Windows without the privilege)
-            pass
-        else:
+    if destination.exists():  # a name that the temporary disk does not tell from another
+        if destination.samefile(source):
             return
-    shutil.copyfile(source, destination)
+        raise FileExistsError(path)  # copying would write through the link to the other file
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if copy or not _linked(destination, source):
+        shutil.copyfile(source, destination)
+
+
+def _place_content(content: bytes | None, destination: Path) -> None:
+    if content is None:
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("xb") as handle:  # never drop a file for one named alike
+        handle.write(content)
+
+
+def _linked(destination: Path, source: Path) -> bool:
+    try:
+        destination.symlink_to(source)
+    except OSError:  # no symbolic links (for example Windows without the privilege)
+        return False
+    return True
 
 
 def _sarif_output(arguments: list[str], cwd: Path) -> dict[str, Any]:

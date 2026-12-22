@@ -331,11 +331,10 @@ def _stop_outcome(
     call: HookCall, state: SessionState, result: CheckResult, fingerprint: str
 ) -> HookOutcome | None:
     worse = [f for f in result.findings if f.change in ("introduced", "worsened")]
-    if fingerprint in state.reported or not (worse or result.secrets_unknown):
+    if fingerprint in state.reported:
         return None
-    if not worse:  # nothing for the agent to fix, but not a clean check either
-        state.reported.append(fingerprint)
-        return HookOutcome(user_message="open-axis: secrets were not checked: gitleaks failed")
+    if not worse:
+        return _without_findings(state, result, fingerprint)
     report = render_text(result, int(call.config.get("agent", "max_findings")))
     verdict = "failed" if result.failed else "passed"
     summary = f"open-axis: {len(worse)} finding(s) in this change ({verdict})"
@@ -348,6 +347,16 @@ def _stop_outcome(
         )
     state.continued_since_prompt = True
     return HookOutcome(continue_with=report, user_message=summary)
+
+
+def _without_findings(
+    state: SessionState, result: CheckResult, fingerprint: str
+) -> HookOutcome | None:
+    """Nothing for the agent to fix; the user hears when the check missed something."""
+    if not result.secrets_unknown:
+        return None
+    state.reported.append(fingerprint)
+    return HookOutcome(user_message="open-axis: secrets were not checked: gitleaks failed")
 
 
 def _session_touched(call: HookCall, state: SessionState) -> bool:

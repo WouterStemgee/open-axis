@@ -231,13 +231,17 @@ def _check_findings_model(check: _Check, model: str, result: CheckResult) -> Non
     result.resolved += fixed
     result.notes += unchecked
     objective = str(config.get("objectives", f"{model}_max_severity"))
-    detail = _findings_detail(introduced, objective)
+    verdict = _findings_verdict(model, introduced, objective)
     if unchecked:
-        verdict = Verdict(model, "unknown", True, f"secrets were not checked; {detail}")
-    else:
-        failed = bool(_too_severe(introduced, objective) or _secrets(introduced))
-        verdict = Verdict(model, "worsened" if introduced else "achieved", failed, detail)
+        detail = f"secrets were not checked; {verdict.detail}"
+        verdict = Verdict(model, "unknown", failed=True, detail=detail)
     result.verdicts.append(verdict)
+
+
+def _findings_verdict(model: str, introduced: list[Finding], objective: str) -> Verdict:
+    status = "worsened" if introduced else "achieved"
+    failed = bool(_too_severe(introduced, objective) or _secrets(introduced))
+    return Verdict(model, status, failed, _findings_detail(introduced, objective))
 
 
 def _too_severe(findings: list[Finding], objective: str) -> list[Finding]:

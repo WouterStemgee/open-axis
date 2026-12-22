@@ -6,7 +6,7 @@ Open Axis runs the same change check in CI as in your editor ([SPEC §12.11](SPE
 - `feedback.md`, for a pull request comment;
 - `report.sarif`, for code scanning (`--sarif-models` limits it to some models);
 - `junit.xml`, for test reports;
-- one `<model>.json` per model.
+- one `<model>.json` per checked model, with its verdict and findings.
 
 `--fail-on` decides when the command exits with status 1:
 

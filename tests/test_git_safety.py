@@ -21,6 +21,7 @@ from open_axis.agents.hooks import run_hook
 from open_axis.agents.mcp import repository_server
 from open_axis.cli.cli import EXIT_FAIL_ON, EXIT_OK, main
 from open_axis.core import git as git_module
+from open_axis.security import scanners
 
 GITLEAKS = pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks is not installed")
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="needs shell scripts and links")
@@ -567,6 +568,28 @@ def test_the_stop_hook_says_when_gitleaks_failed(git_repo: GitRepo, path_with: P
         "systemMessage": "open-axis: secrets were not checked: gitleaks failed"
     }
     assert second == ""  # once per state of the change
+
+
+@POSIX
+def test_files_named_alike_are_never_written_over_each_other(
+    git_repo: GitRepo, path_with: PathWith, monkeypatch: pytest.MonkeyPatch, capsys: Capture
+) -> None:
+    """A repository on a disk that tells `Key` from `key`, scanned in a temporary folder on one
+    that does not; here a scanner's folder that maps both names to one place."""
+    repo = git_repo({"app.py": "x = 1\n"})
+    write(repo, {"one.txt": "one\n", "two.txt": "two\n"})
+    path_with(_script(repo.parent / "tools" / "gitleaks", "exit 0").parent)
+    place = scanners._place
+
+    def alike(target: scanners.Target, path: str, destination: Path, *, copy: bool) -> None:
+        place(target, path, destination.with_name("same.txt"), copy=copy)
+
+    monkeypatch.setattr(scanners, "_place", alike)
+
+    _, report = _check(repo, capsys, "--models", "security")
+
+    assert (repo / "one.txt").read_text(encoding="utf-8") == "one\n"
+    assert [verdict["status"] for verdict in report["verdicts"]] == ["unknown"]
 
 
 # 12. Untidy working trees.

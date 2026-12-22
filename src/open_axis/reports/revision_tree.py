@@ -47,7 +47,7 @@ def temporary_worktree(repo: Path, rev: str) -> Iterator[Path]:
 @contextmanager
 def _exit_on_termination() -> Iterator[None]:
     """Turn a request to stop into an exit that cleans up; Python's default is to die at once."""
-    replaced = [number for number in _stop_signals() if signal.getsignal(number) == signal.SIG_DFL]
+    replaced = _stop_signals()
     for number in replaced:
         signal.signal(number, _exit)
     try:
@@ -58,10 +58,12 @@ def _exit_on_termination() -> Iterator[None]:
 
 
 def _stop_signals() -> list[signal.Signals]:
-    """The signals that ask a process to stop; only the main thread may handle them."""
+    """The signals that ask a process to stop and that nobody handles or ignores; only the main
+    thread may handle them."""
     if threading.current_thread() is not threading.main_thread():
         return []
-    return [item for item in signal.Signals if item.name in ("SIGTERM", "SIGHUP")]
+    asking = [item for item in signal.Signals if item.name in ("SIGTERM", "SIGHUP")]
+    return [item for item in asking if signal.getsignal(item) == signal.SIG_DFL]
 
 
 def _exit(number: int, _frame: FrameType | None) -> NoReturn:
