@@ -198,26 +198,29 @@ class Spans:
 
 
 @cache
-def _extractor() -> str:
-    grammars = ",".join(
-        f"{name}-{version(name)}"
-        for name in (
-            "tree-sitter",
-            "tree-sitter-python",
-            "tree-sitter-typescript",
-            "tree-sitter-javascript",
-            "tree-sitter-java",
-            "tree-sitter-go",
-            "tree-sitter-kotlin",
-            "tree-sitter-c-sharp",
-            "tree-sitter-rust",
-            "tree-sitter-php",
-            "tree-sitter-ruby",
-        )
+def grammar_versions() -> str:
+    """The versions of tree-sitter and its grammars, for the cache key of what is read with them."""
+    names = (
+        "tree-sitter",
+        "tree-sitter-python",
+        "tree-sitter-typescript",
+        "tree-sitter-javascript",
+        "tree-sitter-java",
+        "tree-sitter-go",
+        "tree-sitter-kotlin",
+        "tree-sitter-c-sharp",
+        "tree-sitter-rust",
+        "tree-sitter-php",
+        "tree-sitter-ruby",
     )
+    return ",".join(f"{name}-{version(name)}" for name in names)
+
+
+@cache
+def _extractor() -> str:
     # The parsers are this subpackage's code: a change to one, released or not, starts a new cache.
     code = source_fingerprint(Path(__file__).parent)
-    return f"open-axis-{__version__}/{code}/{grammars}"
+    return f"open-axis-{__version__}/{code}/{grammar_versions()}"
 
 
 def cached_syntax(dialect: str, source: str, read: Callable[[str], ModuleSyntax]) -> ModuleSyntax:

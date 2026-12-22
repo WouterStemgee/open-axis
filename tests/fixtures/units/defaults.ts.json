@@ -1,0 +1,54 @@
+{
+  "loc": 23,
+  "units": [
+    {
+      "name": "box",
+      "start_line": 7,
+      "end_line": 9,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 2
+    },
+    {
+      "name": "card",
+      "start_line": 11,
+      "end_line": 14,
+      "loc": 4,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "constructor",
+      "start_line": 17,
+      "end_line": 17,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "find",
+      "start_line": 19,
+      "end_line": 24,
+      "loc": 6,
+      "mccabe": 5,
+      "parameters": 2
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 27,
+      "end_line": 27,
+      "loc": 1,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "pick",
+      "start_line": 27,
+      "end_line": 29,
+      "loc": 3,
+      "mccabe": 2,
+      "parameters": 2
+    }
+  ],
+  "note": "Counted by hand. Lizard adds one for every default value; Open Axis does not (SPEC §8)."
+}

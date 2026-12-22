@@ -53,4 +53,5 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |
 | [0034](0034-hooks-check-in-a-worker-process.md) | Hooks check code in a worker process | Accepted |
 | [0035](0035-python-annotations-that-never-run.md) | Python annotations that never run are type-only references | Accepted |
+| [0036](0036-units-from-the-grammar.md) | Read units from the grammar where Lizard misreads ordinary code | Accepted |
 | [0040](0040-what-a-check-covers-by-default.md) | A check covers security, dependencies and cycles by default | Accepted |

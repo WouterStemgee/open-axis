@@ -1,0 +1,94 @@
+{
+  "loc": 78,
+  "units": [
+    {
+      "name": "Cart::IsEmpty.get",
+      "start_line": 14,
+      "end_line": 14,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0
+    },
+    {
+      "name": "Cart::Note.get",
+      "start_line": 18,
+      "end_line": 18,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0
+    },
+    {
+      "name": "Cart::Note.set",
+      "start_line": 19,
+      "end_line": 23,
+      "loc": 5,
+      "mccabe": 2,
+      "parameters": 0
+    },
+    {
+      "name": "Cart::this.get",
+      "start_line": 28,
+      "end_line": 28,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "Cart::Move",
+      "start_line": 32,
+      "end_line": 37,
+      "loc": 6,
+      "mccabe": 2,
+      "parameters": 7
+    },
+    {
+      "name": "Cart::Find",
+      "start_line": 39,
+      "end_line": 49,
+      "loc": 11,
+      "mccabe": 3,
+      "parameters": 3
+    },
+    {
+      "name": "Cart::Folder",
+      "start_line": 51,
+      "end_line": 61,
+      "loc": 9,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "Cart::Price",
+      "start_line": 63,
+      "end_line": 86,
+      "loc": 19,
+      "mccabe": 6,
+      "parameters": 2
+    },
+    {
+      "name": "Cart::Reduce",
+      "start_line": 65,
+      "end_line": 69,
+      "loc": 5,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "Cart::operator +",
+      "start_line": 88,
+      "end_line": 88,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 2
+    },
+    {
+      "name": "IPricing::Double",
+      "start_line": 95,
+      "end_line": 95,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 1
+    }
+  ],
+  "note": "Counted by hand. Accessors with a body are units, named after their property; auto-properties are not. `foreach`, `??`, `case` and every switch-expression arm but `_` count; `?.`, `string?` and `goto case` do not. The local function's lines leave `Price`."
+}
