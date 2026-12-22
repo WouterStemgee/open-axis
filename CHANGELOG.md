@@ -8,6 +8,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-23
+
 **Before you upgrade.** Ratings move, without a change to your code, because the default model is now
 `open-axis-2026.2`. Module coupling moves most: up to half a star lower on the benchmark's systems. An
 objective or a CI gate on a rating may fail where it passed. Set `model.name = "open-axis-2026.1"` to
@@ -805,7 +807,8 @@ have to be made again. `open-axis check` covers more by default, so a CI gate ma
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `open-axis` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/WouterStemgee/open-axis/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/WouterStemgee/open-axis/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/WouterStemgee/open-axis/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/WouterStemgee/open-axis/compare/v0.11.1...v0.12.0
