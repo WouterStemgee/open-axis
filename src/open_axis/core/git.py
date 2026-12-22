@@ -217,7 +217,12 @@ def resolve_base_ref(repo: Path, configured: str | None) -> str | None:
     """Resolve the base branch (SPEC §7.1). An explicit base that does not exist is an error."""
     if configured:
         if not rev_exists(repo, configured):
-            raise BaseRefError(f"base branch not found: {configured}")
+            remote = f"origin/{configured}"
+            option = f"--base {remote}" if rev_exists(repo, remote) else "another --base"
+            raise BaseRefError(
+                f"base branch not found: {configured}. Fetch it, pass {option}, or set "
+                "project.base in open-axis.toml."
+            )
         return configured
     remote_default = default_remote_branch(repo)
     candidates = ([remote_default] if remote_default else []) + list(_BASE_CANDIDATES)

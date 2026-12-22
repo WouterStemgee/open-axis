@@ -201,15 +201,19 @@ def _extractor() -> str:
     return f"open-axis-{__version__}/{code}/lizard-{version('lizard')}"
 
 
-def cached_extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts:
-    """Extract facts, reusing an earlier result for identical content and file type."""
+def cached_extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts | None:
+    """Extract facts, reusing an earlier result for identical content and file type. ``None``
+    when the extractor cannot read the file: it costs that file only (SPEC §16.4)."""
     suffixes = f"{Path(path).suffix.lower()}\0{Path(reader_path or path).suffix.lower()}"
     key = hashlib.sha256(f"{_extractor()}\0{suffixes}\0{text}".encode()).hexdigest()
     entry = cache_dir() / "facts" / key[:2] / f"{key}.json"
     cached = _load(entry)
     if cached is not None:
         return cached
-    facts = extract(path, text, reader_path)
+    try:
+        facts = extract(path, text, reader_path)
+    except Exception:  # a third-party parser on untrusted text, for example nested too deeply
+        return None
     _store(entry, facts)
     return facts
 

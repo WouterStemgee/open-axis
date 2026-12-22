@@ -6,10 +6,18 @@ import json
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from open_axis.core.findings import SECRET_RULE, SEVERITIES, Finding, quoted
+from open_axis.core import files
+from open_axis.core.findings import (
+    SECRET_RULE,
+    SEVERITIES,
+    UNTRUSTED_LIMIT,
+    Finding,
+    one_line,
+    quoted,
+)
 
 LEDGER = Path(".open-axis") / "triage.jsonl"
 LABELS = ("INFORMATION", "LOW", "MEDIUM", "HIGH", "CRITICAL")
@@ -58,9 +66,11 @@ def validate(decision: Decision, model: str) -> None:
             f"{decision.status} needs evidence: a file and line (path:line) plus one sentence"
         )
     _validate_scores(decision, model)
+    _validate_time(decision)
 
 
-_LOCATION = re.compile(r"[\w./\\-]+:\d+")
+# The lookbehind keeps the search linear in text that is one long run of path characters.
+_LOCATION = re.compile(r"(?<![\w./\\-])[\w./\\-]+:\d+")
 _MIN_SENTENCE_WORDS = 3
 
 
@@ -82,6 +92,11 @@ def _validate_scores(decision: Decision, model: str) -> None:
         raise TriageError(f"{model} decisions need impact and exploitability")
 
 
+def _validate_time(decision: Decision) -> None:
+    if instant(decision.timestamp) is None:
+        raise TriageError(f"{decision.timestamp!r} is not an ISO 8601 time")
+
+
 def derived_severity(impact: str, exploitability: str) -> str:
     """The lower label, raised one level when both are at least HIGH (SPEC §10.4)."""
     low = min(LABELS.index(impact), LABELS.index(exploitability))
@@ -98,34 +113,21 @@ def record(repo: Path, decision: Decision, model: str) -> None:
 
 
 def _append(repo: Path, decisions: list[Decision]) -> None:
-    ledger = _ledger(repo)
-    if ledger is None:
-        raise TriageError(
-            f"{LEDGER.as_posix()} or its directory is a symbolic link or leads outside the "
-            "repository; Open Axis does not write through it"
-        )
-    ledger.parent.mkdir(parents=True, exist_ok=True)
-    with ledger.open("a", encoding="utf-8", newline="\n") as handle:
-        for decision in decisions:
-            handle.write(json.dumps(asdict(decision), sort_keys=True, ensure_ascii=False) + "\n")
-
-
-def _ledger(repo: Path) -> Path | None:
-    """The ledger path, or ``None`` when a symbolic link could lead outside the repository."""
-    return safe_path(repo, LEDGER)
-
-
-def safe_path(repo: Path, relative: Path) -> Path | None:
-    """A file of `.open-axis/` in the repository, or ``None`` when it or its directory is a
-    symbolic link, or it resolves outside the repository."""
-    target = repo / relative
-    if target.parent.is_symlink() or target.is_symlink():
-        return None
+    latest = current(read(repo))
+    dated = [_not_before(latest.get(item.fingerprint), item) for item in decisions]
+    lines = [json.dumps(asdict(item), sort_keys=True, ensure_ascii=False) + "\n" for item in dated]
     try:
-        target.resolve().relative_to(repo.resolve())
-    except ValueError:
-        return None
-    return target
+        files.append(repo, LEDGER, "".join(lines))
+    except files.UnsafePathError as error:
+        raise TriageError(str(error)) from error
+
+
+def _not_before(previous: Decision | None, decision: Decision) -> Decision:
+    """The decision, dated no earlier than the event it follows: an event from a clock that ran
+    ahead would otherwise stay the current one. Of events with one time, the last line counts."""
+    if previous is None or _moment(previous) <= _moment(decision):
+        return decision
+    return replace(decision, timestamp=previous.timestamp)
 
 
 def reconcile(
@@ -140,17 +142,13 @@ def reconcile(
     longer detected, so a finding that comes back is `RAW` again (SPEC §10.4). Rules for which
     `skipped` holds (disabled ones) were not run, so their history stays. Returns the recorded
     events."""
-    ledger = _ledger(repo)
-    if ledger is None or not ledger.is_file():
-        return []
     present = {finding.fingerprint for finding in findings}
-    prefixes = rules
     fixed = [
         Decision(fingerprint, decision.rule, "FIXED", actor, now())
         for fingerprint, decision in sorted(current(read(repo)).items())
         if fingerprint not in present
         and decision.status != "FIXED"
-        and decision.rule.startswith(prefixes)
+        and decision.rule.startswith(rules)
         and not skipped(decision.rule)
     ]
     if fixed:
@@ -162,6 +160,8 @@ def quoted_decision(decision: Decision) -> dict[str, str | None]:
     """A decision for output to agents: free text quoted and capped (SPEC §16.5)."""
     return {
         **asdict(decision),
+        "rule": one_line(decision.rule)[:UNTRUSTED_LIMIT],
+        "actor": quoted(decision.actor),
         "remark": quoted(decision.remark),
         "evidence": quoted(decision.evidence),
     }
@@ -170,25 +170,29 @@ def quoted_decision(decision: Decision) -> dict[str, str | None]:
 def read(repo: Path) -> list[Decision]:
     """All decisions, ordered by fingerprint and then time; malformed lines are skipped. A ledger
     behind a symbolic link is not read."""
-    ledger = _ledger(repo)
-    if ledger is None or not ledger.is_file():
-        return []
-    decisions = [
-        decision
-        for line in ledger.read_text(encoding="utf-8").splitlines()
-        if (decision := _parse(line)) is not None
-    ]
-    return sorted(decisions, key=lambda item: (item.fingerprint, item.timestamp))
+    found = [decision for line in _lines(repo) if (decision := _parse(line)) is not None]
+    return sorted(found, key=_order)
+
+
+def malformed(repo: Path) -> int:
+    """How many lines of the ledger are skipped because they are not a valid decision."""
+    return sum(1 for line in _lines(repo) if _parse(line) is None)
+
+
+def _lines(repo: Path) -> list[bytes]:
+    """The ledger's lines. Only a line feed ends one: JSON text may hold other separators."""
+    content = files.read(repo, LEDGER) or b""
+    return [line for line in content.split(b"\n") if line.strip()]
 
 
 _REQUIRED = ("fingerprint", "rule", "status", "actor", "timestamp")
 _OPTIONAL = ("remark", "evidence", "impact", "exploitability")
 
 
-def _parse(line: str) -> Decision | None:
-    """One ledger line, or ``None`` when it is not a well-typed decision."""
+def _parse(line: bytes) -> Decision | None:
+    """One ledger line, or ``None`` when it is not a decision Open Axis could have recorded."""
     try:
-        data = json.loads(line)
+        data = json.loads(line.decode("utf-8"))
     except (ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or set(data) - {*_REQUIRED, *_OPTIONAL}:
@@ -197,13 +201,48 @@ def _parse(line: str) -> Decision | None:
         return None
     if not all(data.get(key) is None or isinstance(data[key], str) for key in _OPTIONAL):
         return None
-    return Decision(**data)
+    decision = Decision(**data)
+    return decision if _is_valid(decision) else None
+
+
+def _is_valid(decision: Decision) -> bool:
+    """The rules of SPEC §10.4 hold for a line as they do for a new decision; `FIXED`, which only
+    Open Axis records, needs no more than a time."""
+    if decision.status == "FIXED":
+        return instant(decision.timestamp) is not None
+    try:
+        validate(decision, decision.rule.split("/", 1)[0])
+    except TriageError:
+        return False
+    return True
+
+
+def instant(timestamp: str) -> datetime | None:
+    """A ledger timestamp as a moment in time, or ``None`` when it is not a date. One without a
+    zone is taken as UTC."""
+    try:
+        moment = datetime.fromisoformat(timestamp)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _moment(decision: Decision) -> timedelta:
+    """When a decision was made, comparable across time zones."""
+    return (instant(decision.timestamp) or _EPOCH) - _EPOCH
+
+
+def _order(decision: Decision) -> tuple[str, timedelta]:
+    return (decision.fingerprint, _moment(decision))
 
 
 def current(decisions: Iterable[Decision]) -> dict[str, Decision]:
     """The latest decision per fingerprint."""
     latest: dict[str, Decision] = {}
-    for decision in sorted(decisions, key=lambda item: (item.fingerprint, item.timestamp)):
+    for decision in sorted(decisions, key=_order):
         latest[decision.fingerprint] = decision
     return latest
 

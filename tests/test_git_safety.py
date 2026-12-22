@@ -246,10 +246,11 @@ def test_no_configured_program_runs(
     repo = git_repo({"app.py": "x = 1\n"})
     PROGRAMS[setting](repo, program)
     write(repo, {"app.py": "x = 2\n", "new.py": "y = 1\n"})
-    os.utime(repo / "app.py", (1_000_000_000, 1_000_000_000))
-    git(repo, "status")  # plain git runs it
-    if not marker.exists():
+    git(repo, "status")  # plain git runs it: here, or when it writes the index
+    git(repo, "reset", "-q")
+    if setting == "configured hook" and not marker.exists():
         pytest.skip("this git does not know the setting")
+    assert marker.exists()
     marker.unlink()
     write(repo, {"app.py": "x = 3\n"})
 

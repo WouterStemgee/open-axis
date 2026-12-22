@@ -17,9 +17,10 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from open_axis.core.findings import Finding, Location, Rule, fingerprint, register
+from open_axis.core import files
+from open_axis.core.findings import Finding, Location, Rule, fingerprint, folded, quoted, register
 from open_axis.security.scanners import LinesOf
-from open_axis.triage.triage import LABELS, Decision, derived_severity, safe_path
+from open_axis.triage.triage import LABELS, Decision, derived_severity
 
 FILE = Path(".open-axis") / "findings.jsonl"
 MODELS = ("security", "reliability")
@@ -131,54 +132,59 @@ def decision(finding: ManualFinding, remark: str | None) -> Decision:
 
 def append(repo: Path, finding: ManualFinding) -> None:
     """Add a finding to the file, never through a symbolic link."""
-    target = safe_path(repo, FILE)
-    if target is None:
-        raise ManualFindingError(
-            f"{FILE.as_posix()} or its directory is a symbolic link or leads outside the "
-            "repository; Open Axis does not write through it"
-        )
-    target.parent.mkdir(parents=True, exist_ok=True)
     record = asdict(finding) | {"cwe": list(finding.cwe)}
-    with target.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n")
+    try:
+        files.append(repo, FILE, json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n")
+    except files.UnsafePathError as error:
+        raise ManualFindingError(str(error)) from error
 
 
 def read(repo: Path) -> list[ManualFinding]:
-    """Every recorded finding; unreadable lines are skipped."""
-    source = safe_path(repo, FILE)
-    if source is None or not source.is_file():
-        return []
-    found = []
-    for line in source.read_text(encoding="utf-8", errors="replace").splitlines():
-        entry = _parse(line)
-        if entry is not None:
-            found.append(entry)
-    return found
+    """Every recorded finding; malformed lines are skipped."""
+    lines = (files.read(repo, FILE) or b"").split(b"\n")
+    return [entry for line in lines if (entry := _parse(line)) is not None]
 
 
-def _parse(line: str) -> ManualFinding | None:
+def _parse(line: bytes) -> ManualFinding | None:
+    """One recorded finding, or ``None`` when a field is missing or has another type or value
+    than `create` writes."""
     try:
-        data = json.loads(line)
-        return ManualFinding(
-            **{key: data[key] for key in _FIELDS}, cwe=tuple(int(item) for item in data["cwe"])
+        data = json.loads(line.decode("utf-8"))
+        entry = ManualFinding(
+            **{key: data[key] for key in (*_TEXTS, *_LINES)},
+            cwe=tuple(int(item) for item in data["cwe"]),
         )
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return None
+    return entry if _is_valid(entry) else None
 
 
-_FIELDS = (
+_TEXTS = (
     "id",
     "model",
     "title",
     "path",
-    "line",
-    "end_line",
     "anchor",
     "impact",
     "exploitability",
     "actor",
     "timestamp",
 )
+_LINES = ("line", "end_line")
+
+
+def _is_typed(entry: ManualFinding) -> bool:
+    texts = all(isinstance(getattr(entry, key), str) for key in _TEXTS)
+    return texts and all(type(getattr(entry, key)) is int for key in _LINES)
+
+
+def _is_valid(entry: ManualFinding) -> bool:
+    return (
+        _is_typed(entry)
+        and 1 <= entry.line <= entry.end_line
+        and entry.model in MODELS
+        and {entry.impact, entry.exploitability} <= set(LABELS)
+    )
 
 
 def findings(entries: Sequence[ManualFinding], model: str, lines_of: LinesOf) -> list[Finding]:
@@ -197,7 +203,7 @@ def findings(entries: Sequence[ManualFinding], model: str, lines_of: LinesOf) ->
                 prop=None,
                 severity=derived_severity(entry.impact, entry.exploitability),
                 location=Location(entry.path, start, start + entry.end_line - entry.line),
-                message=entry.title,
+                message=quoted(folded(entry.title)[:TITLE_LIMIT]) or entry.rule,
                 cwe=entry.cwe,
                 tool="manual",
             )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from typing import Any
 from urllib.parse import quote
@@ -10,7 +11,7 @@ from xml.sax.saxutils import quoteattr
 
 from open_axis import __version__
 from open_axis.assessment.change import CheckResult
-from open_axis.core.findings import RULES, SCHEMA_VERSION, Finding, severity_rank
+from open_axis.core.findings import RULES, SCHEMA_VERSION, Finding, folded, one_line, severity_rank
 from open_axis.core.rating import display
 
 FORMATS = ("text", "json", "markdown", "sarif", "junit", "github")
@@ -47,20 +48,19 @@ def _rating_text(value: float | None) -> str:
 
 def _where(finding: Finding) -> str:
     unit = f" {finding.location.unit}" if finding.location.unit else ""
-    return f"{finding.location.path}:{finding.location.start_line}{unit}"
+    return f"{finding.where}{unit}"
 
 
-# Findings whose message says more than their numbers: the clones, the directory to split, or
-# the files and exports to move and the name to give.
-_OWN_MESSAGE = ("duplication", "code_breakdown", "file_roles", "file_name_casing")
+# Findings whose measured value and guideline say it all; every other message explains itself.
+_MEASURED = ("unit_size", "unit_complexity", "unit_interfacing", "module_coupling")
 
 
 def _measure_text(finding: Finding) -> str:
     measure = finding.measure
-    if measure is None or finding.prop in _OWN_MESSAGE:
+    if measure is None or finding.prop not in _MEASURED:
         return finding.message
     was = "" if measure.base_value is None else f" (was {measure.base_value:g})"
-    name = finding.prop.replace("_", " ") if finding.prop else finding.rule
+    name = finding.prop.replace("_", " ")
     return f"{name} {measure.value:g}{was}, guideline ≤ {measure.threshold:g}"
 
 
@@ -89,7 +89,7 @@ def render_text(result: CheckResult, max_findings: int) -> str:
         lines += [
             f"{number}. {_where(finding)}",
             f"   {_measure_text(finding)} [{finding.change}, {finding.severity}]",
-            f"   {finding.guidance}",
+            f"   {folded(finding.guidance)}",
         ]
     if len(findings) > max_findings:
         lines.append(
@@ -101,7 +101,7 @@ def render_text(result: CheckResult, max_findings: int) -> str:
         lines += ["", *result.notes]
     if findings:
         lines += ["", GAMING_NOTE]
-    return "\n".join(lines) + "\n"
+    return "\n".join(map(one_line, lines)) + "\n"
 
 
 def render_json(result: CheckResult) -> str:
@@ -119,17 +119,49 @@ def render_json(result: CheckResult) -> str:
         "resolved": [finding.to_dict() for finding in ordered(result.resolved)],
         "notes": result.notes,
     }
-    return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    return _json(data)
+
+
+def _json(document: dict[str, Any]) -> str:
+    """JSON that any UTF-8 stream takes: a byte of a file name that is not UTF-8 is escaped."""
+    text = json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False)
+    return text.encode("utf-8", "backslashreplace").decode("utf-8") + "\n"
+
+
+# Characters that give text a meaning in Markdown: code, emphasis, links, HTML, table cells.
+_MARKUP = re.compile(r"[\\`*\[\]<>|&~#]")
+_CODE_BREAKERS = re.compile(r"[\\`|]")
+
+
+def _plain(text: str) -> str:
+    """Repository text in Markdown: one line, no markup, and no mention of a GitHub user."""
+    escaped = _MARKUP.sub(lambda match: "\\" + match.group(), folded(text))
+    return escaped.replace("@", "@\u200b")
+
+
+def _code(text: str) -> str:
+    """An identifier as code; a name that would end a code span or table cell goes in HTML."""
+    return f"<code>{_plain(text)}</code>" if _CODE_BREAKERS.search(text) else f"`{text}`"
+
+
+def _advice(finding: Finding) -> str:
+    """Open Axis's own guidance keeps its markup; a scanner's is repository text."""
+    if finding.rule in RULES:
+        return finding.guidance.replace("|", "\\|")
+    return _plain(finding.guidance)
 
 
 def render_markdown(result: CheckResult, max_findings: int) -> str:
     """Pull request comment layout (SPEC §15)."""
     icon = "❌" if result.failed else "✅"
     lines = [f"## Open Axis: {icon} {'failed' if result.failed else 'passed'}", ""]
-    lines += [f"- **{v.model.capitalize()}**: {v.status} ({v.detail})" for v in result.verdicts]
+    lines += [
+        f"- **{v.model.capitalize()}**: {v.status} ({_plain(v.detail)})" for v in result.verdicts
+    ]
     lines += [
         "",
-        f"<sub>Model {result.model_label}; base {result.change.base_ref or 'none'}.</sub>",
+        f"<sub>Model {_plain(result.model_label)}; "
+        f"base {_plain(result.change.base_ref or 'none')}.</sub>",
         "",
     ]
     lines += _markdown_findings("Failed checks", ordered(result.findings)[:max_findings])
@@ -170,10 +202,10 @@ def _markdown_row(finding: Finding) -> str:
     name = rule.title if rule else finding.rule
     cells = [
         f"{_ICON.get(finding.severity, '')} {finding.severity}",
-        name,
-        _measure_text(finding).replace("|", "\\|"),
-        f"`{finding.location.path}:{finding.location.start_line}`",
-        finding.guidance.replace("|", "\\|"),
+        name if rule else _plain(name),
+        _plain(_measure_text(finding)),
+        _code(finding.where),
+        _advice(finding),
     ]
     return "| " + " | ".join(cells) + " |"
 
@@ -200,7 +232,7 @@ def render_sarif(findings: Sequence[Finding]) -> str:
         "version": "2.1.0",
         "runs": runs,
     }
-    return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    return _json(document)
 
 
 def _tool_of(finding: Finding) -> str:
@@ -320,7 +352,7 @@ def render_junit(result: CheckResult) -> str:
     for verdict in result.verdicts:
         name = quoteattr(verdict.model)
         if verdict.failed:
-            message = quoteattr(f"{verdict.status}: {verdict.detail}")
+            message = quoteattr(one_line(f"{verdict.status}: {verdict.detail}"))
             failure = f"<failure message={message}/>"
             cases.append(f'  <testcase classname="open-axis" name={name}>{failure}</testcase>')
         else:

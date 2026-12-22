@@ -32,7 +32,7 @@ from open_axis.assessment.system import (
 from open_axis.cli import cli_agent, cli_architecture, cli_findings, cli_reports
 from open_axis.cli.cli_findings import at_least_one, listed
 from open_axis.cli.setup import add_agent_instructions, diagnose, initialise
-from open_axis.core import git
+from open_axis.core import files, git
 from open_axis.core.config import MODELS, Config, ConfigError, load_config
 from open_axis.core.findings import RULES, Finding, FindingIdError, severity_rank
 from open_axis.core.model import Model, ModelError, load_model
@@ -63,6 +63,7 @@ _USAGE_ERRORS = (
     git.BaseRefError,
     cli_agent.CommandError,
     git.PartialCloneError,
+    files.UnsafePathError,
 )
 
 
@@ -276,15 +277,15 @@ def _write_outputs(
     # A model's rules can run without its verdict (SPEC §11.1), so its findings count too.
     checked = {verdict.model for verdict in result.verdicts}
     checked |= {finding.model for finding in (*result.findings, *result.resolved)}
-    files = {f"{name}.json": report.render_json(_only(result, name)) for name in sorted(checked)}
-    files |= {
+    outputs = {f"{name}.json": report.render_json(_only(result, name)) for name in sorted(checked)}
+    outputs |= {
         "feedback.md": report.render_markdown(result, limit),
         "junit.xml": report.render_junit(result),
         "report.sarif": report.render_sarif(in_sarif),
     }
     directory.mkdir(parents=True, exist_ok=True)
-    for name, text in files.items():  # a file name that is not UTF-8 shows as on the console
-        (directory / name).write_text(text, encoding="utf-8", errors="replace")
+    for name, text in outputs.items():
+        files.replace(directory / name, text)
 
 
 def _only(result: CheckResult, model: str) -> CheckResult:
@@ -344,9 +345,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     result = analyse_repository(repo, config, _model(config))
     record_fixed(repo, result)
     result = with_triage(repo, result)
-    target = repo / ".open-axis" / "reports" / "latest.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(system_json(result), encoding="utf-8")
+    target = files.write(repo, Path(".open-axis/reports/latest.json"), system_json(result))
     print(render_system_text(result, limit=10), end="")
     print(f"\nreport: {target.relative_to(repo).as_posix()}")
     return EXIT_OK
