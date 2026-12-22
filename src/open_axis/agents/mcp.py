@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from open_axis import __version__
+from open_axis.core import git
 from open_axis.core.config import ConfigError
 
 MODERN_VERSIONS = ("2026-07-28",)
@@ -152,6 +153,7 @@ class Server:
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             raise _InvalidParamsError("arguments must be an object")
+        git.forget()  # repositories may have changed since the last call
         try:
             return _tool_result(tool.handler(arguments), is_error=False)
         except (ToolError, ConfigError) as error:

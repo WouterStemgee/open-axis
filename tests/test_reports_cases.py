@@ -13,6 +13,7 @@ import pytest
 from conftest import GitRepo, commit, git, write
 from open_axis.cli.cli import EXIT_OK, EXIT_USAGE, main
 from open_axis.core import git as git_module
+from open_axis.core import git_process
 from open_axis.maintainability.delta import FileDelta
 from open_axis.reports.reports import _activity, _cell, _change, _value, overview
 from open_axis.reports.snapshots import MAX_SNAPSHOT_BYTES, SnapshotError, read, time_to_resolve
@@ -60,12 +61,12 @@ def test_a_git_that_cannot_stay_offline_refuses_a_partial_clone(
 ) -> None:
     git(tmp_path, "init", "-q")
     git(tmp_path, "config", key, value)
-    monkeypatch.setattr(git_module, "_can_stay_offline", lambda: False)
-    git_module._refuse_lazy_fetch.cache_clear()
+    monkeypatch.setattr(git_process, "_can_stay_offline", lambda: False)
+    git_process.forget()
 
     with pytest.raises(git_module.PartialCloneError, match="partial clone"):
         git_module.head(tmp_path)
-    git_module._refuse_lazy_fetch.cache_clear()
+    git_process.forget()
 
 
 def test_snapshots_must_be_regular_bounded_valid_files(tmp_path: Path) -> None:

@@ -16,6 +16,7 @@ from open_axis.core.rating import star_text
 from open_axis.maintainability.delta import VIEWS, DeltaResult, View, delta
 from open_axis.maintainability.maintainability import MaintainabilityRatings
 from open_axis.reports import reports, snapshots
+from open_axis.reports.revision_tree import temporary_worktree
 
 EXIT_OK = 0
 _TITLES = {
@@ -141,13 +142,13 @@ def _cmd_snapshot(args: argparse.Namespace) -> int:
 
 
 def _snapshot_of(repo: Path, revision: str | None = None) -> dict[str, Any]:
-    """The snapshot of the working tree, or of a revision checked out in a temporary folder with
+    """The snapshot of the working tree, or of a revision written to a temporary folder with
     this repository's configuration, so the two compare (SPEC §9.6)."""
     config = load_config(repo)
     model = load_model(str(config.get("model", "name")), config.get("model", "thresholds") or None)
     if revision is None:
         return snapshots.build(repo, config, analyse_repository(repo, config, model))
-    with git.temporary_worktree(repo, revision) as tree:
+    with temporary_worktree(repo, revision) as tree:
         data = snapshots.build(tree, config, analyse_repository(tree, config, model))
     return data | {"repository": repo.name, "uncommitted_changes": False}
 
