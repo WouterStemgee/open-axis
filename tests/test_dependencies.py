@@ -1232,9 +1232,9 @@ def test_kotlin_that_the_grammar_cannot_read_keeps_its_dependencies(
     repo = git_repo(
         {
             "src/Door.kt": (
-                "package shop\n\nclass Door(val shut: Boolean)\n\n"
-                "fun describe(it: Any) = when (it) {\n"
-                '    is Door if it.shut -> "shut"\n    else -> "other"\n}\n'
+                "package shop\n\nclass Labels {\n    fun of(it: Any) = when (it) {\n"
+                '        is Door if it.shut -> "shut"\n        else -> "other"\n    }\n}\n\n'
+                "class Door(val shut: Boolean)\n"
             ),
             "src/Shop.kt": "package shop\n\nclass Shop(private val door: Door)\n",
         }
