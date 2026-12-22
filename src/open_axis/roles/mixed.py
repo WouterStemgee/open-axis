@@ -3,9 +3,11 @@ next to hooks and pure logic (SPEC §9.2.9, §10.2).
 
 A directory is checked when it holds at least `roles.min_files` code files directly. Each file
 with a role that is not neutral counts on its side: `view` (component, style), `model` (hook,
-logic, adapter), or a side of its own. The directory is mixed when two sides or more hold at least
-`roles.min_minority` files each. The largest side stays (the view side on a tie); the files of the
-other sides are the ones to move.
+logic, adapter), or a side of its own. A model file that uses a view of the directory counts on
+neither: it puts the views together, and the model side would depend on them if it moved. The
+directory is mixed when two sides or more hold at least `roles.min_minority` files each. The largest
+side stays (the view side on a tie); the files of the other sides are the ones to move, to where
+[folders](folders.py) says.
 
 In the change check, a directory is reported when the change gave it more files to move than it
 had, and as better when it has fewer (SPEC §11.3).
@@ -19,23 +21,18 @@ from functools import cached_property
 from pathlib import PurePosixPath
 from typing import Any
 
-from open_axis.architecture import breakdown
+from open_axis.core.area import Area
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.roles.classify import MODEL, VIEW, FileRole, Settings
-from open_axis.roles.homes import Homes
+from open_axis.roles.folders import Conventions, Destination, sides_of
+from open_axis.roles.javascript import COMPONENT, STYLE
 from open_axis.roles.placed import Placed, by_directory
 from open_axis.roles.touched import Found, Touched
 
 RULE = "architecture/mixed-roles"
 PROPERTY = "file_roles"
 RELATED_LIMIT = 5
-# Directory names that hold one side, most common first: the name to suggest when the repository
-# uses none of them for a directory of that side.
-NAMES = {
-    MODEL: ("model", "models", "hooks", "state", "logic", "domain", "services", "lib", "utils"),
-    VIEW: ("ui", "components", "views", "parts", "widgets"),
-}
 
 
 @dataclass(frozen=True)
@@ -57,59 +54,71 @@ class Mixed:
         return sorted(item.path for items in self.sides.values() for item in items)
 
     @property
+    def leaving(self) -> dict[str, list[FileRole]]:
+        """The files of each side that does not stay."""
+        return {side: items for side, items in self.sides.items() if side != self.staying}
+
+    @property
     def moving(self) -> list[FileRole]:
         return sorted(
-            (item for side, items in self.sides.items() if side != self.staying for item in items),
+            (item for items in self.leaving.values() for item in items),
             key=lambda item: item.path,
         )
 
 
-def mixed_directories(placed: Placed, settings: Settings) -> list[Mixed]:
+def mixed_directories(snapshot: Snapshot, placed: Placed, settings: Settings) -> list[Mixed]:
     """The directories that mix sides, by path."""
-    found = (mixed_of(directory, files, settings) for directory, files in placed.items())
+    found = (mixed_of(snapshot, path, files, settings) for path, files in placed.items())
     return [mixed for mixed in found if mixed is not None]
 
 
-def mixed_of(directory: str, files: list[FileRole], settings: Settings) -> Mixed | None:
+def mixed_of(
+    snapshot: Snapshot, directory: str, files: list[FileRole], settings: Settings
+) -> Mixed | None:
     """The directory as mixed, from its files with a role, or ``None`` when it does not mix."""
     code_files = sum(1 for item in files if item.code)
-    sides = _sides(files, settings)
-    large = [side for side, items in sides.items() if len(items) >= settings.min_minority]
-    if code_files < settings.min_files or len(large) < 2:  # noqa: PLR2004 two sides
+    if code_files < settings.min_files:
         return None
-    return Mixed(directory, code_files, sides)
+    sides = _apart(snapshot, sides_of(files, settings))
+    large = [side for side, items in sides.items() if len(items) >= settings.min_minority]
+    return Mixed(directory, code_files, sides) if len(large) >= 2 else None  # noqa: PLR2004
 
 
-def _sides(files: list[FileRole], settings: Settings) -> dict[str, list[FileRole]]:
-    sides: dict[str, list[FileRole]] = {}
-    for item in files:
-        side = settings.side(item.role)
-        if side is not None:
-            sides.setdefault(side, []).append(item)
-    return dict(sorted(sides.items()))
+def _apart(snapshot: Snapshot, sides: dict[str, list[FileRole]]) -> dict[str, list[FileRole]]:
+    """The sides without the model files that use a view beside them."""
+    if VIEW not in sides or MODEL not in sides:
+        return sides
+    views = {item.path for item in sides[VIEW]}
+    uses = _uses(snapshot)
+    pure = [item for item in sides[MODEL] if not views & uses.get(item.path, set())]
+    kept = {**sides, MODEL: pure}
+    return {side: items for side, items in kept.items() if items}
 
 
-@dataclass(frozen=True)
-class Conventions:
-    """How the repository names and places each side's directories."""
+def _uses(snapshot: Snapshot) -> dict[str, set[str]]:
+    """The modules each module depends on."""
 
-    names: dict[str, tuple[str, str]]
-    homes: Homes
+    def compute() -> dict[str, set[str]]:
+        found: dict[str, set[str]] = {}
+        for edge in snapshot.graph().graph_edges():
+            found.setdefault(edge.source, set()).add(edge.target)
+        return found
 
-    @classmethod
-    def of(cls, placed: Placed, settings: Settings) -> Conventions:
-        return cls(_names_in_use(placed, settings), Homes.of(placed, settings))
+    return snapshot.remembered("module_uses", compute)
 
 
 def findings(snapshot: Snapshot, placed: Placed, settings: Settings) -> list[Finding]:
     """One finding per mixed directory, weighted by the LOC of the files to move."""
     conventions = Conventions.of(placed, settings)
-    return [finding(snapshot, mixed, conventions) for mixed in mixed_directories(placed, settings)]
+    return [
+        finding(snapshot, mixed, conventions)
+        for mixed in mixed_directories(snapshot, placed, settings)
+    ]
 
 
 def severity(snapshot: Snapshot, mixed: Mixed) -> str:
     """`medium` when the directory also holds more code files than the code-breakdown limit."""
-    return "medium" if mixed.code_files > breakdown.limit(snapshot.model) else "low"
+    return "medium" if mixed.code_files > snapshot.model.loose_file_limit else "low"
 
 
 def finding(snapshot: Snapshot, mixed: Mixed, conventions: Conventions) -> Finding:
@@ -138,7 +147,7 @@ def _at(path: str, directory: str) -> Location:
 def message(mixed: Mixed, conventions: Conventions) -> str:
     """What the directory mixes, and where its other files could go."""
     staying = mixed.staying
-    others = [side for side in mixed.sides if side != staying]
+    others = list(mixed.leaving)
     files = ", ".join(PurePosixPath(item.path).name for item in mixed.moving)
     held = f"Directory {mixed.path} holds {_counted(mixed, staying)} files"
     mixes = " and ".join(f"{_counted(mixed, side)} files" for side in others)
@@ -153,49 +162,30 @@ def _counted(mixed: Mixed, side: str) -> str:
 
 
 def _advice(directory: str, side: str, conventions: Conventions) -> str:
-    """Where one side's files go: the role-first home the repository keeps for that side, or
-    else a subdirectory named after a directory the repository already has."""
-    found = conventions.homes.target(directory, side)
-    if found is not None:
-        target, home = found
-        return f"the {side} files into {target}/, where this repository keeps them ({home})"
-    name, example = conventions.names.get(side, (NAMES.get(side, (side,))[0], ""))
-    used = f", a name this repository already uses ({example})" if example else ""
-    return f"the {side} files into a subdirectory such as {name}/{used}"
+    """Where one side's files go, and what in the repository that follows."""
+    found = conventions.destination(directory, side)
+    if found.home is not None:
+        return (
+            f"the {side} files into {found.path}/, where this repository keeps them ({found.home})"
+        )
+    if found.exists:
+        return f"the {side} files into its subdirectory {found.name}/"
+    used = f", a name this repository already uses ({found.example})" if found.example else ""
+    return f"the {side} files into a subdirectory such as {found.name}/{used}"
 
 
-def _names_in_use(placed: Placed, settings: Settings) -> dict[str, tuple[str, str]]:
-    """For each side, the most common directory name that holds only files of that side, with the
-    first directory of that name."""
-    seen: dict[str, list[str]] = {}
-    for directory, files in placed.items():
-        side = _single_side(files, settings)
-        if side in NAMES and PurePosixPath(directory).name in NAMES[side]:
-            seen.setdefault(side, []).append(directory)
-    return {side: _most_used(side, directories) for side, directories in seen.items()}
-
-
-def _most_used(side: str, directories: list[str]) -> tuple[str, str]:
-    counts = Counter(PurePosixPath(directory).name for directory in directories)
-    name = max(
-        NAMES[side], key=lambda candidate: (counts[candidate], -NAMES[side].index(candidate))
-    )
-    return name, next(item for item in directories if PurePosixPath(item).name == name)
-
-
-def _single_side(files: list[FileRole], settings: Settings) -> str | None:
-    """The one side all of a directory's files are on, when it has at least two of them."""
-    sides = _sides(files, settings)
-    if len(sides) != 1:
-        return None
-    side, items = next(iter(sides.items()))
-    return side if len(items) >= 2 else None  # noqa: PLR2004 one file makes no convention
-
-
-def view(snapshot: Snapshot, settings: Settings, placed: Placed) -> dict[str, Any]:
-    """The mixed directories among `placed`, most files to move first (SPEC §12.6)."""
+def view(snapshot: Snapshot, settings: Settings, area: Area) -> dict[str, Any]:
+    """The mixed directories of an area, most files to move first, with where each side to move
+    goes (SPEC §12.6)."""
+    placed = by_directory(snapshot, settings)
+    conventions = Conventions.of(placed, settings)
     found = sorted(
-        mixed_directories(placed, settings), key=lambda mixed: (-len(mixed.moving), mixed.path)
+        (
+            mixed
+            for mixed in mixed_directories(snapshot, placed, settings)
+            if area.holds(mixed.path)
+        ),
+        key=lambda mixed: (-len(mixed.moving), mixed.path),
     )
     return {
         "mixed_roles": [
@@ -206,10 +196,47 @@ def view(snapshot: Snapshot, settings: Settings, placed: Placed) -> dict[str, An
                 "code_files": mixed.code_files,
                 "sides": {side: len(items) for side, items in mixed.sides.items()},
                 "move": [item.path for item in mixed.moving],
+                "destinations": {
+                    side: conventions.destination(mixed.path, side).path for side in mixed.leaving
+                },
             }
             for mixed in found
         ]
     }
+
+
+# -- for split proposals (SPEC §9.2.8) ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Separation:
+    """What a split proposal starts from, so that it and the finding give one answer: the sides
+    that leave a mixed directory, each with its destination, and what stays: its views, its
+    styles, and the subdirectory for what the views share."""
+
+    leaving: tuple[tuple[Destination, frozenset[str]], ...]
+    views: frozenset[str]
+    styles: frozenset[str]
+    shared: Destination
+
+
+def separation(snapshot: Snapshot, settings: Settings, directory: str) -> Separation | None:
+    """How a directory's roles come apart; ``None`` when it does not mix them."""
+    placed = by_directory(snapshot, settings)
+    mixed = mixed_of(snapshot, directory, placed.get(directory, []), settings)
+    if mixed is None:
+        return None
+    conventions = Conventions.of(placed, settings)
+    staying = mixed.sides[mixed.staying] if mixed.staying == VIEW else []
+    return Separation(
+        leaving=tuple(
+            (conventions.destination(directory, side), frozenset(item.path for item in items))
+            for side, items in mixed.leaving.items()
+        ),
+        views=frozenset(item.path for item in staying if item.role == COMPONENT),
+        styles=frozenset(item.path for item in staying if item.role == STYLE),
+        shared=conventions.subdirectory(directory, VIEW),
+    )
 
 
 # -- the change check (SPEC §11.3, ADR 0028) ---------------------------------------------------
@@ -289,8 +316,8 @@ def _compared(touched: Touched) -> list[_Compared]:
     return [
         _Compared(
             path,
-            mixed_of(path, base.get(path, []), touched.settings),
-            mixed_of(path, work.get(path, []), touched.settings),
+            mixed_of(touched.sides[0], path, base.get(path, []), touched.settings),
+            mixed_of(touched.sides[1], path, work.get(path, []), touched.settings),
         )
         for path in sorted(touched.directories)
     ]

@@ -22,6 +22,7 @@ from pathlib import PurePosixPath
 
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.roles.classify import I18N, STORY, TEST, FileRole
+from open_axis.roles.javascript import COMPONENT, HOOK, HOOK_NAME
 from open_axis.roles.placed import Placed
 from open_axis.roles.touched import Found, Touched
 
@@ -65,12 +66,18 @@ def casing(name: str) -> str | None:
 def outliers(files: list[FileRole]) -> list[tuple[FileRole, str, int]]:
     """Files in another casing than the one most files of their role in the directory share,
     each with that casing and how many share it."""
-    roles = sorted({item.role for item in files} - _NOT_COMPARED)
+    kinds = {item.path: _kind(item) for item in files}
     return [
         outlier
-        for role in roles
-        for outlier in _outliers([item for item in files if item.role == role])
+        for kind in sorted(set(kinds.values()) - _NOT_COMPARED)
+        for outlier in _outliers([item for item in files if kinds[item.path] == kind])
     ]
+
+
+def _kind(item: FileRole) -> str:
+    """The files a name is compared with: those of its role, but a file named after a hook with
+    hooks, also when what the hook returns makes it a view."""
+    return HOOK if HOOK_NAME.match(stem(item.path)) and item.role == COMPONENT else item.role
 
 
 def _outliers(files: list[FileRole]) -> list[tuple[FileRole, str, int]]:

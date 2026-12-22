@@ -3,8 +3,10 @@ check a change that adds loose files to such a directory, or takes loose files f
 (SPEC §9.2.4, §10.2, §11.3).
 
 A directory's loose files are the source files directly in it, which no subdirectory holds.
-Defined components are not measured. Agents add files one at a time, so the check warns at the
-file that pushed a directory over the limit, or added to one already over it.
+Translation catalogues are not counted: a catalogue per part of the application is a list, and
+grouping it helps nobody. Defined components are not measured. Agents add files one at a time, so
+the check warns at the file that pushed a directory over the limit, or added to one already over
+it.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from open_axis.core.layout import DIRECTORY, tree
 from open_axis.core.model import Model
 from open_axis.core.rating import stars
 from open_axis.maintainability.analysis import Snapshot
+from open_axis.roles.classify import is_catalogue
 
 RULE = "architecture/code-breakdown"
 PROPERTY = "code_breakdown"
@@ -34,7 +37,7 @@ def loose_files(snapshot: Snapshot) -> Loose:
     placed = tree(snapshot.layout, snapshot.module_loc())
     loose: Loose = {}
     for module, chain in placed.chains.items():
-        if placed.kind_of(chain[-1]) == DIRECTORY:
+        if placed.kind_of(chain[-1]) == DIRECTORY and not is_catalogue(module):
             loose.setdefault(chain[-1], set()).add(module)
     return loose
 
@@ -88,7 +91,7 @@ class _Count:
 
     @property
     def limit(self) -> int:
-        return limit(self.model)
+        return self.model.loose_file_limit
 
     @property
     def severity(self) -> str:
@@ -109,11 +112,6 @@ class _Count:
         return "fixed" if self.after <= self.limit else "improved"
 
 
-def limit(model: Model) -> int:
-    """The most loose files a directory can hold within the guideline."""
-    return int(model.architecture_limits[PROPERTY][0])
-
-
 def severity(model: Model, loose: int) -> str:
     """`low` while a directory rates three stars or more, `medium` at two, `high` at one."""
     rated = stars(model.rate_architecture(PROPERTY, loose))
@@ -130,7 +128,7 @@ def standing_findings(snapshot: Snapshot) -> list[Finding]:
     total = snapshot.volume().loc
     found = []
     for directory, files in sorted(loose_files(snapshot).items()):
-        if len(files) > limit(model):
+        if len(files) > model.loose_file_limit:
             weight = sum(module_loc.get(path, 0) for path in files) / total if total else 0.0
             found.append(_standing(directory, sorted(files), model, weight))
     return found
@@ -143,10 +141,10 @@ def flat_view(snapshot: Snapshot, area: Area) -> dict[str, Any]:
     counts = sorted(
         (-len(files), directory)
         for directory, files in loose_files(snapshot).items()
-        if len(files) > limit(model) and area.holds(directory)
+        if len(files) > model.loose_file_limit and area.holds(directory)
     )
     return {
-        "loose_file_limit": limit(model),
+        "loose_file_limit": model.loose_file_limit,
         "flat": [
             {
                 "id": fingerprint(RULE, directory),
@@ -169,11 +167,11 @@ def _standing(directory: str, files: list[str], model: Model, weight: float) -> 
         severity=severity(model, count),
         location=_at(files[0], directory),
         related=tuple(_at(path, directory) for path in files[1:][:RELATED_LIMIT]),
-        measure=Measure("loose_files", count, limit(model)),
+        measure=Measure("loose_files", count, model.loose_file_limit),
         weight=weight,
         message=(
             f"Directory {directory} holds {count} loose files; the guideline is at most "
-            f"{limit(model)}. Group its files into subdirectories by purpose: "
+            f"{model.loose_file_limit}. Group its files into subdirectories by purpose: "
             f"`open-axis architecture split {directory}` proposes a grouping."
         ),
     )

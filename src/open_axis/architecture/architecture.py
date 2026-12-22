@@ -28,6 +28,7 @@ from open_axis.core.model import Model
 from open_axis.core.rating import PERCENT, geometric_mean, mean
 from open_axis.datastores import DataCoupling
 from open_axis.dependencies.graph import DependencyGraph
+from open_axis.roles.classify import is_catalogue
 
 GRAPH_PROPERTIES = (
     "code_breakdown",
@@ -64,6 +65,12 @@ class Component:
     # Changed lines per opaque author key in the history period, kept in memory only.
     authors: dict[str, int] = field(default_factory=dict)
     stability: Stability = field(default_factory=Stability)  # report-only (SPEC §9.2.10)
+
+    @property
+    def loose(self) -> list[str]:
+        """The files code breakdown counts: translation catalogues are a list, not a directory
+        that grew flat (SPEC §9.2.4)."""
+        return [file for file in self.files if not is_catalogue(file)]
 
 
 @dataclass(frozen=True)
@@ -142,9 +149,9 @@ class ArchitectureResult:
         found = [
             component
             for component in self.components.values()
-            if component.kind == DIRECTORY and len(component.files) > limit
+            if component.kind == DIRECTORY and len(component.loose) > limit
         ]
-        return sorted(found, key=lambda component: (-len(component.files), component.path))
+        return sorted(found, key=lambda component: (-len(component.loose), component.path))
 
 
 # -- the component tree ------------------------------------------------------------------------
@@ -256,7 +263,7 @@ def _graph_values(
     total = record.internal + record.external
     quiet = component.loc - sum(loc.get(module, 0) for module in record.communicating)
     return {
-        "code_breakdown": None if component.kind == DEFINED else float(len(component.files)),
+        "code_breakdown": None if component.kind == DEFINED else float(len(component.loose)),
         "component_coupling": None if component.utility else float(record.coupled),
         "component_adjacency": None if component.utility else float(len(record.neighbours)),
         "component_cohesion": PERCENT * record.internal / total if total else None,
@@ -434,7 +441,7 @@ def analyse(
         ]
     )
     stores = _data_stores(evidence.data, model) if evidence.data is not None else ()
-    limit = int(model.architecture_limits["code_breakdown"][0])
+    limit = model.loose_file_limit
     return ArchitectureResult(components, roots, module_chains, system, process, stores, limit)
 
 
@@ -657,7 +664,7 @@ def flat_of(component: Component) -> dict[str, Any]:
     """A directory over the code-breakdown guideline, for reports and tools."""
     return {
         "path": component.path,
-        "loose_files": len(component.files),
+        "loose_files": len(component.loose),
         "code_breakdown": component.own.get("code_breakdown"),
     }
 

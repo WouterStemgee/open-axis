@@ -10,23 +10,16 @@ import pytest
 
 from conftest import GitRepo
 from open_axis.architecture.architecture import Settings, analyse
-from open_axis.architecture.architecture_split import Inputs, propose, words
-from open_axis.architecture.split_roles import (
-    MODEL,
-    UI,
-    VIEW,
-    Roles,
-    folder_name,
-    role_groups,
-    role_of,
-    spelled,
-)
-from open_axis.architecture.split_view import Given, Sources, split_view
+from open_axis.architecture.split.architecture_split import Inputs, propose, words
+from open_axis.architecture.split.split_roles import Roles, role_groups, spelled
+from open_axis.architecture.split.split_view import Given, Sources, split_view
 from open_axis.cli.cli import main
 from open_axis.core.area import PathNotFoundError
 from open_axis.core.layout import Defined, Layout
 from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
+from open_axis.roles.folders import Destination
+from open_axis.roles.mixed import Separation
 
 
 def _imports(*names: str) -> str:
@@ -374,56 +367,54 @@ def test_the_text_warns_about_cycles_first(
 WEB = Path(__file__).parent / "fixtures" / "split" / "web"
 
 
-@pytest.mark.parametrize(
-    ("file", "role"),
-    [
-        ("Overview.tsx", VIEW),
-        ("tob-declaration.tsx", VIEW),
-        ("Card.vue", VIEW),
-        ("model.ts", MODEL),
-        ("useTaxData.ts", MODEL),
-        ("useTaxData.tsx", MODEL),
-        ("styles.ts", UI),
-        ("Button.styles.ts", UI),
-        ("theme.js", UI),
-        ("orders.py", None),
-    ],
-)
-def test_roles_by_file_name(file: str, role: str | None) -> None:
-    assert role_of(file) == role
+def _place(name: str) -> Destination:
+    return Destination(f"src/app/{name}")
 
 
 def test_role_groups_hold_only_what_closes_no_cycle() -> None:
-    files = ["A.tsx", "B.tsx", "Shared.tsx", "Kin.tsx", "KinParts.tsx", "logic.ts", "data.ts"]
-    files += ["impure.ts", "styles.ts"]
+    views = {"A.tsx", "B.tsx", "Shared.tsx", "Kin.tsx", "KinParts.tsx"}
+    leaving = {"data.ts", "logic.ts"}
+    files = [*views, *leaving, "styles.ts", "impure.styles.ts"]
     references = [
         ("A.tsx", "logic.ts"),
-        ("impure.ts", "A.tsx"),  # logic that uses a view stays with the views
         ("B.tsx", "Shared.tsx"),
         ("Shared.tsx", "styles.ts"),
+        ("impure.styles.ts", "A.tsx"),  # a style that uses a view stays with the views
         ("KinParts.tsx", "styles.ts"),
     ]
     # Shared and KinParts are used by much of the directory; KinParts belongs with Kin by name.
     shared = {"Shared.tsx", "KinParts.tsx", "logic.ts"}
-    assert role_groups(Roles(files, references, shared)) == {
-        MODEL: ["data.ts", "logic.ts"],
-        UI: ["Shared.tsx", "styles.ts"],
-    }
-    # Not a user interface: a Python file among them, or too few views.
-    assert role_groups(Roles([*files, "tool.py"], references, shared)) == {}
-    assert role_groups(Roles(["A.tsx", "logic.ts", "data.ts"], references, shared)) == {}
+    apart = Separation(
+        leaving=((_place("model"), frozenset(leaving)),),
+        views=frozenset(views),
+        styles=frozenset({"styles.ts", "impure.styles.ts"}),
+        shared=_place("ui"),
+    )
+    assert [
+        (group.path, group.files) for group in role_groups(Roles(files, references, shared), apart)
+    ] == [
+        ("src/app/model", ["data.ts", "logic.ts"]),
+        ("src/app/ui", ["Shared.tsx", "styles.ts"]),
+    ]
+    assert role_groups(Roles(files, references, shared), None) == []  # does not mix roles
 
 
-def test_role_folders_take_the_names_the_repository_uses() -> None:
-    assert folder_name(MODEL, {}) == "model"
-    assert folder_name(MODEL, {"models": 2, "model": 1}) == "models"
-    assert folder_name(UI, {"views": 1}) == "views"
+def test_groups_are_spelled_as_the_repository_writes_directories() -> None:
     assert spelled("report", {"reports": 3}) == "reports"
     assert spelled("report", {"report": 1, "reports": 3}) == "report"
     assert spelled("report", {}) == "report"
 
 
-def test_a_user_interface_splits_into_logic_shared_ui_and_parts() -> None:
+def _split(repo: Path, capsys: pytest.CaptureFixture[str], path: str) -> dict[str, Any]:
+    capsys.readouterr()
+    assert main(["-C", str(repo), "architecture", "split", path, "--format", "json"]) == 0
+    view: dict[str, Any] = json.loads(capsys.readouterr().out)
+    return view
+
+
+def test_a_user_interface_splits_into_logic_shared_ui_and_parts(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
     """The fixture copies a tax screen's directory: an overview and reports, the logic and hooks
     they share, styles and a tip every view uses. A sibling directory names its folders `models`
     and `views`."""
@@ -431,11 +422,8 @@ def test_a_user_interface_splits_into_logic_shared_ui_and_parts() -> None:
         path.relative_to(WEB).as_posix(): path.read_text(encoding="utf-8")
         for path in sorted(WEB.rglob("*.ts*"))
     }
-    modules = [SourceModule(path, "typescript", text) for path, text in files.items()]
-    graph = build_graph(modules, {}, source_roots=("src",))
-    loc = {path: max(1, text.count("\n")) for path, text in files.items()}
-    result = analyse(graph, loc, load_model(), SETTINGS)
-    view = split_view(result, Sources(graph, files, load_model()), "src/taxes")
+    repo = git_repo({**files, "open-axis.toml": '[project]\nsource_roots = ["src"]\n'})
+    view = _split(repo, capsys, "src/taxes")
     assert _groups(view) == {
         # The views of the overview render each other; OverviewParts names the part.
         "overview": [

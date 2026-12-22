@@ -8,9 +8,13 @@ the tree-sitter syntax tree of the file.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
 
+from open_axis import __version__
+from open_axis.core.cache import cached, source_fingerprint
 from open_axis.dependencies import SourceModule, javascript
-from open_axis.dependencies.syntax import line, parser
+from open_axis.dependencies.syntax import grammar_versions, line, parser
 
 _GRAMMARS = {
     "python": "python",
@@ -63,20 +67,10 @@ def read(module: SourceModule) -> Source:
     text = module.text
     if grammar is None:
         return Source(module.path, module.language, text, text, ())
-    data = text.encode("utf-8", "replace")
-    found: list[tuple[int, int, bool, int]] = []  # start byte, end byte, comment?, line
-    nodes = [parser(grammar).parse(data).root_node]
-    while nodes:
-        node = nodes.pop()
-        if "comment" in node.type or "string" in node.type:
-            found.append((node.start_byte, node.end_byte, "comment" in node.type, line(node)))
-        else:
-            nodes.extend(node.children)
-    chars = _char_offsets(data, sorted({offset for item in found for offset in item[:2]}))
+    found = cached("literals", (_extractor(), grammar, text), lambda: _found(grammar, text))
     code, bare = list(text), list(text)
     literals: list[Literal] = []
-    for start_byte, end_byte, comment, number in found:
-        start, end = chars[start_byte], chars[end_byte]
+    for start, end, comment, number in found:
         if comment:
             _blank(code, start, end)
             _blank(bare, start, end)
@@ -85,6 +79,28 @@ def read(module: SourceModule) -> Source:
             _blank(bare, start + 1, end - 1)
     literals.sort(key=lambda literal: literal.line)
     return Source(module.path, module.language, "".join(code), "".join(bare), tuple(literals))
+
+
+@cache
+def _extractor() -> str:
+    """What finds comments and literals: this subpackage's code and the grammars."""
+    return f"{__version__}/{source_fingerprint(Path(__file__).parent)}/{grammar_versions()}"
+
+
+def _found(grammar: str, text: str) -> list[tuple[int, int, bool, int]]:
+    """The outermost comments and string literals: their first character, the one after their
+    last, whether each is a comment, and its line."""
+    data = text.encode("utf-8", "replace")
+    found: list[tuple[int, int, bool, int]] = []
+    nodes = [parser(grammar).parse(data).root_node]
+    while nodes:
+        node = nodes.pop()
+        if "comment" in node.type or "string" in node.type:
+            found.append((node.start_byte, node.end_byte, "comment" in node.type, line(node)))
+        else:
+            nodes.extend(node.children)
+    chars = _char_offsets(data, sorted({offset for item in found for offset in item[:2]}))
+    return [(chars[start], chars[end], comment, number) for start, end, comment, number in found]
 
 
 def _char_offsets(data: bytes, offsets: list[int]) -> dict[int, int]:

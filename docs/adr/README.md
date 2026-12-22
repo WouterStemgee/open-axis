@@ -56,4 +56,5 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0035](0035-python-annotations-that-never-run.md) | Python annotations that never run are type-only references | Accepted |
 | [0036](0036-units-from-the-grammar.md) | Read units from the grammar where Lizard misreads ordinary code | Accepted |
 | [0037](0037-one-finding-per-rule-and-dependency.md) | One finding per configured rule, and one per dependency | Accepted |
+| [0038](0038-one-answer-on-file-roles.md) | One answer on file roles for findings and split proposals | Accepted |
 | [0040](0040-what-a-check-covers-by-default.md) | A check covers security, dependencies and cycles by default | Accepted |

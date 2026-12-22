@@ -30,12 +30,12 @@
     },
     {
       "cycles": 0,
-      "f1": 0.222,
+      "f1": 0.0,
       "files": 23,
-      "groups_without_references": 1,
+      "groups_without_references": 0,
       "name": "httpx",
-      "precision": 0.25,
-      "recall": 0.2
+      "precision": 0.0,
+      "recall": 0.0
     },
     {
       "cycles": 0,
@@ -48,12 +48,12 @@
     },
     {
       "cycles": 0,
-      "f1": 0.472,
+      "f1": 0.463,
       "files": 30,
-      "groups_without_references": 1,
+      "groups_without_references": 0,
       "name": "spring-petclinic",
-      "precision": 0.519,
-      "recall": 0.433
+      "precision": 0.512,
+      "recall": 0.423
     },
     {
       "cycles": 0,
@@ -93,6 +93,6 @@
     }
   ],
   "cycles": 3,
-  "groups_without_references": 2,
-  "mean_f1": 0.427
+  "groups_without_references": 0,
+  "mean_f1": 0.404
 }

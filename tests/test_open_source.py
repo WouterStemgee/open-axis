@@ -10,16 +10,10 @@ import pytest
 from conftest import GitRepo
 from open_axis.cli.cli import EXIT_OK, main
 from open_axis.inventory import Dependency, inventory
-from open_axis.open_source.open_source import (
-    assess,
-    license_rating,
-    license_risk,
-    management_risk,
-    ratings,
-    stability_risk,
-    unmanaged,
-    vulnerability_rating,
-)
+from open_axis.open_source.risk.assess import assess, management_risk, stability_risk
+from open_axis.open_source.risk.licenses import license_risk
+from open_axis.open_source.risk.ratings import license_rating, ratings, vulnerability_rating
+from open_axis.open_source.risk.unmanaged import unmanaged
 
 FILES = {
     "web/package.json": (

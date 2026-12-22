@@ -22,11 +22,6 @@ def placed_in(snapshot: Snapshot, settings: Settings, area: Area) -> Placed:
     }
 
 
-def mixed_view(snapshot: Snapshot, settings: Settings, area: Area) -> dict[str, Any]:
-    """The mixed directories of an area, for `architecture findings` (SPEC §12.6)."""
-    return mixed.view(snapshot, settings, placed_in(snapshot, settings, area))
-
-
 def roles_view(snapshot: Snapshot, settings: Settings, area: Area) -> dict[str, Any]:
     """The directories of an area with their files' roles, and the mixed ones."""
     placed = placed_in(snapshot, settings, area)
@@ -35,7 +30,7 @@ def roles_view(snapshot: Snapshot, settings: Settings, area: Area) -> dict[str, 
             {"path": directory, "files": [_file(item, settings) for item in files]}
             for directory, files in placed.items()
         ],
-        **mixed.view(snapshot, settings, placed),
+        **mixed.view(snapshot, settings, area),
     }
 
 

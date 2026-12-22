@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sys
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 
 def _platform_dir(kind: str) -> Path:
@@ -48,3 +51,23 @@ def source_fingerprint(directory: Path) -> str:
         digest.update(f"{path.relative_to(directory).as_posix()}\0".encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
+
+
+def cached(kind: str, parts: tuple[str, ...], compute: Callable[[], Any]) -> Any:  # Any: JSON
+    """A JSON value kept under `kind` in the user cache, by the hash of everything it was computed
+    from. An entry that cannot be read is computed again; one that cannot be written is only
+    slower, never wrong."""
+    key = hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+    entry = cache_dir() / kind / key[:2] / f"{key}.json"
+    try:
+        return json.loads(entry.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        value = compute()
+    try:
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        temporary = entry.with_suffix(f".{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(value), encoding="utf-8")
+        temporary.replace(entry)
+    except OSError:
+        pass
+    return value

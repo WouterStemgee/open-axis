@@ -143,6 +143,7 @@ def test_mixed_roles_runs_alone_without_an_architecture_verdict(git_repo: GitRep
 LOGIC = (
     "export function formatAmount(value: number) {\n  return value.toFixed(2);\n}\n"
     "export function formatRate(value: number) {\n  return `${value}%`;\n}\n"
+    "export function formatShare(value: number) {\n  return `${value}/100`;\n}\n"
 )
 HOOKS = (
     'import { useState } from "react";\n'
@@ -180,7 +181,7 @@ def test_taking_the_hook_out_fixes_the_module(git_repo: GitRepo) -> None:
 
     assert _rows(result.findings, MODULE) == []
     assert _rows(result.resolved, MODULE) == [("fixed", "src/lib/format.ts", 0, 2)]
-    assert "no longer exports" in result.resolved[0].message
+    assert "no longer mixes roles" in result.resolved[0].message
 
 
 def test_an_unchanged_mixed_module_reports_nothing(git_repo: GitRepo) -> None:

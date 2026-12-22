@@ -5,9 +5,10 @@ Each top-level declaration the module exports gets one role, by what its own tex
 
 - `types`: a type alias, an interface or an enum, or constant data (a literal without functions
   in it, or a value named in upper case);
+- `component`: it holds JSX or calls `createElement`, is a class component, wraps a component
+  of the module (`memo(Foo)`), or is a hook that uses a component of the module: a hook that
+  returns a screen is a view, whatever its name;
 - `hook`: it is named `use…`;
-- `component`: it holds JSX or calls `createElement`, is a class component, or wraps a component
-  of the module (`memo(Foo)`);
 - `style`: it uses a name imported from a stylesheet or a CSS-in-JS library;
 - `component`: in a JSX file, it is named in PascalCase and is not a context;
 - `hook`: it calls a `use…` function, or uses a name imported from React or a React library (a
@@ -22,13 +23,17 @@ A module without exports of its own is read as one export of its whole text.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import astuple, dataclass, replace
+from functools import cache
+from pathlib import Path, PurePosixPath
 
 from tree_sitter import Node
 
-from open_axis.dependencies import javascript
-from open_axis.dependencies.syntax import line, parser, text
+from open_axis import __version__, dependencies
+from open_axis.core.cache import cached, source_fingerprint
+from open_axis.dependencies import SourceModule, javascript, read_syntax
+from open_axis.dependencies.syntax import Import, grammar_versions, line, parser, text
 
 TYPES, COMPONENT, STYLE, HOOK, ADAPTER, LOGIC = (
     "types",
@@ -80,11 +85,12 @@ _COMPONENT_BASES = re.compile(r"(^|[\s.])(Pure)?Component$")
 @dataclass(frozen=True)
 class Export:
     """One export of a module: its name (`default` or empty for the whole module), the line it
-    is declared on, and its role."""
+    is declared on, its role, and the module's other exports it uses, at any depth."""
 
     name: str
     line: int
     role: str
+    uses: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -96,13 +102,34 @@ class _Imports:
     io: frozenset[str]
 
 
-def exports(path: str, source: str, io_modules: tuple[re.Pattern[str], ...]) -> list[Export]:
-    """The exports of a module with their roles, in order of their lines."""
-    grammar = javascript.grammar_for(path)
-    root = parser(grammar).parse(source.encode("utf-8")).root_node
-    imports = _imports(grammar, source, io_modules)
+def exports(module: SourceModule, io_modules: tuple[re.Pattern[str], ...]) -> list[Export]:
+    """The exports of a module with their roles, in order of their lines. They depend on nothing
+    but the text, the file type and the I/O modules, so they are cached by those."""
+    parts = (
+        _extractor(),
+        PurePosixPath(module.path).suffix.lower(),
+        *(pattern.pattern for pattern in io_modules),
+        module.text,
+    )
+    found = cached("roles", parts, lambda: [astuple(item) for item in _read(module, io_modules)])
+    return [Export(name, number, role, tuple(uses)) for name, number, role, uses in found]
+
+
+@cache
+def _extractor() -> str:
+    """What reads the roles: this subpackage's code, the import reader's and the grammars."""
+    code = (Path(__file__).parent, Path(dependencies.__file__).parent)
+    return "/".join([__version__, *map(source_fingerprint, code), grammar_versions()])
+
+
+def _read(module: SourceModule, io_modules: tuple[re.Pattern[str], ...]) -> list[Export]:
+    path = module.path
+    root = parser(javascript.grammar_for(path)).parse(module.text.encode("utf-8")).root_node
+    imports = _imports(read_syntax(module).imports, io_modules)
     reader = _Reader(imports, _top_level(root), path.lower().endswith((".tsx", ".jsx")))
     found = sorted(reader.exported(root), key=lambda item: (item.line, item.name))
+    names = {item.name for item in found}
+    found = [replace(item, uses=tuple(sorted(names & set(item.uses)))) for item in found]
     if found or _forwards_only(root):
         return found
     return [Export("", 1, reader.role("", root))]
@@ -116,8 +143,7 @@ def _forwards_only(root: Node) -> bool:
     )
 
 
-def _imports(grammar: str, source: str, io_modules: tuple[re.Pattern[str], ...]) -> _Imports:
-    imports = javascript.parse(grammar, source).imports
+def _imports(imports: Iterable[Import], io_modules: tuple[re.Pattern[str], ...]) -> _Imports:
     pairs = [(item.local, item.source) for item in imports if item.kind == "import"]
     return _Imports(
         react=_matching(pairs, (REACT,)),
@@ -183,9 +209,9 @@ class _Reader:
         value = statement.child_by_field_name("value")
         if declaration is not None:
             for name, node in _declared(declaration):
-                yield Export(name, line(node), self.role(name, node))
+                yield self._export(name, line(node), node)
         elif value is not None:
-            yield Export("default", line(statement), self.role("default", value))
+            yield self._export("default", line(statement), value)
         for clause in statement.children:
             if clause.type == "export_clause":
                 typed = _is_type_export(statement)
@@ -199,7 +225,11 @@ class _Reader:
         node = self.top_level.get(name)
         if typed or (node is None and _is_type_export(specifier)):
             return Export(name, line(specifier), TYPES)
-        return None if node is None else Export(name, line(specifier), self.role(name, node))
+        return None if node is None else self._export(name, line(specifier), node)
+
+    def _export(self, name: str, number: int, node: Node) -> Export:
+        """An export with everything its declaration uses, narrowed to exports by the caller."""
+        return Export(name, number, self.role(name, node), tuple(self._uses(name, node) - {name}))
 
     def role(self, name: str, node: Node | None) -> str:
         """The role of one exported declaration."""
@@ -216,14 +246,21 @@ class _Reader:
         used = self._uses(name, node)
         checks: tuple[tuple[str, Callable[[], bool]], ...] = (
             (TYPES, lambda: _is_literal(node) or _is_constant(name, node)),
-            (HOOK, lambda: bool(HOOK_NAME.match(name))),
             (COMPONENT, lambda: _renders(node, used) or self._wraps_component(node)),
+            (COMPONENT, lambda: bool(HOOK_NAME.match(name)) and self._uses_component(used)),
+            (HOOK, lambda: bool(HOOK_NAME.match(name))),
             (STYLE, lambda: bool(used & self.imports.style)),
             (COMPONENT, lambda: self._named_component(name, node)),
             (HOOK, lambda: bool(used & self.imports.react) or any(map(HOOK_NAME.match, used))),
             (ADAPTER, lambda: bool(used & (self.imports.io | _GLOBAL_IO))),
         )
         return next((role for role, holds in checks if holds()), LOGIC)
+
+    def _uses_component(self, used: set[str]) -> bool:
+        """Whether one of the module's own declarations that a hook uses renders."""
+        return any(
+            _renders(self.top_level[name], set()) for name in sorted(used & self.top_level.keys())
+        )
 
     def _named_component(self, name: str, node: Node) -> bool:
         """In a JSX file, a declaration named in PascalCase that is not a context."""

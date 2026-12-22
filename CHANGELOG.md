@@ -23,6 +23,7 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   `count` and `weight` stay as they were.
 - `ratings --format json` and `maintainability_get_ratings` say why a property is not measured
   (`not_measured_reasons`), and `opensource_get_risks` counts dependencies per risk level (`risks`).
+- `architecture findings` gives the `destinations` of the files a mixed directory should move.
 
 ### Changed
 
@@ -98,6 +99,19 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - A vulnerable or risky package in several versions is one finding that names each version and its
   fix, instead of several findings with one ID.
 - `opensource_get_risks` shows the level of an excluded risk, as `open-source` does, instead of null.
+- **Split proposals use the file roles** (ADR 0038). The files `architecture/mixed-roles` moves
+  form a group in `architecture split` at the same destination; the finding, its guidance and the
+  proposal named different ones. Groups say where they go (`path`), a group named like an existing
+  subdirectory goes into it (`existing`), and a `note` says when there is no good split or a group
+  rests on wording more than on references.
+- A hook that returns JSX, or uses a component of its module, has the role `component`: it was
+  counted as model code and gave false `architecture/mixed-roles` findings.
+- `maintainability/mixed-role-file` reports a module from three exports of another family that its
+  own exports do not use. A query's cache key, parser or mapper is its helper.
+- Translation catalogues no longer make a directory flat, in findings and in the code breakdown
+  rating.
+- `ratings` takes about a third less time on a warm cache: file roles and string literals are cached
+  by content, and git reads the history while the rest is analysed.
 
 ### Fixed
 
@@ -168,6 +182,9 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - `propose-layers` prints lines that fit the configuration file: without a second `[architecture]`
   header when the file has one, and with the right header for `pyproject.toml`.
 - The notes on transitive dependencies and on unchecked dependency direction agree with what ran.
+- `architecture split` checks cycles with the directory's existing subdirectories too, never
+  proposes two groups or a group and a subdirectory whose names differ only in case, and makes no
+  group of files that never reference each other.
 
 ### Security
 
