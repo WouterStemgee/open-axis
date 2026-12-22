@@ -232,7 +232,7 @@ def _python_routes(source: Source, prefixed: bool) -> Iterator[Endpoint]:
         if not kind or (kind in _ROUTERS and prefixed):
             continue
         call = arguments(source, found.end() - 1) or ""
-        path = re.match(r"""\s*[rRuUbB]?(["'])(/[^"']*)\1""", call)
+        path = re.match(r"""\s*[rRuUbB]?(["'])(/[^"']*|)\1""", call)
         if path is None:
             continue
         prefix = _keyword(r"(?:url_prefix|prefix)", args) or ""

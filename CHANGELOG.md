@@ -8,8 +8,41 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Finding ids you can type.** `findings` starts every line with a short id, and `triage`,
+  `findings --history` and the MCP tools `get_finding` and `update_finding` take it, or any first
+  digits that name one finding. `findings` also says how many findings there are, and
+  `No findings.` when there are none.
+- `doctor` says what each scanner adds, and `--verbose` shows the traceback of an internal error
+  (it did nothing before).
+
 ### Changed
 
+- **A check now covers what the README promises.** `open-axis check`, the git hooks, the MCP tool and
+  the stop hook run the security and open-source models next to maintainability, and report new
+  cycles between components and dependencies your rules forbid. Before, they ran maintainability
+  only and did not say so. `check` notes what it leaves out, and `agent.models` chooses the stop
+  hook's models. CI that runs `check --fail-on objectives` without `--models` gets stricter
+  (ADR 0040).
+- **`findings` lists what to do next first.** Text output now uses the prioritised order (security,
+  then reliability, then the rest by severity); before, a critical secret could come after medium
+  maintainability findings. JSON and SARIF keep their order; `--rank` chooses either.
+- **`check --out` writes one `<model>.json` per checked model**, as documented. Before, everything
+  went into `maintainability.json`, whichever models ran.
+- **Values that select nothing are errors.** An empty or unknown value for `check --models`,
+  `--sarif-models`, `findings --property`, `--status` or `ratings --component` and `--technology`,
+  and a `--max-findings` or `--limit` below 1, exit with status 2 and name the valid values. Before,
+  several of them looked like a clean result: `check --models "" --fail-on objectives` passed.
+- **Python annotations that never run no longer count as module coupling.** A use of a name imported
+  only under `if TYPE_CHECKING:`, or in an annotation of a file with
+  `from __future__ import annotations`, is now type-only, like TypeScript's types: it stays in the
+  dependency graph (`type_only_weight`), but not in a module's fan-in. Module coupling ratings of
+  typed Python code go up (ADR 0035).
+- **Source code below `src/` in folders named `out`, `bin` or `target` is measured.** These names were
+  excluded as build output at any depth, which silently dropped `src/main/java/.../adapter/out/`
+  and Cargo's `src/bin/`. Outside `src/`, and for .NET's `bin/Debug` and `bin/Release`, they are
+  still excluded.
 - **Documentation that matches the tool.** The README shows real output, says how to read a rating
   and links every guide; a new [configuration page](docs/configuration.md) covers the settings most
   repositories need; the roadmap says what is released. The CI and pre-commit recipes install the
@@ -18,6 +51,42 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   Flawfinder adapters, none of which exist.
 - The `change-feedback` skill names the models it checks by default, and `setup` no longer expects
   paths from `doctor`.
+
+### Fixed
+
+- **Edits right after a commit are no longer missed.** With an untracked file in the repository, an edit
+  that kept a file's size and was made within a second of the commit was left out of the check.
+- **Fewer false security findings.** Text inside a string literal is no longer read as code, and names
+  such as `SECRET_RULE = "security/secret"` or `"auth.password.reset"` are not credentials. That
+  removed 30 of the 41 built-in findings on Open Axis itself, all false.
+- **Faster checks.** Finding duplicated blocks and running the built-in rules take less time on large
+  repositories.
+- A duplication finding in a change check is located at the copy the change made, and names the
+  other copies. Before, it could point at a file the change never touched.
+- `report` shows the share of low-risk code (it was always 0), and says which dimensions a partial
+  open-source rating leaves out, as `ratings` does. `ratings` names those dimensions once.
+- `open-axis findings | head` stops quietly instead of reporting an internal error.
+- `architecture graph --format dot` quotes the graph's name, which is not valid DOT without quotes.
+- `delta` names an unknown revision without git's own error text.
+- **C# inheritance, interfaces and type arguments create dependency edges.** `class A : IClock`,
+  `List<Order>`, `services.Add<IRepo, Repo>()` and `x is Order` gave none, so coupling, independence
+  and architecture ratings of C# repositories were too high.
+- **TypeScript monorepos keep their edges.** Imports of a workspace package through its `exports` in
+  `package.json` (`"./*": "./src/*.ts"`) resolve, and so do path aliases that a `tsconfig.json`
+  leaves to the projects in its `references`, as Vite's template does. Before, these imports were
+  missing from the graph, and such aliases were listed as external packages. Ratings of affected
+  repositories go down.
+- Python: `from shop import orders` leads to `shop/orders.py` also when `shop/__init__.py` imports it
+  itself; the edge went to `__init__.py`.
+- Rust: `src/main.rs` keeps the edges of its own `use` declarations when there is a `src/lib.rs`.
+- External packages no longer include Node's built-in modules imported without `node:`
+  (`require("path")`) or a Python folder without `__init__.py` whose module is imported.
+- FastAPI routes with an empty path under a router's prefix (`@router.post("")`) are read.
+- Duplication compares the code that `namespace Shop {`, `mod tests {` and C# `using (...) {` open, and
+  no longer counts blocks of `const x = require("...")` lines as clones.
+- Large TypeScript and JavaScript files, and Ruby repositories with many `require` calls, are read in
+  linear time: a file of 8,000 functions took 7.5 s and takes 1.9 s, 4,000 Ruby files took 14 s and
+  take 2.2 s.
 
 ## [0.13.0] - 2026-12-21
 

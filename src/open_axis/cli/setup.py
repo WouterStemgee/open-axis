@@ -129,19 +129,28 @@ def diagnose(repo: Path, config: Config) -> list[str]:
 def _capabilities(repo: Path, config: Config) -> list[str]:
     """Every model is available; the findings models say which of their scanners are installed."""
     lines = [f"  {name:<16} available" for name in ("maintainability", "architecture")]
-    lines += [f"  {name:<16} {_scanners(repo, config, name)}" for name in FINDINGS_MODELS]
+    for name in FINDINGS_MODELS:
+        lines += [f"  {name:<16} available", *_scanners(repo, config, name)]
     network = "enabled" if config.get("network", "enabled") else "disabled"
     return [*lines, f"  {'open-source':<16} available (network {network})"]
 
 
-def _scanners(repo: Path, config: Config, model: str) -> str:
-    found = scanners.readiness(config, repo, model)
-    parts = ["available"]
-    for status in (scanners.READY, scanners.MISSING, scanners.NO_RULES):
-        names = ", ".join(name for name, state in found.items() if state == status)
-        if names:
-            parts.append(f"{status}: {names}")
-    return "; ".join(parts)
+# What each scanner adds to the built-in rules. Opengrep and Semgrep are one engine (SPEC §9.3.1).
+_SCANNER_ADDS = {
+    "gitleaks": "secrets in every file and in a change's commits",
+    "bandit": "security checks for Python",
+    "ruff": "bug patterns in Python",
+    "opengrep": "your rule files in {model}.rules, as Semgrep does",
+    "semgrep": "your rule files in {model}.rules, as Opengrep does",
+}
+
+
+def _scanners(repo: Path, config: Config, model: str) -> list[str]:
+    """A line per enabled scanner: what it adds, and whether it runs."""
+    return [
+        f"    {name:<14} {state} ({_SCANNER_ADDS[name].format(model=model)})"
+        for name, state in scanners.readiness(config, repo, model).items()
+    ]
 
 
 def _categories(repo: Path, rules: ScopeRules) -> list[tuple[str, int]]:

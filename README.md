@@ -17,10 +17,10 @@ tells the agent exactly what *its own change* made worse, at the moment it can s
 ## What it does
 
 - **Change guardrail.** When your agent finishes a turn, Open Axis compares the changed code with
-  the base revision and hands the agent a short, prioritised list of what got worse: units that grew
-  too long or too complex, new duplication, new dependency cycles, security findings on new lines,
-  risky new dependencies. The agent fixes them or says why not. Commits and pushes are never
-  blocked, and the agent is handed findings at most once per prompt.
+  the base revision and hands the agent a short, prioritised list of what got worse: secrets and
+  security findings on new lines, units that grew too long or too complex, new duplication, new
+  dependency cycles, risky new packages. The agent fixes them or says why not. Commits and pushes
+  are never blocked, and the agent is handed findings at most once per prompt.
 - **An open quality model.** Ratings for maintainability and architecture, and findings for
   security, reliability and open-source health. Every definition and threshold is in the
   [spec](docs/SPEC.md#9-quality-models); the maintainability ratings are calibrated on an

@@ -1,0 +1,8 @@
+{
+  "name": "@repo/ui",
+  "exports": {
+    ".": { "types": "./dist/theme.d.ts", "default": "./src/theme.ts" },
+    "./button": "./src/button.tsx",
+    "./icons/*": ["./src/icons/*.tsx"]
+  }
+}

@@ -22,7 +22,16 @@ from tree_sitter import Node
 
 from open_axis.dependencies.graph import Reference
 from open_axis.dependencies.java import JavaResolver
-from open_axis.dependencies.syntax import Import, ModuleSyntax, Use, captures, line, parser, text
+from open_axis.dependencies.syntax import (
+    Import,
+    ModuleSyntax,
+    Use,
+    captures,
+    is_field,
+    line,
+    parser,
+    text,
+)
 
 LANGUAGES = ("csharp",)
 
@@ -65,6 +74,12 @@ _NOT_USES = {
     "qualified_name": "name",
     "named_argument": "name",
 }
+# Parents without a field for the child that hold a type there: `class A : B`, `List<B>`,
+# `B<int>` and `case B:`. Anywhere else a name without a field is a value (`Send(Status)`).
+_TYPE_PARENTS = frozenset({"base_list", "type_argument_list", "generic_name", "constant_pattern"})
+_DIRECTIVES = frozenset(
+    {"using_directive", "namespace_declaration", "file_scoped_namespace_declaration"}
+)
 _PLATFORM = ("System", "Microsoft.Win32", "Microsoft.CSharp", "Microsoft.VisualBasic")
 
 
@@ -113,21 +128,32 @@ def _using(node: Node) -> Import | None:
 
 def _is_use(node: Node) -> bool:
     """A capitalised identifier in code that may name a type of another file."""
-    name = text(node)
     parent = node.parent
-    if not name[:1].isupper() or parent is None:
+    if parent is None or not text(node)[:1].isupper():
         return False
-    if any(
-        kind in ("using_directive", "namespace_declaration", "file_scoped_namespace_declaration")
-        for kind in _kinds(node)
-    ):
-        return False
+    return not any(kind in _DIRECTIVES for kind in _kinds(node)) and _is_type_place(node, parent)
+
+
+def _is_type_place(node: Node, parent: Node) -> bool:
+    """Whether the place of a name in its parent can hold a type."""
     field = parent.field_name_for_child(parent.children.index(node))
     if field == "name" and parent.type not in ("generic_name",):
         return False  # a declaration's own name, or a member after a dot
     if parent.type == "qualified_name":  # only the leftmost part of `Outer.Inner`
         return field == "qualifier" and parent.children[0].start_byte == node.start_byte
+    if field is None:
+        return parent.type in _TYPE_PARENTS and not _generic_method(parent)
     return _NOT_USES.get(parent.type) != field
+
+
+def _generic_method(node: Node) -> bool:
+    """A generic name that calls a method (`Map<Order>()`, `services.Add<Order>()`), not a type."""
+    parent = node.parent
+    if node.type != "generic_name" or parent is None:
+        return False
+    return is_field(node, parent, "function") or (
+        parent.type == "member_access_expression" and is_field(node, parent, "name")
+    )
 
 
 def _kinds(node: Node) -> Iterator[str]:

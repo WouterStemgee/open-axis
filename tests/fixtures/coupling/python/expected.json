@@ -1,0 +1,16 @@
+{
+  "note": "`from shop import orders` reaches the submodule that `shop/__init__.py` imports, not the package. In `orders.py` annotations are never evaluated: the lines that name `Money` or `User` only there are type-only, the lines that also call `Money()` are not. `users.py` evaluates its annotation. `api/` has no `__init__.py` and is not an external package.",
+  "edges": [
+    {"source": "main.py", "target": "api/routers/health.py", "weight": 1, "type_only_weight": 0},
+    {"source": "shop/__init__.py", "target": "shop/orders.py", "weight": 1, "type_only_weight": 0},
+    {"source": "shop/orders.py", "target": "shop/money.py", "weight": 4, "type_only_weight": 2},
+    {"source": "shop/orders.py", "target": "shop/users.py", "weight": 1, "type_only_weight": 1},
+    {"source": "shop/users.py", "target": "shop/money.py", "weight": 1, "type_only_weight": 0},
+    {"source": "shop/users.py", "target": "shop/orders.py", "weight": 1, "type_only_weight": 0}
+  ],
+  "external": {
+    "main.py": [
+      "requests"
+    ]
+  }
+}
