@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -1176,30 +1177,47 @@ def test_swift_xcode_projects_reach_the_resolver(
 # -- Speed -------------------------------------------------------------------------------------
 
 
-def test_large_inputs_are_read_in_linear_time() -> None:
-    """Both took over 9 seconds when every name was compared with every declaration of its file,
-    and every `require` with every file of the repository; now they take well under one."""
-    functions = "".join(
-        f"export function f{index}(x: number) {{\n  const y = a(x);\n  return y;\n}}\n"
-        for index in range(8000)
+def _long_file(functions: int, name: str) -> dict[str, str]:
+    """A TypeScript file of many functions that all use one import."""
+    body = "".join(
+        f"export function {name}{index}(x: number) {{\n  const y = a(x);\n  return y;\n}}\n"
+        for index in range(functions)
     )
-    typescript = {
-        "src/a.ts": "export function a(x: number) {}\n",
-        "src/b.ts": f"import {{ a }} from './a';\n{functions}",
-    }
-    count = 4000
-    ruby = {
-        f"lib/shop/m{index}.rb": "".join(
-            f"require 'shop/m{(index + step) % count}'\n" for step in range(1, 6)
+    declared = "export function a(x: number) {}\n"
+    return {"src/a.ts": declared, "src/b.ts": f"import {{ a }} from './a';\n{body}"}
+
+
+def _many_files(count: int, name: str) -> dict[str, str]:
+    """Ruby files that each load five others."""
+    return {
+        f"lib/{name}/m{index}.rb": "".join(
+            f"require '{name}/m{(index + step) % count}'\n" for step in range(1, 6)
         )
         for index in range(count)
     }
 
-    for files, weight in ((typescript, 8000), (ruby, 5 * count)):
-        started = time.monotonic()
-        graph = _graph(files)
-        assert sum(_edges(graph).values()) == weight
-        assert time.monotonic() - started < 8
+
+@pytest.mark.parametrize(
+    ("repository", "size", "references"), [(_long_file, 8000, 1), (_many_files, 4000, 5)]
+)
+def test_large_inputs_are_read_in_linear_time(
+    repository: Callable[[int, str], dict[str, str]], size: int, references: int
+) -> None:
+    """One large input costs about what the same work costs in eight parts, however fast the
+    machine is. It cost six times as much when every name was compared with every declaration of
+    its file, and every `require` with every file of the repository."""
+
+    def cost(inputs: list[dict[str, str]]) -> float:
+        started = time.process_time()
+        graphs = [_graph(files) for files in inputs]
+        spent = time.process_time() - started
+        assert sum(sum(_edges(graph).values()) for graph in graphs) == size * references
+        return spent
+
+    parts = cost([repository(size // 8, f"part{part}x") for part in range(8)])
+    whole = cost([repository(size, "whole")])
+
+    assert whole < 3 * parts
 
 
 def _graph_edges(repo: Path, capsys: pytest.CaptureFixture[str]) -> set[tuple[str, str]]:

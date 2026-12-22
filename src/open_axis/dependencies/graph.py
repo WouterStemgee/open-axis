@@ -46,6 +46,7 @@ class Edge:
     lines: set[tuple[int, int]] = field(default_factory=set)
     manual_weight: int | None = None
     type_only_lines: set[int] = field(default_factory=set)
+    _recorded: set[int] = field(default_factory=set, repr=False, compare=False)  # source lines
 
     @property
     def weight(self) -> int:
@@ -64,11 +65,11 @@ class Edge:
 
     def record(self, reference: Reference) -> None:
         """Add a reference; a line is type-only while every reference on it is."""
-        seen = any(source == reference.line for source, _ in self.lines)
         if not reference.type_only:
             self.type_only_lines.discard(reference.line)
-        elif not seen:
+        elif reference.line not in self._recorded:
             self.type_only_lines.add(reference.line)
+        self._recorded.add(reference.line)
         self.lines.add((reference.line, reference.target_line or 0))
 
     def to_dict(self) -> dict[str, Any]:
