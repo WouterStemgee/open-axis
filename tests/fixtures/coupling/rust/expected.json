@@ -1,0 +1,11 @@
+{
+  "note": "A package with a library, a `main.rs` that uses it by name and declares a module of its own, and a binary under `src/bin/`.",
+  "edges": [
+    {"source": "src/bin/tool.rs", "target": "src/config.rs", "weight": 1, "type_only_weight": 0},
+    {"source": "src/main.rs", "target": "src/cli.rs", "weight": 1, "type_only_weight": 0},
+    {"source": "src/main.rs", "target": "src/config.rs", "weight": 1, "type_only_weight": 0},
+    {"source": "src/main.rs", "target": "src/orders.rs", "weight": 1, "type_only_weight": 0},
+    {"source": "src/orders.rs", "target": "src/config.rs", "weight": 1, "type_only_weight": 0}
+  ],
+  "external": {}
+}

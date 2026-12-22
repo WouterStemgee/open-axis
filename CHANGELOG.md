@@ -8,6 +8,40 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Python annotations that never run no longer count as module coupling.** A use of a name imported
+  only under `if TYPE_CHECKING:`, or in an annotation of a file with
+  `from __future__ import annotations`, is now type-only, like TypeScript's types: it stays in the
+  dependency graph (`type_only_weight`), but not in a module's fan-in. Module coupling ratings of
+  typed Python code go up (ADR 0035).
+- **Source code below `src/` in folders named `out`, `bin` or `target` is measured.** These names were
+  excluded as build output at any depth, which silently dropped `src/main/java/.../adapter/out/`
+  and Cargo's `src/bin/`. Outside `src/`, and for .NET's `bin/Debug` and `bin/Release`, they are
+  still excluded.
+
+### Fixed
+
+- **C# inheritance, interfaces and type arguments create dependency edges.** `class A : IClock`,
+  `List<Order>`, `services.Add<IRepo, Repo>()` and `x is Order` gave none, so coupling, independence
+  and architecture ratings of C# repositories were too high.
+- **TypeScript monorepos keep their edges.** Imports of a workspace package through its `exports` in
+  `package.json` (`"./*": "./src/*.ts"`) resolve, and so do path aliases that a `tsconfig.json`
+  leaves to the projects in its `references`, as Vite's template does. Before, these imports were
+  missing from the graph, and such aliases were listed as external packages. Ratings of affected
+  repositories go down.
+- Python: `from shop import orders` leads to `shop/orders.py` also when `shop/__init__.py` imports it
+  itself; the edge went to `__init__.py`.
+- Rust: `src/main.rs` keeps the edges of its own `use` declarations when there is a `src/lib.rs`.
+- External packages no longer include Node's built-in modules imported without `node:`
+  (`require("path")`) or a Python folder without `__init__.py` whose module is imported.
+- FastAPI routes with an empty path under a router's prefix (`@router.post("")`) are read.
+- Duplication compares the code that `namespace Shop {`, `mod tests {` and C# `using (...) {` open, and
+  no longer counts blocks of `const x = require("...")` lines as clones.
+- Large TypeScript and JavaScript files, and Ruby repositories with many `require` calls, are read in
+  linear time: a file of 8,000 functions took 7.5 s and takes 1.9 s, 4,000 Ruby files took 14 s and
+  take 2.2 s.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added

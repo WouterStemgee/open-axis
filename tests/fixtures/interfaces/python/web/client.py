@@ -28,3 +28,7 @@ def unknown():
 
 def health():
     return requests.get(BASE + "/health")
+
+
+def replace_users():
+    return requests.put("http://users/users")
