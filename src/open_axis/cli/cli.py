@@ -330,13 +330,15 @@ def _condition_holds(condition: str, result: CheckResult) -> bool:
         return result.failed
     if condition == "architecture":
         return any(finding.model == "architecture" for finding in worse)
+    return result.secrets_unknown or any(_at_least(condition, finding) for finding in worse)
+
+
+def _at_least(severity: str, finding: Finding) -> bool:
+    """Whether a finding fails a check through `--fail-on` with a severity."""
     # Architecture findings fail a check only through `--fail-on architecture`, and findings on
     # file roles never through a severity (SPEC §11.4).
-    return any(
-        severity_rank(finding.severity) >= severity_rank(condition)
-        for finding in worse
-        if finding.model != "architecture" and finding.rule not in ROLE_RULES
-    )
+    counts = finding.model != "architecture" and finding.rule not in ROLE_RULES
+    return counts and severity_rank(finding.severity) >= severity_rank(severity)
 
 
 def _cmd_analyze(args: argparse.Namespace) -> int:

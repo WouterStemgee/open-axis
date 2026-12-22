@@ -33,6 +33,14 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   only and did not say so. `check` notes what it leaves out, and `agent.models` chooses the stop
   hook's models. CI that runs `check --fail-on objectives` without `--models` gets stricter
   (ADR 0040).
+- **A failing Gitleaks fails the security gate.** When Gitleaks is installed but fails, the change
+  check now says `not run: gitleaks failed`, the security verdict is `unknown` and fails, and
+  `--fail-on objectives` or a severity exits with status 1. Before, it read as "no secrets".
+  Without Gitleaks installed nothing changes: a note says that secrets were not checked (ADR 0033).
+- **Git 2.31 or later is required**, and stated. The change check already failed on older versions
+  when there were untracked files.
+- `open-axis snapshot --revision` writes the revision from git objects instead of checking it out.
+  Files kept in Git LFS are their pointers, as in the change check.
 - **`findings` lists what to do next first.** Text output now uses the prioritised order (security,
   then reliability, then the rest by severity); before, a critical secret could come after medium
   maintainability findings. JSON and SARIF keep their order; `--rank` chooses either.
@@ -42,31 +50,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   `--sarif-models`, `findings --property`, `--status` or `ratings --component` and `--technology`,
   and a `--max-findings` or `--limit` below 1, exit with status 2 and name the valid values. Before,
   several of them looked like a clean result: `check --models "" --fail-on objectives` passed.
-- **Architecture rules give one finding per configured rule** (ADR 0037). Two rules broken between
-  the same components were one finding that named one of them, and accepting it accepted both. The
-  fingerprint of `architecture/undesirable-dependency` now includes the rule, so **earlier decisions
-  on these findings have to be recorded again**.
-- An analysis reports a dependency once: as undesirable, else as cyclic, else as unstable. A cyclic
-  dependency on a less stable component says that it is the one to break.
-- With a single top-level component (everything in `src/`), component independence and modularity
-  are `not measured` instead of five stars, with the settings that look inside it;
-  `architecture findings` and the change check say that cycles between components can't be seen.
-- A vulnerable or risky package in several versions is one finding that names each version and its
-  fix, instead of several findings with one ID.
-- `opensource_get_risks` shows the level of an excluded risk, as `open-source` does, instead of null.
-- **Split proposals use the file roles** (ADR 0038). The files `architecture/mixed-roles` moves
-  form a group in `architecture split` at the same destination; the finding, its guidance and the
-  proposal named different ones. Groups say where they go (`path`), a group named like an existing
-  subdirectory goes into it (`existing`), and a `note` says when there is no good split or a group
-  rests on wording more than on references.
-- A hook that returns JSX, or uses a component of its module, has the role `component`: it was
-  counted as model code and gave false `architecture/mixed-roles` findings.
-- `maintainability/mixed-role-file` reports a module from three exports of another family that its
-  own exports do not use. A query's cache key, parser or mapper is its helper.
-- Translation catalogues no longer make a directory flat, in findings and in the code breakdown
-  rating.
-- `ratings` takes about a third less time on a warm cache: file roles and string literals are cached
-  by content, and git reads the history while the rest is analysed.
 - **Python annotations that never run no longer count as module coupling.** A use of a name imported
   only under `if TYPE_CHECKING:`, or in an annotation of a file with
   `from __future__ import annotations`, is now type-only, like TypeScript's types: it stays in the
@@ -95,6 +78,40 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - **Manual finding titles and triage actors are quoted** in reports, `findings --history` and the
   MCP tools, like remarks and evidence. `ratings --format json` has a new list, `unmeasured_files`,
   and `guardrails_quality_check` a new list, `notes`.
+- **A default value is no longer a branch in JavaScript and TypeScript.** `function f(a = 1)` and
+  `const { a = 1 } = b` have complexity 1, like the same signature in Python. A React component
+  with five defaults and no branch used to report complexity 6 (ADR 0036).
+- **C#, Kotlin, PHP, Python and Ruby units now come from the language's grammar** instead of Lizard
+  (ADR 0036). Ratings of repositories in C#, Kotlin, PHP and Ruby change, often downwards: long
+  functions that were cut off, misnamed or missing are now measured whole. Units with a corrected
+  name get a new fingerprint, so a triage decision on one has to be made again. Lines of code
+  (except as below), volume, duplication and every number for Java, Go, Swift and Rust stay as they
+  were.
+- **Architecture rules give one finding per configured rule** (ADR 0037). Two rules broken between
+  the same components were one finding that named one of them, and accepting it accepted both. The
+  fingerprint of `architecture/undesirable-dependency` now includes the rule, so **earlier decisions
+  on these findings have to be recorded again**.
+- An analysis reports a dependency once: as undesirable, else as cyclic, else as unstable. A cyclic
+  dependency on a less stable component says that it is the one to break.
+- With a single top-level component (everything in `src/`), component independence and modularity
+  are `not measured` instead of five stars, with the settings that look inside it;
+  `architecture findings` and the change check say that cycles between components can't be seen.
+- A vulnerable or risky package in several versions is one finding that names each version and its
+  fix, instead of several findings with one ID.
+- `opensource_get_risks` shows the level of an excluded risk, as `open-source` does, instead of null.
+- **Split proposals use the file roles** (ADR 0038). The files `architecture/mixed-roles` moves
+  form a group in `architecture split` at the same destination; the finding, its guidance and the
+  proposal named different ones. Groups say where they go (`path`), a group named like an existing
+  subdirectory goes into it (`existing`), and a `note` says when there is no good split or a group
+  rests on wording more than on references.
+- A hook that returns JSX, or uses a component of its module, has the role `component`: it was
+  counted as model code and gave false `architecture/mixed-roles` findings.
+- `maintainability/mixed-role-file` reports a module from three exports of another family that its
+  own exports do not use. A query's cache key, parser or mapper is its helper.
+- Translation catalogues no longer make a directory flat, in findings and in the code breakdown
+  rating.
+- `ratings` takes about a third less time on a warm cache: file roles and string literals are cached
+  by content, and git reads the history while the rest is analysed.
 
 ### Fixed
 
@@ -105,6 +122,13 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   removed 30 of the 41 built-in findings on Open Axis itself, all false.
 - **Faster checks.** Finding duplicated blocks and running the built-in rules take less time on large
   repositories.
+- The change check and the stop hook no longer fail on a nested git repository or on thousands of
+  untracked files, and no longer skip files whose name is not UTF-8.
+- The change check no longer refreshes the repository's index, which could make a git command
+  running at the same time fail.
+- An interrupted or terminated `snapshot --revision` removes its temporary worktree, and one started
+  from a git hook no longer reads the hook's index.
+- A failing Bandit is reported as not run instead of as a scan without findings.
 - A duplication finding in a change check is located at the copy the change made, and names the
   other copies. Before, it could point at a file the change never touched.
 - `report` shows the share of low-risk code (it was always 0), and says which dimensions a partial
@@ -112,23 +136,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - `open-axis findings | head` stops quietly instead of reporting an internal error.
 - `architecture graph --format dot` quotes the graph's name, which is not valid DOT without quotes.
 - `delta` names an unknown revision without git's own error text.
-- The change check reports a change that breaks one architecture rule instead of another, which
-  passed `--fail-on architecture`, and points at the file that adds the dependency instead of an
-  existing one.
-- A fixed `architecture/code-breakdown`, `architecture/mixed-roles` or
-  `architecture/unstable-dependency` finding is recorded as `FIXED`, so an old acceptance no longer
-  hides it when it comes back.
-- An inline acceptance of a finding on a directory works in any file directly in it; it was lost
-  when a file that sorts earlier was added.
-- `architecture` commands give the same answer in a subdirectory as in the repository root, and a
-  normal error outside a repository. An unknown path is an error in every command and tool, not an
-  empty result.
-- `propose-layers` prints lines that fit the configuration file: without a second `[architecture]`
-  header when the file has one, and with the right header for `pyproject.toml`.
-- The notes on transitive dependencies and on unchecked dependency direction agree with what ran.
-- `architecture split` checks cycles with the directory's existing subdirectories too, never
-  proposes two groups or a group and a subdirectory whose names differ only in case, and makes no
-  group of files that never reference each other.
 - **C# inheritance, interfaces and type arguments create dependency edges.** `class A : IClock`,
   `List<Order>`, `services.Add<IRepo, Repo>()` and `x is Order` gave none, so coupling, independence
   and architecture ratings of C# repositories were too high.
@@ -161,9 +168,35 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   future, and events are ordered by time across time zones. `.open-axis/findings.jsonl` is read as
   strictly.
 - **A configuration file that is not UTF-8** is a configuration error, not an internal error.
+- The change check reports a change that breaks one architecture rule instead of another, which
+  passed `--fail-on architecture`, and points at the file that adds the dependency instead of an
+  existing one.
+- A fixed `architecture/code-breakdown`, `architecture/mixed-roles` or
+  `architecture/unstable-dependency` finding is recorded as `FIXED`, so an old acceptance no longer
+  hides it when it comes back.
+- An inline acceptance of a finding on a directory works in any file directly in it; it was lost
+  when a file that sorts earlier was added.
+- `architecture` commands give the same answer in a subdirectory as in the repository root, and a
+  normal error outside a repository. An unknown path is an error in every command and tool, not an
+  empty result.
+- `propose-layers` prints lines that fit the configuration file: without a second `[architecture]`
+  header when the file has one, and with the right header for `pyproject.toml`.
+- The notes on transitive dependencies and on unchecked dependency direction agree with what ran.
+- `architecture split` checks cycles with the directory's existing subdirectories too, never
+  proposes two groups or a group and a subdirectory whose names differ only in case, and makes no
+  group of files that never reference each other.
 
 ### Security
 
+- **Attributes no longer hide a change.** A `.gitattributes` line that marks a file as binary, or as
+  not to be diffed, removed its changed lines, and so its findings and secrets, from the change
+  check. An attribute line that git warns about also ended the scan of the change's commits early.
+- **Git starts no program that a repository configures.** Hooks (also those defined in the
+  configuration, which git 2.54 runs), the file system monitor, content filters, text conversion and
+  signature checks are off for every git process, including those Gitleaks starts. This also keeps
+  `snapshot --revision` off the network in repositories that use Git LFS.
+- **A repository cannot supply or choose a scanner** through another of its worktrees, through
+  `snapshot --revision`, or with a link to a program elsewhere.
 - **Nothing is written through symbolic links in the repository.** `analyze`, `init` and
   `check --out` followed links that a repository can contain, and could overwrite or add to files
   outside it. Every write into the repository now goes through one check.
@@ -172,6 +205,26 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - **Repository text stays text in reports.** File names with line breaks or Markdown could add
   their own lines, headings and mentions to the report an agent reads or to a pull request comment.
   Line breaks and invisible characters are now shown escaped, and Markdown is escaped.
+- **Kotlin:** a lambda with a named parameter (`{ x -> ... }`) no longer erases its function and the
+  ones after it; extension functions, functions in interfaces and names in backticks are units; a
+  function-typed parameter counts as one; every `when` arm but `else` counts.
+- **C#:** generic methods with a `where` clause, property accessors and local functions are units;
+  `if` and `foreach` no longer appear as units; a comparison in a setter no longer sets the
+  parameters of the methods after it to 0; `foreach` and switch-expression arms count towards
+  complexity, `?.` and `string?` do not. A verbatim or raw string that ends in a backslash or holds
+  quotes no longer swallows the code after it, which also corrects the file's lines of code.
+- **C and C++:** `static_assert(sizeof(int) < 8, "small")` or `vector<vector<int>>` in a signature no
+  longer sets the parameters of later functions to 0.
+- **PHP:** an abstract or interface method with a return type no longer swallows the next method;
+  enum methods are named after their enum; nullable types (`?int`) are not branches, `match` arms,
+  `?:`, `and` and `or` are.
+- **Ruby:** a method no longer ends at its first `case`, `x = if` or `until`; endless methods end on
+  their own line; a `def` in a heredoc is text; setters keep their `=` and their parameter; `unless`
+  and `in` arms count towards complexity. An RSpec `it` block is a block, not a unit.
+- **Same numbers on every install.** Open Axis now requires exactly the Lizard version it is tested
+  with. Before, a fresh install could pick a newer one that counts some code differently.
+- **Python:** a `def` on one line is a unit, and no longer erases the function around it; a
+  signature with a type such as `-> dict[str, int]` over several lines keeps its body.
 
 ## [0.13.0] - 2026-12-21
 

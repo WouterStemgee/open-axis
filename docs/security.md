@@ -20,7 +20,12 @@ This page describes where the findings come from in this version.
 - Only scanners that read source text run: none of them loads code or plugins from the repository.
 - A scanner is found on `PATH`, or at a path in the environment
   (`OPEN_AXIS__TOOLS__GITLEAKS=/opt/bin/gitleaks`). Repository configuration cannot name one, and a
-  program inside the repository runs only from a location git ignores, such as `.venv/`.
+  program inside the repository, or inside another worktree of it, runs only from a location git
+  ignores, such as `.venv/`. The same goes for a link inside the repository to a program elsewhere.
+- A scanner that fails is reported as `not run: gitleaks failed`. In the change check, a Gitleaks
+  that is installed but fails makes the security verdict `unknown`, which fails: with `--fail-on`,
+  `objectives` and every severity exit with status 1. Without Gitleaks, a note says that secrets
+  were not checked, and the verdict rests on the other rules.
 - Scanners read a temporary tree of the files in scope, so dependencies, build output and files
   outside the scope are skipped. Gitleaks reads every file git knows.
 - Scanners use Open Axis's settings, not the repository's: `.gitleaks.toml`, `.gitleaksignore`,

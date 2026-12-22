@@ -199,23 +199,21 @@ class Spans:
 
 @cache
 def grammar_versions() -> str:
-    """The versions of the parser and its grammars, for the keys of caches."""
-    return ",".join(
-        f"{name}-{version(name)}"
-        for name in (
-            "tree-sitter",
-            "tree-sitter-python",
-            "tree-sitter-typescript",
-            "tree-sitter-javascript",
-            "tree-sitter-java",
-            "tree-sitter-go",
-            "tree-sitter-kotlin",
-            "tree-sitter-c-sharp",
-            "tree-sitter-rust",
-            "tree-sitter-php",
-            "tree-sitter-ruby",
-        )
+    """The versions of tree-sitter and its grammars, for the cache key of what is read with them."""
+    names = (
+        "tree-sitter",
+        "tree-sitter-python",
+        "tree-sitter-typescript",
+        "tree-sitter-javascript",
+        "tree-sitter-java",
+        "tree-sitter-go",
+        "tree-sitter-kotlin",
+        "tree-sitter-c-sharp",
+        "tree-sitter-rust",
+        "tree-sitter-php",
+        "tree-sitter-ruby",
     )
+    return ",".join(f"{name}-{version(name)}" for name in names)
 
 
 @cache
