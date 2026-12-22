@@ -1,7 +1,8 @@
 """Open Axis's built-in security and reliability rules (SPEC §9.3.1, §9.4).
 
 A small rule set chosen for precision over recall. Rules match single lines of code (comments and
-blank lines are skipped) with patterns per language. Their IDs are stable whichever engine runs
+blank lines are skipped) with patterns per language; text inside a string literal is not code, so
+only the credential rule looks there. Their IDs are stable whichever engine runs
 them: `security/open-axis/<rule>` and `reliability/open-axis/<rule>`. Severities here apply until
 the CWE benchmark gives a finding its score (SPEC §9.3.3).
 """
@@ -59,45 +60,48 @@ class Rule:
     patterns: dict[tuple[str, ...], tuple[re.Pattern[str], ...]]
     unless: tuple[re.Pattern[str], ...] = ()
     requires: tuple[re.Pattern[str], ...] = ()  # must also appear somewhere on the line
-    files: re.Pattern[str] | None = None  # only files whose path matches
-    # Clears a match from the lines around it: the file and the 1-based line number.
-    cleared: Callable[[SourceFile, int], bool] | None = None
+    in_strings: bool = False  # whether a match wholly inside a string literal counts
+    # Clears a match from the lines around it: the lines and the 1-based line number.
+    cleared: Callable[[Sequence[str], int], bool] | None = None
 
     @property
     def rule_id(self) -> str:
         return f"{self.model}/open-axis/{self.name}"
 
     def matches(self, language: str, line: str) -> bool:
-        hit = self._hit(language, line)
-        if hit is None or not self._kept(line):
-            return False
-        return _credible(hit.groupdict())
+        hits = (hit for pattern in self.of(language) for hit in pattern.finditer(line))
+        if self.in_strings:
+            hit = next(hits, None)
+        else:
+            quoted = [found.span() for found in _STRING.finditer(line)]
+            hit = next((hit for hit in hits if not _inside(hit, quoted)), None)
+        return hit is not None and self._kept(line) and _credible(hit.groupdict())
 
-    def applies(self, source: SourceFile, line: str) -> bool:
-        """Whether the rule reports this line of the file."""
-        return (self.files is None or bool(self.files.search(source.path))) and self.matches(
-            source.language, line
-        )
+    def of(self, language: str) -> tuple[re.Pattern[str], ...]:
+        """The rule's patterns for a language."""
+        return next((found for names, found in self.patterns.items() if language in names), ())
 
     def reports(self, source: SourceFile, number: int) -> bool:
         """Whether the rule reports a line, its surroundings considered."""
-        line = source.lines[number - 1] if number <= len(source.lines) else ""
-        if not self.applies(source, line):
+        if number > len(source.lines) or not self.matches(
+            source.language, source.lines[number - 1]
+        ):
             return False
-        return self.cleared is None or not self.cleared(source, number)
-
-    def _hit(self, language: str, line: str) -> re.Match[str] | None:
-        """The first match of the language's patterns on the line."""
-        patterns = next(
-            (found for languages, found in self.patterns.items() if language in languages), ()
-        )
-        return next((match for pattern in patterns if (match := pattern.search(line))), None)
+        return self.cleared is None or not self.cleared(source.lines, number)
 
     def _kept(self, line: str) -> bool:
         """No `unless` pattern clears the line, and every `requires` pattern is on it."""
         return not any(pattern.search(line) for pattern in self.unless) and all(
             pattern.search(line) for pattern in self.requires
         )
+
+
+_STRING = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`")
+
+
+def _inside(hit: re.Match[str], quoted: list[tuple[int, int]]) -> bool:
+    """Whether a match lies wholly inside one string literal."""
+    return any(start < hit.start() and hit.end() < end for start, end in quoted)
 
 
 def _credible(groups: dict[str, str | Any]) -> bool:  # Any: a match's groups
@@ -111,11 +115,12 @@ def _credible(groups: dict[str, str | Any]) -> bool:  # Any: a match's groups
 # Names that hold where a credential lives or how it is used, not the credential itself.
 _REFERENCE_NAME = re.compile(
     r"(?i)(?:url|uri|path|file|dir|name|header|pattern|regex|template|arn|id|field|label|"
-    r"length|type|env|var|prompt|hint|policy)s?$"
+    r"length|type|env|var|prompt|hint|policy|rule|kind|scope|event)s?$"
 )
-# Values that are a location, a pattern or a template rather than a credential.
+# Values that are a location, a pattern, a template or a name in parts (`auth.password.reset`,
+# `security/secret`) rather than a credential.
 _REFERENCE_VALUE = re.compile(
-    r"^(?:[a-z][a-z0-9+.-]*://|arn:|~?/|\.{1,2}/|\^)|\$$|\{\{|\$\{|%s|\{\}|"
+    r"^[a-z]+(?:[-_./:][a-z]+)+$|^(?:[a-z][a-z0-9+.-]*://|arn:|~?/|\.{1,2}/|\^)|\$$|\{\{|\$\{|%s|\{\}|"
     r"\.(?:html?|txt|json|ya?ml|pem|key|crt|env|toml|ini|cfg|conf)$",
     re.IGNORECASE,
 )
@@ -135,7 +140,38 @@ def _looks_secret(value: str) -> bool:
 
 
 def _p(*patterns: str) -> tuple[re.Pattern[str], ...]:
-    return tuple(re.compile(pattern) for pattern in patterns)
+    # Multiline, so that a pattern that matches a line also matches the text that holds it.
+    return tuple(re.compile(pattern, re.MULTILINE) for pattern in patterns)
+
+
+# -- swallowed exceptions ----------------------------------------------------------------------
+
+_COMMENT_START = re.compile(r"^\s*(?://|/\*|\*|#)")
+_TRAILING_COMMENT = re.compile(r"(?://|/\*|#).*$")
+_TRY = re.compile(r"^\s*try\b")
+
+
+def _explained(lines: Sequence[str], number: int) -> bool:
+    """Whether a comment explains an empty catch: after it on its line, on the line above, or on
+    the line above the `try` it closes (SPEC §9.4)."""
+    line = lines[number - 1]
+    if _TRAILING_COMMENT.search(_STRING.sub('""', line).split("catch", 1)[-1]):
+        return True
+    opened = _try_line(lines, number)
+    return any(_COMMENT_START.match(lines[at - 2]) for at in {number, opened} if at > 1)
+
+
+def _try_line(lines: Sequence[str], number: int) -> int:
+    """The line of the `try` an empty catch closes: the nearest one above at the same indent."""
+    indent = _indent(lines[number - 1])
+    for at in range(number, 0, -1):
+        if _TRY.match(lines[at - 1]) and _indent(lines[at - 1]) <= indent:
+            return at
+    return number
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
 
 
 _SQL = r"(?i:\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from)\b)"
@@ -156,6 +192,7 @@ RULES: tuple[Rule, ...] = (
             )
         },
         unless=_p(r"(?i)os\.environ|getenv|process\.env|System\.getenv|ENV\["),
+        in_strings=True,
     ),
     Rule(
         "security",
@@ -309,7 +346,7 @@ RULES: tuple[Rule, ...] = (
             PYTHON: _p(r"^\s*except\b[^:]*:\s*pass\s*$"),  # a comment saying why clears it
             SCRIPT: _p(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"),
         },
-        cleared=lambda source, number: _deliberate(source, number),  # noqa: PLW0108 - defined below
+        cleared=_explained,
     ),
 )
 RULES_BY_ID = {rule.rule_id: rule for rule in RULES}
@@ -383,51 +420,20 @@ def _rules(model: str, disabled: frozenset[str]) -> list[Rule]:
 
 
 def _hits(source: SourceFile, rules: list[Rule]) -> list[Hit]:
-    """Each rule that reports a code line of the file, line by line."""
-    found: list[Hit] = []
-    for number in sorted(source.code_lines):
-        found += [(rule, source, number) for rule in rules if rule.reports(source, number)]
-    return found
-
-
-# -- swallowed exceptions ----------------------------------------------------------------------
-
-_STRING = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`")
-_COMMENT_START = re.compile(r"^\s*(?://|/\*|\*|#)")
-_TRAILING_COMMENT = re.compile(r"(?://|/\*|#).*$")
-_TRY = re.compile(r"^\s*try\b")
-
-
-def _deliberate(source: SourceFile, number: int) -> bool:
-    """An empty catch that is not code (inside a string on its line, such as an inline script)
-    or that a comment explains: after it on its line, on the line above, or on the line above
-    the `try` it closes (SPEC §9.4)."""
-    line = source.lines[number - 1]
-    rule = RULES_BY_ID["reliability/open-axis/swallowed-exception"]
-    if not rule.matches(source.language, _STRING.sub('""', line)):
-        return True
-    return _explained(source.lines, number)
-
-
-def _explained(lines: Sequence[str], number: int) -> bool:
-    line = lines[number - 1]
-    if _TRAILING_COMMENT.search(_STRING.sub('""', line).split("catch", 1)[-1]):
-        return True
-    opened = _try_line(lines, number)
-    return any(_COMMENT_START.match(lines[at - 2]) for at in {number, opened} if at > 1)
-
-
-def _try_line(lines: Sequence[str], number: int) -> int:
-    """The line of the `try` an empty catch closes: the nearest one above at the same indent."""
-    indent = _indent(lines[number - 1])
-    for at in range(number, 0, -1):
-        if _TRY.match(lines[at - 1]) and _indent(lines[at - 1]) <= indent:
-            return at
-    return number
-
-
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip())
+    """Each rule that reports a code line of the file, line by line. A pattern that matches a line
+    matches the whole text too, so one search of the text spares most files most rules."""
+    text = "\n".join(source.lines)
+    likely = [
+        rule for rule in rules if any(pattern.search(text) for pattern in rule.of(source.language))
+    ]
+    if not likely:
+        return []
+    return [
+        (rule, source, number)
+        for number in sorted(source.code_lines)
+        for rule in likely
+        if rule.reports(source, number)
+    ]
 
 
 def _fingerprints(hits: list[Hit], sources: list[SourceFile]) -> list[str]:
