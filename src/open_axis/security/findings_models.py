@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import NamedTuple
 
 from open_axis.core import files
 from open_axis.core.config import Config
@@ -286,6 +287,14 @@ class _ChangeScan:
     tests: frozenset[str] = frozenset()  # test code in the working version
 
 
+class ChangeFindings(NamedTuple):
+    """What a change introduced and fixed, and why secrets could not be looked for, if so."""
+
+    introduced: list[Finding]
+    fixed: list[Finding]
+    unchecked: list[str]
+
+
 def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     repo: Path,
     config: Config,
@@ -295,7 +304,7 @@ def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     model: str,
     secrets: bool = True,
     content_of: Callable[[str], bytes | None] | None = None,
-) -> tuple[list[Finding], list[Finding]]:
+) -> ChangeFindings:
     """Findings of a model that a change introduced on its changed lines, and those it removed
     (SPEC §11.3). The built-in rules run on both versions of the changed files; renamed files are
     compared under their new path. Secrets are looked for in the working side of the changed files
@@ -310,12 +319,13 @@ def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     scan = _ChangeScan(repo, config, model, kept, test_paths(sides[1]))
     base, work = _scanned(scan, sides[0], use_base=True), _scanned(scan, sides[1], use_base=False)
     committed: list[Finding] = []
+    unchecked: list[str] = []
     if model == "security" and secrets:
-        committed = _secrets(scan, (change, sides[1]), work, content_of)
+        committed, unchecked = _secrets(scan, (change, sides[1]), work, content_of)
     introduced = _introduced(scan, change, (base, work))
     introduced += _committed(scan, committed, {finding.fingerprint for finding in introduced})
     fixed = _fixed(scan, (base, work))
-    return _classified(introduced, scan), _classified(fixed, scan)
+    return ChangeFindings(_classified(introduced, scan), _classified(fixed, scan), unchecked)
 
 
 def _scanned(scan: _ChangeScan, snapshot: Snapshot, *, use_base: bool) -> _Side:
@@ -330,18 +340,21 @@ def _secrets(
     target: tuple[Change, Snapshot],
     work: _Side,
     content_of: Callable[[str], bytes | None] | None,
-) -> list[Finding]:
-    """Add secrets in the changed files to the working side; return those in the commits."""
+) -> tuple[list[Finding], list[str]]:
+    """Add secrets in the changed files to the working side; return those in the commits, and
+    notes on what could not be checked."""
     change, snapshot = target
     lines_of = _content_lines(content_of) if content_of else lines_reader(snapshot, scan.repo)
     paths = tuple(path for path in scan.kept if secret_scope(snapshot, scan.config, path))
     found = scanners.Target(scan.repo, paths, lines_of, content_of=content_of)
-    work.found += scanners.secrets_in(found, scan.config)
+    in_files = scanners.secrets_in(found, scan.config)
+    work.found += in_files.findings
     work.lines.update({path: lines_of(path) or () for path in paths if path not in work.lines})
     if not change.base:
-        return []
+        return [], in_files.notes
     commits = (change.base, change.head or "HEAD")
-    return scanners.change_secrets(scan.repo, scan.config, commits, lines_of)
+    in_commits = scanners.change_secrets(scan.repo, scan.config, commits, lines_of)
+    return in_commits.findings, sorted({*in_files.notes, *in_commits.notes})
 
 
 def _introduced(scan: _ChangeScan, change: Change, sides: tuple[_Side, _Side]) -> list[Finding]:

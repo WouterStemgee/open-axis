@@ -51,6 +51,7 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0030](0030-rules-on-packages-and-roles.md) | Architecture rules on external packages and file roles | Accepted |
 | [0031](0031-direction-without-configuration.md) | Dependency direction without configuration: instability, unstable dependencies and proposed layers | Accepted |
 | [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |
+| [0033](0033-git-without-trusting-the-repository.md) | Use git without trusting the repository, and fail the gate when secrets were not checked | Accepted |
 | [0034](0034-hooks-check-in-a-worker-process.md) | Hooks check code in a worker process | Accepted |
 | [0035](0035-python-annotations-that-never-run.md) | Python annotations that never run are type-only references | Accepted |
 | [0036](0036-units-from-the-grammar.md) | Read units from the grammar where Lizard misreads ordinary code | Accepted |
