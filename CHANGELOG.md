@@ -8,6 +8,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
 **Before you upgrade.** Ratings move, without a change to your code. TypeScript monorepos, C# and typed
 Python gain or lose dependencies that were read wrongly; C#, Kotlin, PHP and Ruby units are measured
 right. Decisions in the triage ledger on forbidden dependencies, and on units whose name was wrong,
@@ -784,7 +786,8 @@ have to be made again. `open-axis check` covers more by default, so a CI gate ma
 - Project foundation: specification (`docs/SPEC.md`), architecture decision records, roadmap,
   community health files, CI, and the `open-axis` package skeleton with a `--version` command.
 
-[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/WouterStemgee/open-axis/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/WouterStemgee/open-axis/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/WouterStemgee/open-axis/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/WouterStemgee/open-axis/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/WouterStemgee/open-axis/compare/v0.11.0...v0.11.1

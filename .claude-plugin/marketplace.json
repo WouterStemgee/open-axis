@@ -6,7 +6,7 @@
     {
       "name": "open-axis",
       "source": "./plugins/open-axis",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "description": "Checks what each change made worse, with skills to diagnose, fix and triage."
     }
   ]

@@ -49,7 +49,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: WouterStemgee/open-axis@v0.13.0 # use a release tag, or better a commit SHA
+      - uses: WouterStemgee/open-axis@v0.14.0 # use a release tag, or better a commit SHA
         with:
           models: maintainability,security
           fail-on: objectives
@@ -80,7 +80,7 @@ open-axis:
   variables:
     GIT_DEPTH: 0
   script:
-    - uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.13.0"
+    - uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.14.0"
     - export PATH="$HOME/.local/bin:$PATH"
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - >
@@ -110,7 +110,7 @@ steps:
   - script: |
       curl -LsSf https://astral.sh/uv/install.sh | sh
       export PATH="$HOME/.local/bin:$PATH"
-      uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.13.0"
+      uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.14.0"
       target="${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}"
       open-axis check --base "origin/$target" --models maintainability,security \
         --fail-on objectives --out "$(Build.ArtifactStagingDirectory)/open-axis"
@@ -128,7 +128,7 @@ steps:
 
 Any CI that can run a shell command works the same way:
 
-1. Install Open Axis: `uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.13.0"`.
+1. Install Open Axis: `uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.14.0"`.
 2. Fetch the base branch.
 3. Run `open-axis check --base origin/<target> --fail-on objectives --out open-axis`.
 4. Publish `open-axis/junit.xml` and `open-axis/report.sarif` wherever your CI shows them.
