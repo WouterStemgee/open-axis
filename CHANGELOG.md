@@ -80,18 +80,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   (except as below), volume, duplication and every number for Java, Go, Swift and Rust stay as they
   were.
 
-### Security
-
-- **Attributes no longer hide a change.** A `.gitattributes` line that marks a file as binary, or as
-  not to be diffed, removed its changed lines, and so its findings and secrets, from the change
-  check. An attribute line that git warns about also ended the scan of the change's commits early.
-- **Git starts no program that a repository configures.** Hooks (also those defined in the
-  configuration, which git 2.54 runs), the file system monitor, content filters, text conversion and
-  signature checks are off for every git process, including those Gitleaks starts. This also keeps
-  `snapshot --revision` off the network in repositories that use Git LFS.
-- **A repository cannot supply or choose a scanner** through another of its worktrees, through
-  `snapshot --revision`, or with a link to a program elsewhere.
-
 ### Fixed
 
 - **Edits right after a commit are no longer missed.** With an untracked file in the repository, an edit
@@ -150,6 +138,15 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Security
 
+- **Attributes no longer hide a change.** A `.gitattributes` line that marks a file as binary, or as
+  not to be diffed, removed its changed lines, and so its findings and secrets, from the change
+  check. An attribute line that git warns about also ended the scan of the change's commits early.
+- **Git starts no program that a repository configures.** Hooks (also those defined in the
+  configuration, which git 2.54 runs), the file system monitor, content filters, text conversion and
+  signature checks are off for every git process, including those Gitleaks starts. This also keeps
+  `snapshot --revision` off the network in repositories that use Git LFS.
+- **A repository cannot supply or choose a scanner** through another of its worktrees, through
+  `snapshot --revision`, or with a link to a program elsewhere.
 - **Nothing is written through symbolic links in the repository.** `analyze`, `init` and
   `check --out` followed links that a repository can contain, and could overwrite or add to files
   outside it. Every write into the repository now goes through one check.
