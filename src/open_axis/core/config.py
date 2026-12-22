@@ -139,6 +139,7 @@ DEFAULTS: dict[str, Any] = {
     "agent": {
         "enabled": True,
         "mode": "continue-once",
+        "models": ["maintainability", "security", "open-source"],
         "max_findings": 10,
         "budget_seconds": 20,
         "post_edit": False,
@@ -192,6 +193,7 @@ SECURITY_MODELS = (
     "iso-5055-security",
     "owasp-asvs-4",
 )
+MODELS = ("maintainability", "architecture", "security", "reliability", "open-source")
 RELIABILITY_MODELS = ("reliability-top10", "iso-5055-reliability")
 _CHOICES = {
     ("security", "model"): SECURITY_MODELS,
@@ -234,7 +236,14 @@ def load_config(repo: Path, environ: Mapping[str, str] | None = None) -> Config:
     _check_sla(merged["security"]["sla_days"])
     _check_open_source(merged["open_source"])
     _check_model_file(merged["security"]["model_file"])
+    _check_agent_models(merged["agent"]["models"])
     return Config(merged, source)
+
+
+def _check_agent_models(models: list[Any]) -> None:  # Any: values read from TOML
+    unknown = [name for name in models if name not in MODELS]
+    if unknown:
+        raise ConfigError(f"agent.models: unknown model {unknown[0]!r}; use {', '.join(MODELS)}")
 
 
 _RULE_KEYS = {

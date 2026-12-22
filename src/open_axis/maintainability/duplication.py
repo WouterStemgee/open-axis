@@ -123,9 +123,9 @@ def _duplicated_windows(files: Sequence[CodeLines]) -> dict[tuple[str, ...], lis
         texts = [text for _, text in file.lines]
         for index in range(len(texts) - WINDOW + 1):
             key = tuple(texts[index : index + WINDOW])
-            if _is_meaningful(key) and not _overlaps_previous(windows[key], file.path, index):
+            if not _overlaps_previous(windows[key], file.path, index):
                 windows[key].append(_Occurrence(file.path, index))
-    return {key: found for key, found in windows.items() if len(found) > 1}
+    return {key: found for key, found in windows.items() if len(found) > 1 and _is_meaningful(key)}
 
 
 def _is_meaningful(window: tuple[str, ...]) -> bool:

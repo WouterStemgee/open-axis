@@ -1644,6 +1644,13 @@ worse, and does the change meet the objectives?*
 5. Evaluate each requested model ([§11.3](#113-findings-in-a-change)).
 6. Produce a verdict per model and overall ([§11.4](#114-verdict)).
 
+When nobody names models, a check covers the maintainability, security and open-source models, and
+four rules of the architecture model on their own, without its verdict: `cyclic-dependency`,
+`undesirable-dependency`, `code-breakdown` and `mixed-roles`. This default is the same for
+`open-axis check`, the git hooks, `check_changes` and the stop hook
+([ADR 0040](adr/0040-what-a-check-covers-by-default.md)). `open-axis check` then notes what it did
+not cover: new dependencies between components, bypassed gateways and reliability.
+
 ### 11.2 Matching units
 
 A working-tree unit matches a base unit when, in order of preference:
@@ -1739,7 +1746,7 @@ open-axis hook <event> --runtime <claude-code|codex|generic>
 | `session-start` | Records the session's starting `HEAD`. Adds no context unless `agent.session_context = true`. |
 | `prompt` | Adds the enabled nudges ([§12.4](#124-nudges)) and any report queued by an earlier `notify`-mode stop, as additional context for the agent. |
 | `post-edit` | Off by default. When `agent.post_edit = true`, measures the edited file's units only (no scanners) and returns new unit findings as context. Budget 2 seconds. |
-| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers maintainability, with its file-role rules, and two rules of the architecture model on their own ([§11.3](#113-findings-in-a-change)): unless `agent.code_breakdown = false`, code breakdown (a file the session added to a directory over the limit of loose files), and unless `agent.mixed_roles = false`, mixed roles (a directory the session made mix view and model files, or mix more of them). |
+| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers the models of `agent.models` (default: maintainability, security and open-source) and four rules of the architecture model on their own ([§11.3](#113-findings-in-a-change)): new cycles between components; dependencies that a configured rule forbids; unless `agent.code_breakdown = false`, code breakdown (a file the session added to a directory over the limit of loose files), and unless `agent.mixed_roles = false`, mixed roles (a directory the session made mix view and model files, or mix more of them). |
 
 Stop behaviour per mode:
 
@@ -2043,6 +2050,7 @@ osv_database = ""                # path to an offline OSV database
 [agent]
 enabled = true
 mode = "continue-once"           # continue-once | notify | off
+models = ["maintainability", "security", "open-source"]  # what the stop hook runs (§12.2)
 max_findings = 10
 budget_seconds = 20
 post_edit = false

@@ -52,3 +52,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0031](0031-direction-without-configuration.md) | Dependency direction without configuration: instability, unstable dependencies and proposed layers | Accepted |
 | [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |
 | [0035](0035-python-annotations-that-never-run.md) | Python annotations that never run are type-only references | Accepted |
+| [0040](0040-what-a-check-covers-by-default.md) | A check covers security, dependencies and cycles by default | Accepted |
