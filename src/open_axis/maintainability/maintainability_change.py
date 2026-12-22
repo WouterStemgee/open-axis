@@ -10,7 +10,7 @@ from difflib import SequenceMatcher
 from typing import TypeVar
 
 from open_axis.core.config import Config
-from open_axis.core.findings import Finding
+from open_axis.core.findings import Finding, Location
 from open_axis.core.git import Change, FileChange
 from open_axis.core.model import UNIT_PROPERTIES
 from open_axis.core.rating import Risk, risk_category
@@ -500,7 +500,34 @@ def _duplication_worse(change: Change, base: Snapshot, work: Snapshot) -> list[F
     clones = _BaseClones.of(base)
     pairs = zip(duplication_findings(work), work.duplication.classes, strict=True)
     judged = [clones.judged(finding, clone) for finding, clone in pairs if _touched(change, clone)]
-    return [finding for finding in judged if finding is not None]
+    return [_at_changed_copy(change, work, finding) for finding in judged if finding is not None]
+
+
+COPIES_SHOWN = 3
+
+
+def _at_changed_copy(change: Change, work: Snapshot, finding: Finding) -> Finding:
+    """The finding at the copy the change wrote most of, naming the other copies (SPEC §11.3)."""
+    copies = (finding.location, *finding.related)
+    changed = max(copies, key=lambda copy: _changed_lines(change, copy))
+    others = tuple(replace(copy, component=None) for copy in copies if copy is not changed)
+    shown = [f"{copy.path}:{copy.start_line}" for copy in others[:COPIES_SHOWN]]
+    more = len(others) - len(shown)
+    places = ", ".join(shown) + (f" and {more} more" if more else "")
+    return replace(
+        finding,
+        location=replace(changed, component=work.component_of(changed.path)),
+        related=others,
+        message=f"{finding.message} Also at {places}.",
+    )
+
+
+def _changed_lines(change: Change, place: Location) -> int:
+    """How many lines of a place the change added or modified."""
+    lines = change.lines.get(place.path, set())
+    if lines is None:  # the whole file is new
+        return place.end_line - place.start_line + 1
+    return sum(place.start_line <= line <= place.end_line for line in lines)
 
 
 def _touched(change: Change, clone: CloneClass) -> bool:

@@ -142,3 +142,21 @@ def test_an_unknown_model_in_the_configuration_is_an_error(
 
     assert main(["-C", str(repo), "check"]) != EXIT_OK
     assert "agent.models: unknown model 'privacy'" in capsys.readouterr().err
+
+
+def test_every_checked_model_gets_its_file(repo: Path, tmp_path: Path) -> None:
+    write(repo, {"src/shop/pay.py": UNSAFE})
+    out = tmp_path / "out"
+
+    assert main(["-C", str(repo), "check", "--out", str(out)]) == EXIT_OK
+
+    assert {path.stem for path in out.glob("*.json")} == {
+        "architecture",  # its cycle, without a verdict
+        "maintainability",
+        "open-source",
+        "security",
+    }
+    architecture = json.loads((out / "architecture.json").read_text(encoding="utf-8"))
+    assert [finding["rule"] for finding in architecture["findings"]] == [
+        "architecture/cyclic-dependency"
+    ]
