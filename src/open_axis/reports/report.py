@@ -11,7 +11,15 @@ from xml.sax.saxutils import quoteattr
 
 from open_axis import __version__
 from open_axis.assessment.change import CheckResult
-from open_axis.core.findings import RULES, SCHEMA_VERSION, Finding, folded, one_line, severity_rank
+from open_axis.core.findings import (
+    RULES,
+    SCHEMA_VERSION,
+    Finding,
+    counted,
+    folded,
+    one_line,
+    severity_rank,
+)
 from open_axis.core.rating import display
 
 FORMATS = ("text", "json", "markdown", "sarif", "junit", "github")
@@ -64,24 +72,20 @@ def _measure_text(finding: Finding) -> str:
     return f"{name} {measure.value:g}{was}, guideline ≤ {measure.threshold:g}"
 
 
-def headline(result: CheckResult) -> str:
-    """One line: the overall verdict and each model's status."""
-    if not result.verdicts:
-        return "open-axis: no model was run."
+def _headline(result: CheckResult) -> list[str]:
+    """The overall verdict, then a line for each model."""
     overall = "failed" if result.failed else "passed"
-    models = "; ".join(
-        f"{verdict.model} {verdict.status} ({verdict.detail})" for verdict in result.verdicts
-    )
-    return f"open-axis: {overall}. {models}"
+    width = max((len(verdict.model) for verdict in result.verdicts), default=0)
+    return [
+        f"open-axis: {overall if result.verdicts else 'no model was run'} "
+        f"(base {result.change.base_ref or 'none'}, model {result.model_label})",
+        *(f"  {item.model:<{width}}  {item.status}: {item.detail}" for item in result.verdicts),
+    ]
 
 
 def render_text(result: CheckResult, max_findings: int) -> str:
     """Terminal output, also used as the agent-facing report."""
-    lines = [
-        headline(result),
-        f"model: {result.model_label}, base: {result.change.base_ref or 'none'}",
-        "",
-    ]
+    lines = [*_headline(result), ""]
     findings = ordered(result.findings)
     if not findings:
         lines.append("No new or worsened findings.")
@@ -96,7 +100,7 @@ def render_text(result: CheckResult, max_findings: int) -> str:
             f"... and {len(findings) - max_findings} more: open-axis check --detail-level full"
         )
     if result.resolved:
-        lines += ["", f"Went well: {len(result.resolved)} findings fixed or improved."]
+        lines += ["", f"Went well: {counted(len(result.resolved), 'finding')} fixed or improved."]
     if result.notes:
         lines += ["", *result.notes]
     if findings:

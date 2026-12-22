@@ -78,7 +78,7 @@ def test_the_second_hook_in_a_component_folder_is_introduced(git_repo: GitRepo) 
     assert "subdirectory such as model/" in finding.message
     verdict = result.verdicts[0]
     assert (verdict.status, verdict.failed) == ("worsened", False)
-    assert verdict.detail.startswith("1 mixed-roles finding(s) introduced or worsened")
+    assert verdict.detail.startswith("1 mixed-roles finding introduced or worsened")
 
 
 def test_another_hook_in_a_mixed_folder_worsens_it(git_repo: GitRepo) -> None:

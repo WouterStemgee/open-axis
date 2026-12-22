@@ -25,7 +25,7 @@ from open_axis.assessment.change import (
 from open_axis.assessment.queries import guardrails_check
 from open_axis.core import files, git
 from open_axis.core.config import Config, ConfigError, load_config
-from open_axis.core.findings import one_line, visible
+from open_axis.core.findings import counted, one_line, visible
 from open_axis.core.model import Model, load_model
 from open_axis.reports.report import render_text
 
@@ -328,7 +328,7 @@ def _stop_outcome(
         return _without_findings(state, result, fingerprint)
     report = render_text(result, int(call.config.get("agent", "max_findings")))
     verdict = "failed" if result.failed else "passed"
-    summary = f"open-axis: {len(worse)} finding(s) in this change ({verdict})"
+    summary = f"open-axis: {counted(len(worse), 'finding')} in this change ({verdict})"
     already_active = bool(call.payload.get("stop_hook_active")) or state.continued_since_prompt
     state.reported.append(fingerprint)
     if call.config.get("agent", "mode") == "notify" or already_active:

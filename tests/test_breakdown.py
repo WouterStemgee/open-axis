@@ -64,7 +64,7 @@ def test_the_file_that_passes_the_limit_is_introduced(git_repo: GitRepo) -> None
     assert "`open-axis architecture split src/pkg`" in finding.message
     verdict = result.verdicts[0]
     assert (verdict.status, verdict.failed) == ("worsened", False)
-    assert verdict.detail.startswith("1 loose-files finding(s) introduced or worsened")
+    assert verdict.detail.startswith("1 loose-files finding introduced or worsened")
 
 
 def test_adding_to_a_directory_over_the_limit_worsens_it(git_repo: GitRepo) -> None:
