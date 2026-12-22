@@ -147,6 +147,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - **Ruby:** a method no longer ends at its first `case`, `x = if` or `until`; endless methods end on
   their own line; a `def` in a heredoc is text; setters keep their `=` and their parameter; `unless`
   and `in` arms count towards complexity. An RSpec `it` block is a block, not a unit.
+- **Same numbers on every install.** Open Axis now requires exactly the Lizard version it is tested
+  with. Before, a fresh install could pick a newer one that counts some code differently.
 - **Python:** a `def` on one line is a unit, and no longer erases the function around it; a
   signature with a type such as `-> dict[str, int]` over several lines keeps its body.
 

@@ -94,6 +94,9 @@ We will choose per language, by how much of Lizard's reading is wrong:
   lines that declare a function with a body only 3 give no unit, all inside a string. We have to keep
   that list until the grammar knows them. C# has errors in 7 files, Ruby in 1, PHP (12 files) and
   Python in none.
+- `pyproject.toml` now pins Lizard to one exact version, as SPEC §8 already said. It allowed 1.26.2,
+  whose C states differ, so a fresh install measured with another extractor than the tests, and
+  the corrections here depend on Lizard's internals.
 - A grammar upgrade can change measurements. The grammars' versions are now part of the unit cache's
   key, and the fixtures `idiomatic.*` and `soft_keywords.kt`, counted by hand, show what moved.
 
