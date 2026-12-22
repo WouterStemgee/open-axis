@@ -37,6 +37,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **Edits right after a commit are no longer missed.** With an untracked file in the repository, an edit
+  that kept a file's size and was made within a second of the commit was left out of the check.
 - **Fewer false security findings.** Text inside a string literal is no longer read as code, and names
   such as `SECRET_RULE = "security/secret"` or `"auth.password.reset"` are not credentials. That
   removed 30 of the 41 built-in findings on Open Axis itself, all false.
