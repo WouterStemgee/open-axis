@@ -4,7 +4,7 @@ A directory of a user interface mixes views with the logic they share and the pi
 uses (styles, small shared views). People who restructure such a directory move the logic into one
 folder (`model/`), the shared pieces into another (`ui/`), and the views into folders per part.
 Which files are views and which are logic, and where the ones that leave go, is what the file roles
-say (`roles.separate`): the same answer as the `architecture/mixed-roles` finding.
+say (`roles.mixed`): the same answer as the `architecture/mixed-roles` finding.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from posixpath import basename, splitext
 
 from open_axis.roles.folders import Destination
-from open_axis.roles.separate import Separation
+from open_axis.roles.mixed import Separation
 
 MIN_FILES = 2  # one file makes no role group
 _WORD = re.compile(r"[A-Za-z][a-z0-9]*")

@@ -25,7 +25,8 @@ from open_axis.core.area import Area
 from open_axis.core.findings import Finding, Location, Measure, fingerprint
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.roles.classify import MODEL, VIEW, FileRole, Settings
-from open_axis.roles.folders import Conventions, sides_of
+from open_axis.roles.folders import Conventions, Destination, sides_of
+from open_axis.roles.javascript import COMPONENT, STYLE
 from open_axis.roles.placed import Placed, by_directory
 from open_axis.roles.touched import Found, Touched
 
@@ -202,6 +203,40 @@ def view(snapshot: Snapshot, settings: Settings, area: Area) -> dict[str, Any]:
             for mixed in found
         ]
     }
+
+
+# -- for split proposals (SPEC §9.2.8) ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Separation:
+    """What a split proposal starts from, so that it and the finding give one answer: the sides
+    that leave a mixed directory, each with its destination, and what stays: its views, its
+    styles, and the subdirectory for what the views share."""
+
+    leaving: tuple[tuple[Destination, frozenset[str]], ...]
+    views: frozenset[str]
+    styles: frozenset[str]
+    shared: Destination
+
+
+def separation(snapshot: Snapshot, settings: Settings, directory: str) -> Separation | None:
+    """How a directory's roles come apart; ``None`` when it does not mix them."""
+    placed = by_directory(snapshot, settings)
+    mixed = mixed_of(snapshot, directory, placed.get(directory, []), settings)
+    if mixed is None:
+        return None
+    conventions = Conventions.of(placed, settings)
+    staying = mixed.sides[mixed.staying] if mixed.staying == VIEW else []
+    return Separation(
+        leaving=tuple(
+            (conventions.destination(directory, side), frozenset(item.path for item in items))
+            for side, items in mixed.leaving.items()
+        ),
+        views=frozenset(item.path for item in staying if item.role == COMPONENT),
+        styles=frozenset(item.path for item in staying if item.role == STYLE),
+        shared=conventions.subdirectory(directory, VIEW),
+    )
 
 
 # -- the change check (SPEC §11.3, ADR 0028) ---------------------------------------------------

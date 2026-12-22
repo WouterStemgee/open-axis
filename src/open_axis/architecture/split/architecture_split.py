@@ -38,9 +38,9 @@ from open_axis.architecture.architecture import (
 from open_axis.architecture.split.split_roles import RoleGroup, Roles, role_groups, spelled
 from open_axis.core.rating import PERCENT
 from open_axis.dependencies.graph import DependencyGraph
-from open_axis.maintainability.components import cycles_of, entanglement
+from open_axis.maintainability.components import Violation, cycles_of, entanglement
 from open_axis.roles.classify import is_catalogue
-from open_axis.roles.separate import Separation
+from open_axis.roles.mixed import Separation
 
 MARKERS = frozenset(
     {"__init__", "__main__", "index", "main", "mod", "lib", "doc", "package-info", "module-info"}
@@ -216,31 +216,45 @@ def dependencies(inputs: Inputs, proposal: Proposal) -> dict[str, Any]:
     among them: cycles, indirect cycles and transitive lines. What only the existing
     subdirectories do to each other is left out."""
     groups = {group.name for group in proposal.groups}
-    placed = {file: group.name for group in proposal.groups for file in group.files}
-    joined = {group.path: group.name for group in proposal.groups}
-    placed |= {child: joined.get(child, child) for child in inputs.component.children}
-    lines: Counter[tuple[str, str]] = Counter()
-    for (source, target), count in _references(inputs).items():
-        ends = placed.get(source), placed.get(target)
-        if ends[0] is not None and ends[1] is not None and ends[0] != ends[1]:
-            lines[(ends[0], ends[1])] += count
-    ours = [ring for ring in cycles_of(lines) if ring & groups]
-    marked = [
-        item
-        for item in entanglement(dict(lines)).violations
-        if {item.source, item.target} & groups
-        or any({item.source, item.target} <= ring for ring in ours)
-    ]
-    shown = {line: count for line, count in sorted(lines.items()) if set(line) & groups}
+    every = _between(_references(inputs), _places(inputs, proposal))
+    rings = [ring for ring in cycles_of(every) if ring & groups]
+    marked = [item for item in entanglement(every).violations if _involves(item, groups, rings)]
+    shown = {line: number for line, number in sorted(every.items()) if set(line) & groups}
     total = sum(shown.values())
     return {
-        "lines": [_line(line, count) for line, count in shown.items()],
+        "lines": [_line(line, number) for line, number in shown.items()],
         "violations": [
             {**_line((item.source, item.target), item.weight), "kind": item.kind} for item in marked
         ],
         "entanglement": PERCENT * sum(item.weight for item in marked) / total if total else None,
-        "cycle_free": not ours,
+        "cycle_free": not rings,
     }
+
+
+def _places(inputs: Inputs, proposal: Proposal) -> dict[str, str]:
+    """The group of each file that has one, and each existing subdirectory: its path, or the
+    group that goes into it."""
+    joined = {group.path: group.name for group in proposal.groups}
+    placed = {file: group.name for group in proposal.groups for file in group.files}
+    return placed | {child: joined.get(child, child) for child in inputs.component.children}
+
+
+def _between(
+    references: Mapping[tuple[str, str], int], placed: Mapping[str, str]
+) -> dict[tuple[str, str], int]:
+    """The references from place to place."""
+    lines: Counter[tuple[str, str]] = Counter()
+    for (source, target), number in references.items():
+        if source in placed and target in placed and placed[source] != placed[target]:
+            lines[(placed[source], placed[target])] += number
+    return dict(lines)
+
+
+def _involves(item: Violation, groups: set[str], rings: list[set[str]]) -> bool:
+    """Whether a marked line is of the proposal: one of its ends is a group, or it is on a cycle
+    with one."""
+    ends = {item.source, item.target}
+    return bool(ends & groups) or any(ends <= ring for ring in rings)
 
 
 def _line(line: tuple[str, str], count: int) -> dict[str, Any]:
@@ -315,7 +329,7 @@ class _Split:
         of one file is no group and stays."""
         owner = {key: files for key, files in clusters.items() if self.is_group(files)}
         owner |= {child: [child] for child in self.inputs.component.children}
-        return cycles_of(_lines_between(self.references, _owners(owner)))
+        return cycles_of(_between(self.references, _owners(owner)))
 
     def is_seed(self, files: list[str]) -> bool:
         return bool(files) and files[0] in self.seeded
@@ -794,17 +808,6 @@ def _owners(groups: Mapping[str, list[str]]) -> dict[str, str]:
     return {file: key for key, files in groups.items() for file in files}
 
 
-def _lines_between(
-    references: Iterable[tuple[str, str]], owner: Mapping[str, str]
-) -> set[tuple[str, str]]:
-    """The lines between groups that the references draw."""
-    lines: set[tuple[str, str]] = set()
-    for source, target in references:
-        if source in owner and target in owner and owner[source] != owner[target]:
-            lines.add((owner[source], owner[target]))
-    return lines
-
-
 def _sum(split: _Split, first: list[str], second: list[str]) -> float:
     return sum(split.similarity[_ordered(a, b)] for a in first for b in second)
 
@@ -836,17 +839,22 @@ def _pair_sum(clusters: _Clusters, other: int, parts: tuple[int, int]) -> float:
 def _names(split: _Split, clusters: list[list[str]]) -> dict[str, list[str]]:
     """The groups by name, each name once whatever its case: many file systems see `Steps` and
     `steps` as one directory. Seeds and role groups take their names first."""
-    given = {**split.closed, **{n: f for n, f in split.families.items() if split.is_seed(f)}}
+    seeds = {name: files for name, files in split.families.items() if split.is_seed(files)}
+    given = split.closed | seeds
     named = {name: files for files in clusters if (name := _covering(given, files))}
-    taken = {name.casefold() for name in named}
     for files in clusters:
         if not _covering(given, files):
-            options = [*filter(None, [_covering(split.families, files)]), *_built_on(split, files)]
-            written = [spelled(option, split.inputs.folders) for option in options]
-            name = next(name for name in _distinct(written) if name.casefold() not in taken)
-            taken.add(name.casefold())
-            named[name] = files
+            named[_free_name(split, files, {name.casefold() for name in named})] = files
     return named
+
+
+def _free_name(split: _Split, files: list[str], taken: set[str]) -> str:
+    """A group's name that is not taken: its family's, or else the stem of a file, the one the
+    others reference most first; written as the repository writes a directory."""
+    family = _covering(split.families, files)
+    options = [family] * bool(family) + _built_on(split, files)
+    written = [spelled(option, split.inputs.folders) for option in options]
+    return next(name for name in _distinct(written) if name.casefold() not in taken)
 
 
 def _distinct(names: list[str]) -> Iterator[str]:

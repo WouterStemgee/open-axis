@@ -27,7 +27,7 @@ from open_axis.core.layout import DIRECTORY
 from open_axis.core.model import Model
 from open_axis.dependencies.graph import DependencyGraph
 from open_axis.roles.classify import is_catalogue
-from open_axis.roles.separate import Separation
+from open_axis.roles.mixed import Separation
 
 
 @dataclass(frozen=True)
@@ -57,8 +57,17 @@ def split_view(
     """The split proposal for a directory component's loose files, by default for the directory
     with the most loose files; given a grouping, that grouping checked the same way, or used as
     the seed of the proposal (SPEC §9.2.8, §12.6)."""
-    component = _target(result, path)
-    inputs = Inputs(
+    inputs = _inputs(result, sources, _target(result, path))
+    proposal, unknown = _proposal(inputs, given)
+    view = _shown(inputs, proposal, sources.model)
+    if given is not None:
+        view["unknown"] = unknown
+    note = _note(proposal, (view["loose_files_after"], inputs.limit))
+    return view if (given is not None and not given.seed) or not note else view | {"note": note}
+
+
+def _inputs(result: ArchitectureResult, sources: Sources, component: Component) -> Inputs:
+    return Inputs(
         component,
         sources.graph,
         result.chains,
@@ -67,25 +76,23 @@ def split_view(
         folders=folders(result),
         separation=sources.separation(component.path),
     )
-    proposal, unknown = _proposal(inputs, given)
-    rate = sources.model.rate_architecture
-    between = dependencies(inputs, proposal)
-    cycle_free = between.pop("cycle_free")
+
+
+def _shown(inputs: Inputs, proposal: Proposal, model: Model) -> dict[str, Any]:
+    """The groups with the directory before and after them."""
     before, after = (_counted(files) for files in (proposal.loose, proposal.staying))
-    view = {
+    between = dependencies(inputs, proposal)
+    return {
         "component": proposal.component,
         "loose_files": before,
         "loose_files_after": after,
-        "code_breakdown": rate("code_breakdown", before),
-        "code_breakdown_after": rate("code_breakdown", after),
+        "code_breakdown": model.rate_architecture("code_breakdown", before),
+        "code_breakdown_after": model.rate_architecture("code_breakdown", after),
         "groups": [group.to_dict() for group in proposal.groups],
         "staying": list(proposal.staying),
+        "cycle_free": between.pop("cycle_free"),
         "dependencies": between,
-        "cycle_free": cycle_free,
     }
-    view |= {"unknown": unknown} if given is not None else {}
-    note = _note(proposal, (after, inputs.limit)) if given is None or given.seed else ""
-    return view | ({"note": note} if note else {})
 
 
 def _counted(files: Iterable[str]) -> int:

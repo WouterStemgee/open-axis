@@ -15,11 +15,11 @@ from open_axis.core.config import ConfigError, load_config
 from open_axis.core.findings import Finding, Location
 from open_axis.core.network import Client, NetworkError
 from open_axis.inventory import Dependency
-from open_axis.open_source import open_source
-from open_axis.open_source.open_source import Exclusion, license_risk, shown_license
 from open_axis.open_source.open_source_data import Enrichment, enrich
 from open_axis.open_source.osv import Advisory, affects
 from open_axis.open_source.registries import Package, all_of
+from open_axis.open_source.risk.assess import Assessment, Exclusion, Settings, assess, settings_of
+from open_axis.open_source.risk.licenses import license_risk, shown_license
 from open_axis.security.findings_models import enabled
 from test_open_source_network import ADVISORY, LODASH, REFERENCE, ROUTES, Fake, _check, _lock
 
@@ -52,14 +52,14 @@ def test_only_valid_short_license_expressions_are_shown_as_they_are() -> None:
 
 def _assessed(
     dependency: Dependency, *exclusions: Exclusion, package: Package | None = None
-) -> open_source.Assessment:
-    settings = open_source.Settings(exclusions=exclusions, reference=REFERENCE)
+) -> Assessment:
+    settings = Settings(exclusions=exclusions, reference=REFERENCE)
     data = Enrichment(
         advisories={dependency.purl: [CRITICAL]},
         packages={(dependency.ecosystem, dependency.name): package} if package else {},
         advisories_measured=True,
     )
-    [item] = open_source.assess([dependency], settings, data)
+    [item] = assess([dependency], settings, data)
     return item
 
 
@@ -129,9 +129,9 @@ def test_vulnerabilities_count_as_measured_only_when_osv_answers() -> None:
 
 
 def test_release_ages_need_a_commit_to_date_them() -> None:
-    settings = open_source.Settings(client=Client(enabled=True, fetch=Fake()), reference=None)
+    settings = Settings(client=Client(enabled=True, fetch=Fake()), reference=None)
     data = enrich([LODASH], settings.client, ())
-    [item] = open_source.assess([LODASH], settings, data)
+    [item] = assess([LODASH], settings, data)
 
     assert (item.risks["freshness"], item.risks["activity"]) == (None, None)
 
@@ -169,7 +169,7 @@ def test_osv_database_paths_expand_the_home_folder(
     monkeypatch.setenv("USERPROFILE", str(tmp_path))  # where Windows finds the home folder
     repo = git_repo({"open-axis.toml": '[open_source]\nosv_database = "~/osv"\n'})
 
-    settings = open_source.settings_of(load_config(repo, environ={}), repo)
+    settings = settings_of(load_config(repo, environ={}), repo)
 
     assert settings.osv_database == tmp_path / "osv"
 
@@ -219,12 +219,10 @@ def test_a_violation_is_fixable_only_when_every_advisory_has_a_fix() -> None:
     from open_axis.open_source.open_source_change import _fixable  # noqa: PLC0415
 
     unfixed = Advisory("GHSA-open", (), "x", "critical", 9.8, None, (), (), "semver")
-    item = open_source.Assessment(LODASH, {}, advisories=(CRITICAL, unfixed))
+    item = Assessment(LODASH, {}, advisories=(CRITICAL, unfixed))
 
     assert not _fixable(item, "vulnerability", "high")
-    assert _fixable(
-        open_source.Assessment(LODASH, {}, advisories=(CRITICAL,)), "vulnerability", "high"
-    )
+    assert _fixable(Assessment(LODASH, {}, advisories=(CRITICAL,)), "vulnerability", "high")
 
 
 assert ROUTES  # the network fakes are shared with test_open_source_network

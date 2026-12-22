@@ -12,6 +12,10 @@ from open_axis.core.findings import quoted
 from open_axis.core.model import load_model
 from open_axis.open_source import open_source
 from open_axis.open_source.osv import Advisory
+from open_axis.open_source.risk.assess import Assessment, settings_of
+from open_axis.open_source.risk.levels import DIMENSIONS, RISKS
+from open_axis.open_source.risk.licenses import shown_license
+from open_axis.open_source.risk.ratings import risk_counts
 
 RISK_LIMIT = 100
 
@@ -71,7 +75,7 @@ def _vulnerabilities_tool(repo: Path) -> Tool:
     )
 
 
-def _vulnerability(item: open_source.Assessment, advisory: Advisory) -> dict[str, Any]:
+def _vulnerability(item: Assessment, advisory: Advisory) -> dict[str, Any]:
     dependency = item.dependency
     history = item.releases
     return {
@@ -99,17 +103,17 @@ def _release(entry: tuple[str, str] | None) -> dict[str, str] | None:
 def _risks_tool(repo: Path) -> Tool:
     def handler(arguments: dict[str, Any]) -> dict[str, Any]:
         dimension = arguments.get("risk_dimension")
-        if dimension is not None and dimension not in open_source.DIMENSIONS:
-            raise ToolError(f"risk_dimension must be one of {', '.join(open_source.DIMENSIONS)}")
+        if dimension is not None and dimension not in DIMENSIONS:
+            raise ToolError(f"risk_dimension must be one of {', '.join(DIMENSIONS)}")
         minimum = arguments.get("risk_min") or "medium"
-        if minimum not in open_source.RISKS:
-            raise ToolError(f"risk_min must be one of {', '.join(open_source.RISKS)}")
+        if minimum not in RISKS:
+            raise ToolError(f"risk_min must be one of {', '.join(RISKS)}")
         limit = arguments.get("limit") or 25
         if not isinstance(limit, int) or not 1 <= limit <= RISK_LIMIT:
             raise ToolError(f"limit must be between 1 and {RISK_LIMIT}")
         result = _analyse(repo)
-        dimensions = (dimension,) if dimension else open_source.DIMENSIONS
-        floor = open_source.RISKS.index(minimum)
+        dimensions = (dimension,) if dimension else DIMENSIONS
+        floor = RISKS.index(minimum)
         matching = [
             item
             for item in result.assessments
@@ -118,7 +122,7 @@ def _risks_tool(repo: Path) -> Tool:
         matching.sort(key=lambda item: (-_worst(item, dimensions), item.dependency.purl))
         return {
             **result.ratings.to_dict(),
-            "risks": open_source.risk_counts(result.assessments),
+            "risks": risk_counts(result.assessments),
             "total": len(matching),
             "truncated": len(matching) > limit,
             "dependencies": [_summary(item) for item in matching[:limit]],
@@ -128,8 +132,8 @@ def _risks_tool(repo: Path) -> Tool:
     schema = {
         "type": "object",
         "properties": {
-            "risk_dimension": {"type": "string", "enum": list(open_source.DIMENSIONS)},
-            "risk_min": {"type": "string", "enum": list(open_source.RISKS), "default": "medium"},
+            "risk_dimension": {"type": "string", "enum": list(DIMENSIONS)},
+            "risk_min": {"type": "string", "enum": list(RISKS), "default": "medium"},
             "limit": {"type": "integer", "minimum": 1, "maximum": RISK_LIMIT, "default": 25},
         },
         "additionalProperties": False,
@@ -147,25 +151,25 @@ def _analyse(repo: Path) -> open_source.OpenSourceResult:
     config = load_config(repo)
     model = load_model(str(config.get("model", "name")), config.get("model", "thresholds") or None)
     snapshot = working_snapshot(repo, config, model)
-    return open_source.analyse(snapshot, open_source.settings_of(config, repo))
+    return open_source.analyse(snapshot, settings_of(config, repo))
 
 
 def _rank(risk: str | None) -> int:
-    return -1 if risk is None else open_source.RISKS.index(risk)
+    return -1 if risk is None else RISKS.index(risk)
 
 
-def _worst(item: open_source.Assessment, dimensions: tuple[str, ...]) -> int:
+def _worst(item: Assessment, dimensions: tuple[str, ...]) -> int:
     return max(_rank(item.counted(name)) for name in dimensions)
 
 
-def _summary(item: open_source.Assessment) -> dict[str, Any]:
+def _summary(item: Assessment) -> dict[str, Any]:
     dependency = item.dependency
     return {
         "purl": dependency.purl,
         "manifest": dependency.manifest,
         "direct": dependency.direct,
         "managed": dependency.managed,
-        "license": open_source.shown_license(item.license),
+        "license": shown_license(item.license),
         "risks": dict(item.risks),
         "excluded": sorted(item.excluded),
     }

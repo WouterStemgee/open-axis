@@ -698,7 +698,7 @@ Graph properties use `CODE_CALL` and `INTERFACE_CALL` edges; data coupling uses 
 
 | Property | Level | Definition | Better | 4-star limit |
 |---|---|---|---|---|
-| **Code breakdown** | component | source files directly in the component: its **loose files**, which no subcomponent holds (all of a leaf directory's files; not measured for a defined component) | lower | ≤ 10 files |
+| **Code breakdown** | component | source files directly in the component: its **loose files**, which no subcomponent holds (all of a leaf directory's files; translation catalogues, as [§9.2.9](#929-file-roles) recognises them by path, are not counted: a catalogue per part of the application is a list; not measured for a defined component) | lower | ≤ 10 files |
 | **Component coupling** | component | sum of the weights of external edges (edges with exactly one endpoint inside the component; edges to and from ancestors count, edges to utility components do not) | lower | ≤ 42 |
 | **Component adjacency** | component | distinct components at the far end of external edges, excluding ancestors and utility components | lower | ≤ 6 |
 | **Component cohesion** | component | internal edge weight ÷ (internal + external edge weight) | higher | ≥ 70% |
@@ -866,25 +866,20 @@ units are the `CODE_CALL` and `INTERFACE_CALL` references between their modules.
    the format of `--check` below: each seeded group keeps its name and its files, and grows like a
    family (step 5); the files under `top` stay. Seeded files take no further part in steps 2 to 4.
 2. **Files that stay.** Package markers stay (files named `__init__`, `__main__`, `index`, `main`,
-   `mod`, `lib`, `doc`, `package-info` or `module-info`), and so do **shared** files: files in no
+   `mod`, `lib`, `doc`, `package-info` or `module-info`), and so do translation catalogues and
+   **shared** files: files in no
    family that at least 20% of the component's units reference, and at least three. In a component
    with role groups (step 3) no file stays for being shared: shared logic and shared views have a
    role group to go to.
-3. **Role groups.** A file's role follows from its name: a **view** is a `.tsx`, `.jsx`, `.vue` or
-   `.svelte` file; a **style** is a script whose name's last word is `style`, `styles` or `theme`;
-   **logic** is a hook (a name starting with `use` and a capital or digit) or any other `.ts`,
-   `.js`, `.mjs`, `.cjs`, `.mts` or `.cts` file. A component's roles are obvious when every
-   remaining file has a role, at least two are views and at least two are not. Then:
-   - the **ui** group holds the styles that reference no view, and the shared views (as in step 2)
-     whose name starts with a word no other view's name starts with and that reference no view
-     outside the group;
-   - the **model** group holds the logic that references neither a view nor a file of the ui
-     group, shared or not.
-
-   A role group needs two files. It is named after the first of its names (model: `model`,
-   `models`, `logic`, `domain`; ui: `ui`, `views`, `view`) that the most directory components of
-   the repository bear. A role group whose name the user seeded joins that seed. No other file
-   joins a role group.
+3. **Role groups.** When the directory mixes roles ([§9.2.9](#929-file-roles)), the proposal starts
+   from the same answer as the `architecture/mixed-roles` finding
+   ([ADR 0038](adr/0038-one-answer-on-file-roles.md)): the files each side has to move form a
+   group, at the destination the finding names, which can be outside the directory
+   (`src/hooks/taxes`). When the view side stays, a second group holds what the views share, in a
+   subdirectory named for views as the repository names them: the styles that reference no view,
+   and the shared views (as in step 2) whose name starts with a word no other view's name starts
+   with and that reference no view outside the group. A role group needs two files. One whose name
+   the user seeded joins that seed. No other file joins a role group.
 4. **Families.** A file name's words are split at `_`, `-`, `.` and changes of case, and compared
    in lower case with a plural `s` ignored. A file's first-word family holds the files whose names
    start with the same word, when there are at least two; its last-word family, the files with
@@ -914,21 +909,29 @@ units are the `CODE_CALL` and `INTERFACE_CALL` references between their modules.
    more files than the code breakdown limit (a family or seed may be larger on its own). A file
    that references no other loose file and that no loose file references joins nothing. A merge
    is skipped when it would put two groups on a cycle (their strongly connected component in the
-   graph of references between groups) that were on none together before; a cluster of one file
+   graph of references between groups and the component's child components) that were on none
+   together before; a cluster of one file
    is no group, and a merged cluster stands for both clusters it merges. In a component with role
    groups, two clusters merge only when a file of one references a file of the other: the views of
    a part render each other.
-8. **Result.** Every cluster of at least two files, and every seed, is a proposed group, named
+8. **Result.** A cluster of files that never reference each other dissolves, unless it is a role
+   group or a seed: wording alone makes no group. Every other cluster of at least two files, and
+   every seed, is a proposed group, named
    after its seed or role group; else after its family, or else after the file the others in it
    reference most (then the one most referenced in the component, then the first by path) without
    a last word `part`, `parts`, `util`, `utils`, `helper`, `helpers`, `common` or `shared`
    (`OverviewParts` names the group `overview`). A family's or file's name is written as the
    repository writes a directory of that name, a plural `s` ignored (`report` becomes `reports`
-   where the repository has `reports/` directories and no `report/`). A file left on its own
-   stays.
+   where the repository has `reports/` directories and no `report/`). No two groups have the same
+   name, whatever its case: a name that is taken goes to the next most referenced file. A group
+   named like an existing child of the component, whatever its case, goes into that child
+   (`existing`), since many file systems would see one directory. A file left on its own stays.
+9. **Doubt.** A `note` says when there is no good split (no groups), which groups hold together by
+   wording more than by references (fewer than half of their files reference another of them), and
+   that more files stay than the code breakdown limit.
 
-Merging never adds a cycle between groups, but families and seeds may depend on each other in a
-cycle from the start. The proposal says so before listing its groups.
+Merging never adds a cycle between groups, but families, role groups and seeds may depend on each
+other or on an existing child in a cycle from the start. The proposal says so before listing its groups.
 
 `--check GROUPING` (MCP: `grouping`) evaluates a grouping someone made instead: a TOML file whose
 keys are group names and whose values list files by path, file name or stem (`top` lists files
@@ -936,12 +939,14 @@ that stay). Loose files it does not name stay; names that match no loose file ar
 `unknown`; a file in two groups is an error. A seed reads the same way and reports `unknown`
 alike; `--check` and `--seed` together are an error.
 
-Both views list each group with its files and the references among them and between them and the
-rest of the component, the files that stay, the component's loose files and code breakdown rating
+Both views list each group with its files, the directory they go to (`path`), the references among
+them and between them and the rest of the component, the files that stay, the component's loose files and code breakdown rating
 before and after, and the **dependencies between the groups**: the reference counts from group to
 group and what component entanglement ([§9.1.6](#916-component-entanglement)) would mark among them
 (cyclic, indirect cyclic and transitive lines) with the violation degree, and `cycle_free`: whether
-no two groups depend on each other, directly or through others. When they do, the text view warns
+no group depends on itself through other groups. The component's existing child components count as
+groups here, by their path, so that a proposal that would close a cycle through one says so; what
+only existing children do to each other is left out. When they do, the text view warns
 before the groups. The same input gives the same output.
 
 The proposal sees structure and vocabulary, not intent. The split benchmark
@@ -972,8 +977,8 @@ Each exported top-level declaration of a module gets the first role that applies
 | Role | When |
 |---|---|
 | `types` | a type alias, interface or enum; or constant data: a literal (object, array, string, number, template) with no function in it, also behind `as const` or `satisfies`, or a value named in upper case that is not a function |
+| `component` | it holds JSX or calls `createElement`; it is a class extending `Component` or `PureComponent`; it is a call (`memo`, `forwardRef`) on a component of the module; or it is named like a hook and uses a declaration of the module that holds JSX: a hook that returns a screen is a view |
 | `hook` | it is named `use` followed by a capital or digit |
-| `component` | it holds JSX or calls `createElement`; it is a class extending `Component` or `PureComponent`; or it is a call (`memo`, `forwardRef`) on a component of the module |
 | `style` | it uses a name imported from a stylesheet or a CSS-in-JS library (`styled-components`, `@emotion/*`, `@vanilla-extract/css`, `@stitches/*`, `goober`, `@linaria/*`) |
 | `component` | in a `.tsx` or `.jsx` file, it is named in PascalCase and is not a `createContext` call |
 | `hook` | it calls a `use…` function, or uses a name imported from React or a React library (`react`, `react-dom`, `preact`, `react-*`, `*/react`, `next`, `swr`, `zustand`, `jotai`, `recoil`): a context, a higher-order component |
@@ -1004,24 +1009,30 @@ what a change did to them in the directories and files it touched
 - **Mixed roles** (`architecture/mixed-roles`). A directory component (not a defined component or
   a group) is checked when at least `roles.min_files` (6) production code files with a role are
   its loose files, and is mixed when two sides or more each hold at least `roles.min_minority` (2)
-  of its loose files with a role. Its largest side stays, the view side on a tie; the finding is
-  located at the first file of the other sides, lists the next ones as related locations, and
-  says where each side to move goes. A **home** of a side is a directory named `hooks`, `model`,
-  `models`, `state`, `store`, `stores` or `logic` (model) or `components` or `views` (view) whose
-  files with a side, at any depth, are all on that side, at least two of them. When every home of
-  the side sits beside the mixed directory or one of its ancestors (role first: `src/hooks` beside
-  `src/components`), the files go into the home with the most files, or into its subdirectory
-  named after the mixed directory's feature (`src/hooks/taxes` for `src/components/taxes`) when
-  the home has subdirectories. Otherwise, as when a feature or the mixed directory holds a home of
-  its own (feature first: `components/plan/model`), the finding suggests a subdirectory: the name,
-  among `model`, `models`, `hooks`, `state`, `logic`, `domain`, `services`, `lib`, `utils` (model)
-  or `ui`, `components`, `views`, `parts`, `widgets` (view), that most directories of the
-  repository holding at least two files, all on that side, have, with the first such directory as
-  an example; else the first name.
+  of its loose files with a role. A model file that depends on a view of the directory counts on
+  neither side: moved, the model side would depend on the views. Its largest side stays, the view
+  side on a tie; the finding is located at the first file of the other sides, lists the next ones
+  as related locations, and says where each side to move goes. The **destination** of a side is
+  worked out in one place, for the finding, the `destinations` in `architecture findings` and
+  `architecture_get_findings`, and split proposals ([§9.2.8](#928-split-proposals)). The names of
+  a side's directories are `model`, `models`, `hooks`, `state`, `store`, `stores`, `logic`,
+  `domain`, `services`, `lib`, `utils` (model) and `ui`, `components`, `views`, `view`, `parts`,
+  `widgets` (view). A **home** of a side is a directory with one of the first seven names (model)
+  or named `components` or `views` (view) whose files with a side, at any depth, are all on that
+  side, at least two of them. When every home of the side sits beside the mixed directory or one
+  of its ancestors (role first: `src/hooks` beside `src/components`), the files go into the home
+  with the most files, or into its subdirectory named after the mixed directory's feature
+  (`src/hooks/taxes` for `src/components/taxes`) when the home has subdirectories. Otherwise, as
+  when a feature or the mixed directory holds a home of its own (feature first:
+  `components/plan/model`), they go into a subdirectory: the name of the side, other than the
+  directory's own, that most directories of the repository holding at least two files, all on that
+  side, have, with the first such directory as an example; else the first name.
 - **Mixed-role file** (`maintainability/mixed-role-file`). The **families** of export roles are
   React code (`component`, `hook`, `style`), pure logic (`logic`) and I/O (`adapter`); `types`
-  belongs to none. A production module is mixed when at least two of its exports are of another
-  family than its own role's. The finding is located at the first of them, with the next four as
+  belongs to none. An export of another family than its module's role is a **helper** when an
+  export of the module's own family uses it, at any depth: the parser and the cache key of a query
+  belong beside it. A production module is mixed when at least three of its exports are of another
+  family and no helpers. The finding is located at the first of them, with the next four as
   related locations.
 - **File name casing** (`maintainability/file-name-casing`). A file name's stem, up to its first
   dot, is written in PascalCase (`TobBlock`, `Tip`), camelCase (`useTaxData`), kebab-case
@@ -1029,7 +1040,8 @@ what a change did to them in the directories and files it touched
   and the Next.js file names `global-error`, `not-found`, `global-not-found`, `opengraph-image`,
   `twitter-image` and `apple-icon` have no casing. Among the loose files of a directory with one
   role other than `test`, `story` and `i18n`, when at least three share a casing and they are at
-  least three quarters of those with one, each file in another casing is an outlier.
+  least three quarters of those with one, each file in another casing is an outlier. A component
+  file named after a hook (`useImportFlow.tsx`) is compared with the hooks.
 
 `open-axis architecture roles [path]` lists the directories at or below `path` with each file's
 role, side and exports, and the mixed directories.
@@ -1562,7 +1574,7 @@ absolute paths, timestamps, user names or environment details.
 | `architecture/new-dependency` | a change's dependency between components that had none | `information` | — |
 | `architecture/code-breakdown` | a directory component with more loose files than the code-breakdown limit ([§9.2.4](#924-architecture-properties)); in a change check, a change that adds loose files to such a directory ([§11.3](#113-findings-in-a-change)) | `low` while the directory rates 3 stars or more (11–15 loose files with the default model), `medium` at 2 stars, `high` at 1 star ([ADR 0022](adr/0022-flat-directories-in-every-analysis.md)) | LOC of its loose files ÷ system LOC |
 | `architecture/mixed-roles` | a directory whose files sit on two sides ([§9.2.9](#929-file-roles)); in a change check, a change that gave such a directory more files to move ([§11.3](#113-findings-in-a-change)) | `low`; `medium` when the directory also holds more code files than the code-breakdown limit | LOC of the files to move ÷ system LOC |
-| `maintainability/mixed-role-file` | a module with at least two exports of another family than its role's ([§9.2.9](#929-file-roles)) | `low`; `medium` when its exports span all three families | module LOC ÷ system LOC |
+| `maintainability/mixed-role-file` | a module with at least three exports of another family than its role's that its own exports do not use ([§9.2.9](#929-file-roles)) | `low`; `medium` when these and its own span all three families | module LOC ÷ system LOC |
 | `maintainability/file-name-casing` | a file named in another casing than its siblings of the same role ([§9.2.9](#929-file-roles)) | `low` | — |
 | `security/<engine>/<rule>` | an external security finding | [§9.3.3](#933-severity) | — |
 | `security/open-axis/<rule>` | a built-in security rule | [§9.3.3](#933-severity) | — |
@@ -1861,9 +1873,9 @@ desktop app) or an `mcpServers` entry, and exits.
 | `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind, LOC and `stability` ([§9.2.10](#9210-dependency-direction-without-rules)), and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
 | `architecture_get_worst_dirs` | `path`, `min_volume`, `count` (≤ 20) | components at or below `path` ranked by structure rating with their kind, property ratings and `stability`; `flat`: directories over the code-breakdown limit with their loose files and code breakdown rating, most loose files first ([§9.2.6](#926-sub-characteristics-and-ratings)) |
-| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect, the call-site lines, the `configured_rule` and its `reason`, and `less_stable_target`; `total` and `truncated`; `rules`, the number of configured rules, and a `note` on what is not checked: direction without rules, cycles with one top-level component; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side and the files to move; `unstable`: dependencies on a markedly less stable sibling ([§9.2.10](#9210-dependency-direction-without-rules)). Every row has the `id` and triage `status` of the finding it belongs to |
+| `architecture_get_findings` | `path`, `limit` (default 25) | undesirable and cyclic file-to-file dependencies, and forbidden package imports (`external`: true), with the components they connect, the call-site lines, the `configured_rule` and its `reason`, and `less_stable_target`; `total` and `truncated`; `rules`, the number of configured rules, and a `note` on what is not checked: direction without rules, cycles with one top-level component; `flat`: directories over the code-breakdown limit with their loose files and severity; `mixed_roles`: directories that mix roles ([§9.2.9](#929-file-roles)), each with its severity, code files, files per side, the files to move and their `destinations`; `unstable`: dependencies on a markedly less stable sibling ([§9.2.10](#9210-dependency-direction-without-rules)). Every row has the `id` and triage `status` of the finding it belongs to |
 | `architecture_get_layer_proposal` | `path` (default: top-level components), `depth` (default 1) | a proposed layering ([§9.2.10](#9210-dependency-direction-without-rules)): `layers` top first with their components and `pattern`, `unlayered`, `cycles`, the `snippet` for the configuration file and its `snippet_place`, and the module dependencies that would break it (`breaking`, `total`, `truncated`) |
-| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files and references, the files that stay, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
+| `architecture_get_split_proposal` | `path` (default: the directory with the most loose files), `grouping` (group name → file names, to check a grouping instead), `seed` (the same, to start the proposal from these groups; `top` lists files that stay) | a proposal to group a directory's loose files into subdirectories, or a check of a given grouping ([§9.2.8](#928-split-proposals)): groups with their files, `path` and references, the files that stay, a `note` on what is doubtful, code breakdown before and after, the dependencies between the groups with what entanglement would mark, and whether they are cycle-free |
 
 ### 12.7 Plugin: skills and agents
 
@@ -2172,8 +2184,8 @@ Budgets on a 2023-class laptop, for a 200,000-LOC repository, with warm caches:
 | `guardrails_quality_check` for one file | 1 s |
 | `open-axis analyze`, maintainability and architecture, cold cache | 60 s |
 
-Extraction results are cached by content hash in the user cache directory, so base versions and
-unchanged files are parsed once. A benchmark job tracks these numbers on pinned open-source
+Extraction results (units, dependencies, export roles, string literals) are cached by content hash
+in the user cache directory, so base versions and unchanged files are parsed once. A benchmark job tracks these numbers on pinned open-source
 repositories and blocks a release when a budget regresses by more than 20%.
 
 A cache key holds, besides the content, the engine's version, the extractor's library versions and

@@ -10,7 +10,7 @@ from open_axis.architecture.split.split_view import Given, Sources, split_view
 from open_axis.core.config import Config
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.roles.classify import settings_of
-from open_axis.roles.separate import separation
+from open_axis.roles.mixed import separation
 
 
 def split_report(

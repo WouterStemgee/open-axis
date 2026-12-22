@@ -150,10 +150,15 @@ on a new cycle; when families depend on each other from the start, a warning say
 groups. The last lines show what component entanglement would mark between the new
 subdirectories: cycles and transitive dependencies.
 
-In a directory of a user interface (views in `.tsx`, `.jsx`, `.vue` or `.svelte` files next to
-plain scripts), the logic and hooks go to a `model` group and the styles and the views most of the
-directory uses to a `ui` group, named as the repository already names such folders (`models/`,
-`views/`). The other views form a group per part, along the views that render each other.
+In a directory that mixes views and model code, the proposal starts from the file roles below: the
+files the `architecture/mixed-roles` finding moves form a group at the same destination, and the
+styles and the views most of the directory uses a `ui` group, named as the repository already names
+such folders. The other views form a group per part, along the views that render each other.
+
+A group named like a subdirectory that exists goes into it, and existing subdirectories count when
+cycles are checked. When files hardly reference each other the proposal says so: there may be no
+good split, and a directory that is a plain list can be accepted as it is. Translation catalogues
+are such lists and never make a directory flat.
 
 To keep groups you already know, seed the proposal with them; it places the other files around
 them:
@@ -186,7 +191,7 @@ seed). SPEC §9.2.8 has the details.
 ## Keep views and model code apart
 
 Open Axis gives every file a role. In JavaScript and TypeScript it reads them from the exports: a
-component renders JSX, a hook is named `use…` or uses React, an adapter does I/O (`fetch`, an API
+component renders JSX (also a hook that returns a screen), a hook is named `use…` or uses React, an adapter does I/O (`fetch`, an API
 client, a database driver), logic is the rest. Stylesheets, tests, stories and message catalogues
 come from their paths. See what it decided:
 
@@ -208,8 +213,9 @@ stories and catalogues are neutral. A directory with at least 6 code files and a
 each of two sides gets an `architecture/mixed-roles` finding, which names the files to move and
 where they go. It follows your layout: grouped by feature (`components/plan/model`), it suggests a
 subdirectory named as you already name them; grouped by role (`src/hooks` beside
-`src/components`), it points to that role directory. A module that exports two or more declarations of
-another family than its own (React code, pure logic, I/O) gets `maintainability/mixed-role-file`;
+`src/components`), it points to that role directory. A module that exports three or more
+declarations of another family than its own (React code, pure logic, I/O) that its own exports do
+not use gets `maintainability/mixed-role-file` (a query's cache key and parser are its helpers);
 a file named in another casing than three or more siblings of the same role gets
 `maintainability/file-name-casing`. The change check reports all three where a change made them
 worse (a directory that now mixes roles, or has more files to move; a changed module that mixes

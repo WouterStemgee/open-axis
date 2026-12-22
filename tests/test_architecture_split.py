@@ -19,7 +19,7 @@ from open_axis.core.layout import Defined, Layout
 from open_axis.core.model import load_model
 from open_axis.dependencies import SourceModule, build_graph
 from open_axis.roles.folders import Destination
-from open_axis.roles.separate import Separation
+from open_axis.roles.mixed import Separation
 
 
 def _imports(*names: str) -> str:

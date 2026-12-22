@@ -13,7 +13,8 @@ from open_axis.cli.cli import EXIT_OK, main
 from open_axis.core.config import load_config
 from open_axis.core.model import load_model
 from open_axis.open_source import sbom
-from open_axis.open_source.open_source import analyse, settings_of
+from open_axis.open_source.open_source import analyse
+from open_axis.open_source.risk.assess import settings_of
 
 
 @pytest.mark.parametrize(

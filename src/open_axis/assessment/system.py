@@ -36,6 +36,9 @@ from open_axis.maintainability.analysis import (
 from open_axis.maintainability.maintainability import MaintainabilityRatings
 from open_axis.open_source import open_source
 from open_axis.open_source.open_source import OpenSourceResult
+from open_axis.open_source.risk.assess import settings_of
+from open_axis.open_source.risk.findings import VULNERABILITY_RULE, vulnerability_findings
+from open_axis.open_source.risk.ratings import UNRATED, risk_counts
 from open_axis.roles.classify import Settings as RoleSettings
 from open_axis.roles.classify import settings_of as role_settings
 from open_axis.roles.placed import file_roles
@@ -161,7 +164,7 @@ def analyse_repository(
         name: findings_models_module.analyse(repo, config, snapshot, name)
         for name in findings_models
     }
-    health = open_source.analyse(snapshot, open_source.settings_of(config, repo))
+    health = open_source.analyse(snapshot, settings_of(config, repo))
     if "security" in models:
         _add_vulnerabilities(repo, config, models["security"], health)
     findings = [
@@ -290,7 +293,7 @@ def _add_vulnerabilities(
     """Known vulnerabilities of dependencies join the security findings (SPEC §9.3.1), with
     their categories and triage status."""
     found = categorize(
-        enabled(config, "security", open_source.vulnerability_findings(health.assessments)),
+        enabled(config, "security", vulnerability_findings(health.assessments)),
         model_for(config, "security", repo),
     )
     security.findings = sorted(
@@ -298,7 +301,7 @@ def _add_vulnerabilities(
         key=lambda finding: (finding.location.path, finding.location.start_line, finding.rule),
     )
     if health.vulnerabilities_measured:
-        security.analysed.append(f"{open_source.VULNERABILITY_RULE}/")
+        security.analysed.append(f"{VULNERABILITY_RULE}/")
 
 
 def _open_source_ratings(result: OpenSourceResult | None) -> dict[str, Any] | None:
@@ -306,7 +309,7 @@ def _open_source_ratings(result: OpenSourceResult | None) -> dict[str, Any] | No
         return None
     return {
         **result.ratings.to_dict(),
-        "risks": open_source.risk_counts(result.assessments),
+        "risks": risk_counts(result.assessments),
         "dependencies": len(result.assessments),
         "notes": result.notes,
     }
@@ -388,7 +391,7 @@ def _open_source_text(result: OpenSourceResult | None) -> str:
         "",
         f"Open-source health: {result.ratings.text()}   {len(result.assessments)} dependencies",
     ]
-    counts = open_source.risk_counts(result.assessments)
+    counts = risk_counts(result.assessments)
     lines += [
         f"  {dimension:<24} {_dimension_text(value, counts[dimension], dimension)}"
         for dimension, value in result.ratings.dimensions.items()
@@ -399,7 +402,7 @@ def _open_source_text(result: OpenSourceResult | None) -> str:
 
 def _dimension_text(value: float | None, counts: dict[str, int], dimension: str) -> str:
     """A dimension's rating, or why there is none, with its dependencies at risk."""
-    if dimension in open_source.UNRATED:
+    if dimension in UNRATED:
         shown = "not rated"
     else:
         shown = star_text(value) if value is not None else "not measured"
