@@ -331,8 +331,11 @@ def _stop_outcome(
     call: HookCall, state: SessionState, result: CheckResult, fingerprint: str
 ) -> HookOutcome | None:
     worse = [f for f in result.findings if f.change in ("introduced", "worsened")]
-    if not worse or fingerprint in state.reported:
+    if fingerprint in state.reported or not (worse or result.secrets_unknown):
         return None
+    if not worse:  # nothing for the agent to fix, but not a clean check either
+        state.reported.append(fingerprint)
+        return HookOutcome(user_message="open-axis: secrets were not checked: gitleaks failed")
     report = render_text(result, int(call.config.get("agent", "max_findings")))
     verdict = "failed" if result.failed else "passed"
     summary = f"open-axis: {len(worse)} finding(s) in this change ({verdict})"
@@ -386,7 +389,7 @@ def change_fingerprint(repo: Path, result: CheckResult) -> str:
         blob = blobs.get(old_path)
         base_hash = hashlib.sha256(blob).hexdigest() if blob is not None else "none"
         parts.append(f"{item.path}\0{base_hash}\0{_file_hash(repo / item.path)}")
-    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+    return hashlib.sha256("\n".join(parts).encode("utf-8", "surrogateescape")).hexdigest()
 
 
 def _on_pre_commit(call: HookCall) -> HookOutcome | None:

@@ -16,6 +16,9 @@ Open Axis runs the same change check in CI as in your editor ([SPEC §12.11](SPE
 | `architecture` | an architecture rule is violated |
 | `critical`, `high`, ... | a finding at that severity or worse is introduced |
 
+When Gitleaks is installed but fails, secrets were not checked: the security verdict is `unknown`,
+and `objectives` and every severity fail. The report's notes say so.
+
 CI needs the history back to the base branch, to find the merge base: fetch it in full, or at
 least deep enough.
 

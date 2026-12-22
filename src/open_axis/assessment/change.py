@@ -72,6 +72,11 @@ class CheckResult:
     def failed(self) -> bool:
         return any(verdict.failed for verdict in self.verdicts)
 
+    @property
+    def secrets_unknown(self) -> bool:
+        """Whether the secret scanner failed, so the change may hold a secret (SPEC §11.4)."""
+        return any(item.model == "security" and item.status == "unknown" for item in self.verdicts)
+
 
 def detect_change(
     repo: Path, base_ref: str | None, *, staged: bool, head: str | None = None
@@ -213,20 +218,26 @@ def _role_file_findings(touched: Touched) -> Found:
 
 def _check_findings_model(check: _Check, model: str, result: CheckResult) -> None:
     """Security or reliability findings the change introduced (SPEC §11.3, §11.4): the verdict
-    fails on an introduced finding above the model's maximum severity, and always on a secret."""
+    fails on an introduced finding above the model's maximum severity, always on a secret, and
+    when the secret scanner failed: nobody knows then whether there is one."""
     repo, config, change = check.repo, check.config, check.change
     note = scanners.secret_scanner_note(config, repo) if model == "security" else None
     if note is not None:
         result.notes.append(note)
-    introduced, fixed = findings_models.change_findings(
+    introduced, fixed, unchecked = findings_models.change_findings(
         repo, config, change, check.sides, model=model, content_of=_work_content(repo, change)
     )
     result.findings += introduced
     result.resolved += fixed
+    result.notes += unchecked
     objective = str(config.get("objectives", f"{model}_max_severity"))
-    status = "worsened" if introduced else "achieved"
-    failed = bool(_too_severe(introduced, objective) or _secrets(introduced))
-    result.verdicts.append(Verdict(model, status, failed, _findings_detail(introduced, objective)))
+    detail = _findings_detail(introduced, objective)
+    if unchecked:
+        verdict = Verdict(model, "unknown", True, f"secrets were not checked; {detail}")
+    else:
+        failed = bool(_too_severe(introduced, objective) or _secrets(introduced))
+        verdict = Verdict(model, "worsened" if introduced else "achieved", failed, detail)
+    result.verdicts.append(verdict)
 
 
 def _too_severe(findings: list[Finding], objective: str) -> list[Finding]:

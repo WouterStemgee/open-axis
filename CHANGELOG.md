@@ -16,6 +16,26 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   only and did not say so. `check` notes what it leaves out, and `agent.models` chooses the stop
   hook's models. CI that runs `check --fail-on objectives` without `--models` gets stricter
   (ADR 0040).
+- **A failing Gitleaks fails the security gate.** When Gitleaks is installed but fails, the change
+  check now says `not run: gitleaks failed`, the security verdict is `unknown` and fails, and
+  `--fail-on objectives` or a severity exits with status 1. Before, it read as "no secrets".
+  Without Gitleaks installed nothing changes: a note says that secrets were not checked (ADR 0033).
+- **Git 2.31 or later is required**, and stated. The change check already failed on older versions
+  when there were untracked files.
+- `open-axis snapshot --revision` writes the revision from git objects instead of checking it out.
+  Files kept in Git LFS are their pointers, as in the change check.
+
+### Security
+
+- **Attributes no longer hide a change.** A `.gitattributes` line that marks a file as binary, or as
+  not to be diffed, removed its changed lines, and so its findings and secrets, from the change
+  check. An attribute line that git warns about also ended the scan of the change's commits early.
+- **Git starts no program that a repository configures.** Hooks (also those defined in the
+  configuration, which git 2.54 runs), the file system monitor, content filters, text conversion and
+  signature checks are off for every git process, including those Gitleaks starts. This also keeps
+  `snapshot --revision` off the network in repositories that use Git LFS.
+- **A repository cannot supply or choose a scanner** through another of its worktrees, through
+  `snapshot --revision`, or with a link to a program elsewhere.
 
 ### Fixed
 
@@ -24,6 +44,13 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   removed 30 of the 41 built-in findings on Open Axis itself, all false.
 - **Faster checks.** Finding duplicated blocks and running the built-in rules take less time on large
   repositories.
+- The change check and the stop hook no longer fail on a nested git repository or on thousands of
+  untracked files, and no longer skip files whose name is not UTF-8.
+- The change check no longer refreshes the repository's index, which could make a git command
+  running at the same time fail.
+- An interrupted or terminated `snapshot --revision` removes its temporary worktree, and one started
+  from a git hook no longer reads the hook's index.
+- A failing Bandit is reported as not run instead of as a scan without findings.
 
 ## [0.13.0] - 2026-12-21
 

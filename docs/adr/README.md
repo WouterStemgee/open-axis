@@ -51,4 +51,5 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0030](0030-rules-on-packages-and-roles.md) | Architecture rules on external packages and file roles | Accepted |
 | [0031](0031-direction-without-configuration.md) | Dependency direction without configuration: instability, unstable dependencies and proposed layers | Accepted |
 | [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |
+| [0033](0033-git-without-trusting-the-repository.md) | Use git without trusting the repository, and fail the gate when secrets were not checked | Accepted |
 | [0040](0040-what-a-check-covers-by-default.md) | A check covers security, dependencies and cycles by default | Accepted |

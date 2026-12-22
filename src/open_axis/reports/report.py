@@ -302,7 +302,9 @@ def _sarif_result(finding: Finding, rules: list[str]) -> dict[str, Any]:
         "locations": [
             {
                 "physicalLocation": {
-                    "artifactLocation": {"uri": quote(location.path, safe="/")},
+                    "artifactLocation": {
+                        "uri": quote(location.path, safe="/", errors="surrogateescape")
+                    },
                     "region": {"startLine": location.start_line, "endLine": location.end_line},
                 }
             }

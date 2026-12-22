@@ -16,7 +16,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -26,6 +26,7 @@ from open_axis.core import git
 from open_axis.core.config import Config
 from open_axis.core.findings import SECRET_RULE, Finding, Location
 from open_axis.security.builtin_rules import RULES_BY_ID, TEST_VECTORS
+from open_axis.security.history_view import history_environment, isolated_history
 from open_axis.security.sarif import SarifError, import_findings, load
 from open_axis.security.security import Located, fingerprints
 
@@ -68,8 +69,8 @@ class ScanResult:
 
 def _tool(config: Config, name: str, repo: Path) -> str | None:
     """An installed scanner: an absolute path to a file outside the repository, or in a place
-    the repository's git ignores (a local virtual environment), so that a repository can never
-    make Open Axis run a program it ships (SPEC §16.3)."""
+    its git ignores (a local virtual environment), so that a repository can never make Open Axis
+    run a program it ships, or choose one with a link (SPEC §16.3)."""
     configured = config.values.get("tools", {}).get(name)
     candidate = configured if isinstance(configured, str) and configured else shutil.which(name)
     if not candidate:
@@ -77,11 +78,34 @@ def _tool(config: Config, name: str, repo: Path) -> str | None:
     path = Path(candidate)
     if not path.is_absolute() or not path.is_file():
         return None
+    roots = git.worktrees(repo)
+    shipped = any(_shipped(place, root) for place in _places(path) for root in roots)
+    return None if shipped else str(path)
+
+
+_MAX_LINKS = 40  # as many as operating systems follow
+
+
+def _places(program: Path) -> list[Path]:
+    """Where a program is: its path, that of each link it goes through, and the file itself."""
+    places = [Path(os.path.abspath(program))]
+    while places[-1].is_symlink() and len(places) <= _MAX_LINKS:
+        target = places[-1].parent / os.readlink(places[-1])
+        places.append(Path(os.path.abspath(target)))
+    return [*places, program.resolve()]
+
+
+def _shipped(place: Path, root: Path) -> bool:
+    """Whether a path is inside a working tree, where git does not ignore it."""
+    inside = next((folder for folder in place.parents if _same(folder, root)), None)
+    return inside is not None and not git.is_ignored(root, place.relative_to(inside).as_posix())
+
+
+def _same(folder: Path, root: Path) -> bool:
     try:
-        inside = path.resolve().relative_to(repo.resolve())
-    except ValueError:
-        return str(path)
-    return str(path) if git.is_ignored(repo, inside.as_posix()) else None
+        return folder.samefile(root)
+    except OSError:  # a worktree whose folder is gone
+        return False
 
 
 def _enabled(config: Config, model: str, name: str) -> bool:
@@ -108,9 +132,12 @@ def _readiness(config: Config, repo: Path, model: str, name: str) -> str:
     return READY if _applicable(config, model, name) else NO_RULES
 
 
-def _run(arguments: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    environment = {key: value for key, value in os.environ.items() if not _tool_setting(key)}
-    environment |= git.OFFLINE  # a scanner that reads git history never fetches either
+def _run(
+    arguments: list[str], cwd: Path, given: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run a scanner, in this process's environment unless another is `given`."""
+    inherited = os.environ if given is None else given
+    environment = {key: value for key, value in inherited.items() if not _tool_setting(key)}
     return subprocess.run(  # noqa: S603 - fixed arguments, no shell
         arguments,
         cwd=cwd,
@@ -143,6 +170,9 @@ class Target:
     secret_paths: tuple[str, ...] = ()  # every file git knows, for the secret scanner
 
 
+_FAILURES = (OSError, subprocess.SubprocessError, SarifError, ValueError)
+
+
 def scan(target: Target, config: Config, model: str) -> ScanResult:
     """Run the installed scanners for a model."""
     result = ScanResult()
@@ -160,7 +190,7 @@ def scan(target: Target, config: Config, model: str) -> ScanResult:
         try:
             result.findings += adapter(executable, target, config)
             result.ran.append(name)
-        except (OSError, subprocess.SubprocessError, SarifError, ValueError) as error:
+        except _FAILURES as error:
             result.notes.append(f"not run: {name} failed: {type(error).__name__}")
     return result
 
@@ -194,11 +224,14 @@ def _place(target: Target, path: str, destination: Path, *, copy: bool) -> None:
         content = target.content_of(path)
         if content is not None:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(content)
+            with destination.open("xb") as handle:  # never drop a file for one named alike
+                handle.write(content)
         return
     source = target.repo / path
     if not source.is_file() or source.is_symlink():
         return
+    if destination.exists() and destination.samefile(source):
+        return  # another spelling of a name this disk does not tell apart
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not copy:
         try:
@@ -226,15 +259,23 @@ def secret_scanner_note(config: Config, repo: Path) -> str | None:
     return None
 
 
-def secrets_in(target: Target, config: Config) -> list[Finding]:
-    """Secrets in the given files, when gitleaks is installed and enabled."""
-    executable = _tool(config, "gitleaks", target.repo)
-    if executable is None or not _enabled(config, "security", "gitleaks") or not target.paths:
-        return []
+def secrets_in(target: Target, config: Config) -> ScanResult:
+    """Secrets in the given files, when gitleaks is installed and enabled; a note when it
+    fails, which is not the same as no secrets."""
+    if not target.paths:
+        return ScanResult()
+    return _looked_for(config, target.repo, lambda program: _gitleaks(program, target, config))
+
+
+def _looked_for(config: Config, repo: Path, search: Callable[[str], list[Finding]]) -> ScanResult:
+    executable = _tool(config, "gitleaks", repo)
+    if executable is None or not _enabled(config, "security", "gitleaks"):
+        return ScanResult()
     try:
-        return _gitleaks(executable, target, config)
-    except (OSError, subprocess.SubprocessError, SarifError, ValueError):
-        return []
+        return ScanResult(search(executable), ["gitleaks"])
+    except (*_FAILURES, git.GitError) as error:
+        reason = f"not run: gitleaks failed: {type(error).__name__}, so secrets were not checked"
+        return ScanResult(notes=[reason])
 
 
 @contextmanager
@@ -254,6 +295,8 @@ def _gitleaks_settings() -> Iterator[list[str]]:
             "--ignore-gitleaks-allow",
             "--redact",
             "--no-banner",
+            "--log-level",
+            "error",
             "--exit-code",
             "0",
             "--report-format",
@@ -267,9 +310,18 @@ def _gitleaks(executable: str, target: Target, config: Config) -> list[Finding]:
         target = replace(target, paths=target.secret_paths)
     with _farm(target) as root, _gitleaks_settings() as settings:
         arguments = [executable, "dir", str(root), "--follow-symlinks", *settings]
-        data = _sarif_output([*arguments, "--report-path", "-"], root)
+        completed = _run([*arguments, "--report-path", "-"], root)
+        _refuse_errors(completed)
+        data = load(completed.stdout)
         found = import_findings(data, "security", root, target.lines_of)
     return secrets(found, target.lines_of)
+
+
+def _refuse_errors(completed: subprocess.CompletedProcess[str]) -> None:
+    """Raise when gitleaks did not finish. It exits 0 with an empty report when the git it reads
+    from fails, so what it logs counts too."""
+    if completed.returncode != 0 or any(level in completed.stderr for level in ("ERR", "FTL")):
+        raise SarifError(f"gitleaks did not finish (exit status {completed.returncode})")
 
 
 def secrets(found: list[Finding], lines_of: LinesOf) -> list[Finding]:
@@ -333,7 +385,7 @@ def _bandit(executable: str, target: Target, config: Config) -> list[Finding]:
     with _farm(python) as root:
         arguments = [executable, "-r", str(root), "-f", "json", "-q", "--exit-zero"]
         completed = _run([*arguments, "--ignore-nosec"], root)
-        report = json.loads(completed.stdout or "{}")
+        report = json.loads(completed.stdout)
         data = {"version": "2.1.0", "runs": [_bandit_run(report)]}
         return import_findings(data, "security", root, target.lines_of)
 
@@ -420,18 +472,24 @@ _RELIABILITY: tuple[tuple[str, Adapter], ...] = (
 
 def change_secrets(
     repo: Path, config: Config, commits: tuple[str, str], lines_of: LinesOf
+) -> ScanResult:
+    """Secrets in the commits of a change, `base..tip` (SPEC §9.3.1, §11.3); a note when they
+    could not be read."""
+    return _looked_for(
+        config, repo, lambda program: _gitleaks_history(program, repo, commits, lines_of)
+    )
+
+
+def _gitleaks_history(
+    executable: str, repo: Path, commits: tuple[str, str], lines_of: LinesOf
 ) -> list[Finding]:
-    """Secrets in the commits of a change, `base..tip` (SPEC §9.3.1, §11.3)."""
-    executable = _tool(config, "gitleaks", repo)
-    if executable is None or not _enabled(config, "security", "gitleaks"):
-        return []
-    base, tip = commits
-    with tempfile.TemporaryDirectory(prefix="open-axis-gitleaks-") as directory:
-        report = Path(directory) / "report.sarif"
-        with _gitleaks_settings() as settings:
-            arguments = [executable, "git", str(repo), f"--log-opts={base}..{tip}", *settings]
-            _run([*arguments, "--report-path", str(report)], Path(directory))
-        if not report.is_file():
-            return []
+    """Gitleaks starts git itself, so it reads a view of the history in which the repository's
+    attributes hide no file and its configuration starts no program."""
+    base, tip = commits[0], git.resolve(repo, commits[1])  # the view knows commit ids only
+    with isolated_history(repo) as view, _gitleaks_settings() as settings:
+        report = view.parent / "report.sarif"
+        arguments = [executable, "git", str(view), f"--log-opts={base}..{tip}", *settings]
+        environment = history_environment(view)
+        _refuse_errors(_run([*arguments, "--report-path", str(report)], view.parent, environment))
         data = load(report.read_text(encoding="utf-8"))
     return secrets(import_findings(data, "security", repo, lines_of), lines_of)

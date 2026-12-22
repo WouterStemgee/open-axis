@@ -202,7 +202,7 @@ def severity_for_risk(risk: Risk) -> str:
 
 def fingerprint(*parts: str) -> str:
     """A stable identifier from canonical parts (SPEC §10.3)."""
-    digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256("\x1f".join(parts).encode("utf-8", "surrogateescape")).hexdigest()
     return f"sha256:{digest}"
 
 

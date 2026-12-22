@@ -39,7 +39,7 @@ tells the agent exactly what *its own change* made worse, at the moment it can s
 
 ## Quick start
 
-Open Axis is not on PyPI yet. With [uv](https://docs.astral.sh/uv/) you can run it straight from
+Open Axis needs git 2.31 or later and is not on PyPI yet. With [uv](https://docs.astral.sh/uv/) you can run it straight from
 this repository:
 
 ```bash

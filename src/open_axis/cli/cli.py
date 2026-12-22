@@ -271,10 +271,14 @@ def _write_outputs(
         if sarif_models is None or finding.model in sarif_models
     ]
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "feedback.md").write_text(report.render_markdown(result, limit), encoding="utf-8")
-    (directory / "maintainability.json").write_text(report.render_json(result), encoding="utf-8")
-    (directory / "junit.xml").write_text(report.render_junit(result), encoding="utf-8")
-    (directory / "report.sarif").write_text(report.render_sarif(in_sarif), encoding="utf-8")
+    files = {
+        "feedback.md": report.render_markdown(result, limit),
+        "maintainability.json": report.render_json(result),
+        "junit.xml": report.render_junit(result),
+        "report.sarif": report.render_sarif(in_sarif),
+    }
+    for name, text in files.items():  # a file name that is not UTF-8 shows as on the console
+        (directory / name).write_text(text, encoding="utf-8", errors="replace")
 
 
 FAIL_ON_SEVERITIES = ("low", "medium", "high", "critical")
@@ -301,6 +305,8 @@ def _condition_holds(condition: str, result: CheckResult) -> bool:
     worse = [finding for finding in result.findings if finding.change in ("introduced", "worsened")]
     if condition == "objectives":
         return result.failed
+    if condition != "architecture" and result.secrets_unknown:
+        return True
     if condition == "architecture":
         return any(finding.model == "architecture" for finding in worse)
     # Architecture findings fail a check only through `--fail-on architecture`, and findings on
