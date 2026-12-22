@@ -1441,13 +1441,14 @@ version").
 
 #### 9.6.4 Prioritised findings
 
-`open-axis findings --rank prioritized` orders all findings across models for a person or agent
-deciding what to do next: security findings and vulnerable dependencies first, then reliability,
+`open-axis findings` lists all findings across models in one order (`--rank prioritized`, the
+default for text) for a person or agent deciding what to do next: security findings and vulnerable dependencies first, then reliability,
 then duplication overlapping other findings, then other maintainability findings by severity and
 size. Findings in models whose objectives are already met move down one tier, findings in files
 changed on the current branch or in the working tree move to the top of their tier, and findings in
 files without changes in the history period move down one tier. Vendored, generated and non-code
-files are excluded; test files form their own tier.
+files are excluded; test files form their own tier. `--rank weight` orders them by the share of the
+code they affect; it is the default for JSON and SARIF, whose order programs rely on.
 
 #### 9.6.5 Calibration and the open benchmark
 
@@ -1567,6 +1568,10 @@ the SHA-256 of a canonical string:
   it, and the ordinal of that context among identical contexts in the file;
 - open-source health: rule, the package URL without version, and for vulnerabilities the advisory ID.
 
+Text output shows the first 10 digits of a fingerprint. `open-axis triage`, `findings --history`
+and the `finding_id` of the MCP tools take the whole fingerprint or any first 4 or more digits that
+name exactly one finding, with or without `sha256:`.
+
 Fingerprints drive automatic `FIXED` status, re-opening (a `FIXED` finding that reappears becomes
 `RAW` again, keeping its history) and deduplication: findings from different tools that share a CWE
 and a start line merge into one finding that lists every tool, whose fingerprint is the smallest of
@@ -1603,7 +1608,7 @@ Decisions are appended to `.open-axis/triage.jsonl` ([ADR 0009](adr/0009-committ
 fingerprint, rule, status, labels, remark, evidence, actor (the git author identity, plus
 `agent:<runtime>` when an agent recorded it), and timestamp. Readers order events by fingerprint,
 then timestamp; the newest event per fingerprint is the current state, and all events form the
-**audit trail** (`open-axis findings --history <fingerprint>`). `open-axis init` marks the file
+**audit trail** (`open-axis findings --history <id>`). `open-axis init` marks the file
 `merge=union` in `.gitattributes`, so appends on different branches merge without conflicts.
 
 Rules can be disabled for a repository (`security.disabled_rules`, `reliability.disabled_rules`).
@@ -1665,7 +1670,7 @@ unit is changed.
 | Model | Reported as `introduced` or `worsened` when |
 |---|---|
 | Maintainability, unit properties | a new unit is above low risk; or a changed unit's risk category is higher than at the base revision; or a changed unit's metric grew by more than 25% while staying above low risk |
-| Maintainability, duplication | a clone class with an instance overlapping changed lines that is new (introduced), or whose redundant lines grew compared with the base clone classes sharing its windows (worsened) |
+| Maintainability, duplication | a clone class with an instance overlapping changed lines that is new (introduced), or whose redundant lines grew compared with the base clone classes sharing its windows (worsened). The finding is located at the copy the change added or modified most lines of, and its message names the other copies (three at most, then their number) |
 | Maintainability, module coupling | a module whose fan-in crossed into a higher risk category because of the change |
 | Maintainability, file roles | a changed module whose exports spread further over the families of roles ([§9.2.9](#929-file-roles)): `introduced` when it did not mix them at the base revision, `worsened` when its exports span more families, or as many with more exports outside its own family; and a changed file that breaks the casing of its siblings of the same role and did not at the base revision (`introduced`). A module whose exports spread less is `improved`, or `fixed` once it mixes no families; a file that broke its siblings' casing and no longer does, renamed or deleted, is `fixed`, under its fingerprint at the base revision |
 | Architecture | a dependency qualified `UNDESIRABLE`, `CYCLIC`, `BYPASSED_GATEWAY` or `NEW` ([§9.2.7](#927-rules-and-drift)); or a directory component (not a defined one) to which the change added loose files, ending above the code-breakdown limit and above its count at the base revision: `introduced` when it was at or under the limit, `worsened` when it was over. The finding is located at the first file added; moving loose files out of a directory over the limit is `improved`, or `fixed` once it is at or under the limit; or a directory component holding a changed file on either side that, after the change, mixes roles ([§9.2.9](#929-file-roles)) with more files to move than at the base revision: `introduced` when it did not mix them, `worsened` when it did. The finding is located at the changed files among those to move (else the changed files with a side), with the standing finding's advice; a directory with fewer files to move is `improved`, or `fixed` once it no longer mixes roles. Roles are read only for the files of the directories a change touched, and for the whole working side only when a finding needs the repository's directory names |
@@ -1827,7 +1832,7 @@ desktop app) or an `mcpServers` entry, and exits.
 | `reliability_get_findings` | as `security_get_findings` | reliability findings |
 | `opensource_get_risks` | `risk_dimension`, `risk_min` (default `medium`), `limit` | dependencies with their risk per dimension |
 | `opensource_get_vulnerabilities` | `severity_min` (default `medium`), `limit` | vulnerabilities ranked by CVSS, with affected, next and latest versions |
-| `get_finding` | `finding_id` | one finding with its full triage history |
+| `get_finding` | `finding_id` ([§10.3](#103-fingerprints)) | one finding with its full triage history |
 | `update_finding` | `finding_id`, `status`, `remark`, `evidence` (required for `ACCEPTED` and `FALSE_POSITIVE`), `impact` and `exploitability` (together) | records a triage decision ([§10.4](#104-statuses-and-triage)) |
 | `architecture_get_internal` | `path` (default: top-level components) | the children of `path`, with their kind, LOC and `stability` ([§9.2.10](#9210-dependency-direction-without-rules)), and the dependencies among them with counts |
 | `architecture_get_external_deps` | `path` (required), `direction` (`incoming`, `outgoing`, `all`) | one-hop dependencies across the boundary of a file, directory, defined component or group, with counts and example files; at most 50, with `truncated` |
@@ -1919,7 +1924,7 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis check` | Change check ([§11](#11-change-check)). Options: `--base`, `--staged`, `--models`, `--format`, `--out <dir>`, `--sarif-models` (the models in `report.sarif`; `none` for none), `--detail-level default|full`, `--fail-on`, `--max-findings`. |
 | `open-axis analyze` | Full analysis of the system; writes `.open-axis/reports/latest.json`. |
 | `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale), with the accepted findings per property; `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
-| `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized`, `--history <id>`, `--format`. `findings add` records a manual security or reliability finding. |
+| `open-axis findings` | List findings: `--model`, `--property`, `--status`, `--severity`, `--group-by`, `--rank weight|prioritized` ([§9.6.4](#964-prioritised-findings)), `--limit` (default 50), `--history <id>`, `--format`. It says how many findings there are when it shows fewer. `findings add` records a manual security or reliability finding. |
 | `open-axis delta <from> <to>` | Delta quality between two revisions ([§9.1.11](#9111-delta-quality)). |
 | `open-axis architecture` | `graph` (JSON, CSV, DOT; `--level module|component`), `internal [path]`, `deps <path>`, `worst`, `findings`, `split [path] [--check GROUPING \| --seed GROUPING]`, `roles [path]` (text or JSON), `propose-layers [path] [--depth N] [--limit N]` (text or JSON); `worst --show-authors` lists the authors of each component's changes in the history period (identity, changed lines, share). |
 | `open-axis open-source` | Open-source health of the inventory, and the AI technology inventory. |
@@ -1931,13 +1936,16 @@ source, so the version is pinned with the action. Other CI systems run the same 
 | `open-axis explain <rule>` | A rule's definition, thresholds and fix guidance. |
 | `open-axis hook <event>` | Hook contract ([§12.1](#121-hook-contract)) and git hooks ([§12.10](#1210-git-hooks-and-pre-commit)). |
 | `open-axis mcp` | MCP server ([§12.6](#126-mcp-server)); `--tools` restricts the exposed tools, `--roots` serves every repository below the given folders, `--print-config` prints a client configuration. |
-| `open-axis doctor` | Configuration, detected languages, available scanners, and what each missing one would add. |
+| `open-axis doctor` | Configuration, detected languages, and each scanner with what it adds and whether it runs. |
 
 Global options: `-C <path>` (the repository), `--network` (allow network access for this run,
-[§16](#16-security-and-privacy)), `--verbose`.
+[§16](#16-security-and-privacy)), `--verbose` (show the traceback of an internal error).
 
 Exit codes: `0` success (including findings, unless `--fail-on` matched), `1` `--fail-on` matched,
-`2` usage or configuration error, `3` internal error. Hooks always exit `0`.
+`2` usage or configuration error, `3` internal error, `141` the reader of the output closed it early
+(`open-axis findings | head`). Hooks always exit `0`. An option value that is empty, unknown or out of
+range is a usage error that names the valid values, never an empty result; only `--fail-on` may be
+empty, which never fails.
 
 ## 14. Configuration
 
@@ -2080,8 +2088,9 @@ using model `custom` in every output.
 | `github` | GitHub Actions workflow annotations. |
 | runtime | Hook output for `claude-code`, `codex` and `generic` runtimes ([§12.1](#121-hook-contract)). |
 
-`open-axis check --out <dir>` writes `feedback.md`, one `<model>.json` per model, `junit.xml` and
-`report.sarif` at once.
+`open-axis check --out <dir>` writes `feedback.md`, `junit.xml`, `report.sarif` and one
+`<model>.json` per checked model at once: the `json` format with that model's verdict and findings
+only (`ratings` are the maintainability model's).
 
 ## 16. Security and privacy
 
@@ -2456,7 +2465,7 @@ model: open-axis-2026.1, base: origin/main
    unit complexity 14 (was 6), guideline ≤ 5 [worsened, medium]
    Extract branches into well-named units, return early, or replace conditionals with a lookup or polymorphism.
 2. src/checkout/discounts.py:131
-   A block of 9 lines occurs 2 times across components (9 redundant lines). [introduced, low]
+   A block of 9 lines occurs 2 times across components (9 redundant lines). Also at src/orders/totals.py:40. [introduced, low]
    Extract the shared code into one unit and call it from every place that duplicated it.
 3. src/checkout/api.py:22 -> src/db/models.py
    new dependency checkout -> db bypasses the entry modules of db [BYPASSED_GATEWAY, low]

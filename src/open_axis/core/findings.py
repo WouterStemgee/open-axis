@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -204,6 +205,35 @@ def fingerprint(*parts: str) -> str:
     """A stable identifier from canonical parts (SPEC §10.3)."""
     digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
     return f"sha256:{digest}"
+
+
+_PREFIX = "sha256:"
+_SHORT_ID = 10
+_MIN_ID = 4
+
+
+class FindingIdError(ValueError):
+    """An ID that is too short, or that several findings share."""
+
+
+def short_id(identifier: str) -> str:
+    """A fingerprint as people read and type it: its first digits."""
+    return identifier.removeprefix(_PREFIX)[:_SHORT_ID]
+
+
+def resolve_id(text: str, identifiers: Iterable[str]) -> str | None:
+    """The fingerprint an ID names: a whole fingerprint, or the first digits of exactly one,
+    with or without `sha256:`; ``None`` when it names none (SPEC §10.3)."""
+    known = set(identifiers)
+    if text in known:
+        return text
+    digits = text.lower().removeprefix(_PREFIX)
+    if len(digits) < _MIN_ID:
+        raise FindingIdError(f"{text!r} is too short for an id: give at least {_MIN_ID} digits")
+    found = [item for item in known if item.startswith(_PREFIX + digits)]
+    if len(found) > 1:
+        raise FindingIdError(f"id {text} names {len(found)} findings: give more digits")
+    return next(iter(found), None)
 
 
 @dataclass(frozen=True)
