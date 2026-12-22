@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from conftest import GitRepo
+from open_axis.cli.cli import main
 from open_axis.sources.scope import Category, ScopeRules, classify, source_root_of
 
 RULES = ScopeRules()
@@ -44,6 +48,14 @@ RULES = ScopeRules()
         ("build.gradle", b"plugins {}\n", Category.NON_CODE),
         ("scripts/release.main.kts", b"println(1)\n", Category.PRODUCTION),
         ("dist/bundle.js", b"x\n", Category.EXCLUDED),
+        ("src/main/java/acme/order/adapter/out/OrderEntity.java", b"x\n", Category.PRODUCTION),
+        ("crates/shop/src/bin/tool.rs", b"x\n", Category.PRODUCTION),
+        ("src/target/Goal.kt", b"x\n", Category.PRODUCTION),
+        ("web/out/_next/app.js", b"x\n", Category.EXCLUDED),
+        ("target/debug/build/shop/src/lib.rs", b"x\n", Category.EXCLUDED),
+        ("src/Shop.Web/bin/Debug/net8.0/wwwroot/app.js", b"x\n", Category.EXCLUDED),
+        ("src/Shop.Web/bin/x64/Release/app.js", b"x\n", Category.EXCLUDED),
+        ("src/Shop.Web/obj/Shop.AssemblyInfo.cs", b"x\n", Category.EXCLUDED),
         ("image.py", b"\x00\x01binary", Category.EXCLUDED),
     ],
 )
@@ -73,3 +85,14 @@ def test_most_specific_source_root_wins() -> None:
     assert source_root_of("a/b/c.py", ("a", "a/b")) == "a/b"
     assert source_root_of("c.py", (".",)) == "."
     assert source_root_of("x/c.py", ("a",)) is None
+
+
+def test_source_packages_named_like_build_output_reach_the_ratings(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = "class A {\n    int a() {\n        return 1;\n    }\n}\n"
+    repo = git_repo({"src/main/java/acme/adapter/out/A.java": body, "out/production/A.java": body})
+
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == 0
+
+    assert json.loads(capsys.readouterr().out)["volume"]["production_loc"] == 5

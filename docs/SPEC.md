@@ -209,7 +209,11 @@ Each file gets one category, decided in this order; the first match wins:
 
 1. `excluded`: larger than 1 MiB, binary (contains a NUL byte in its first 4 KiB), or matches
    `scope.exclude` or, unless `scope.default_excludes = false`, the default excludes (build output,
-   version-control, IDE and virtual-environment directories, and `.open-axis/`).
+   version-control, IDE and virtual-environment directories, and `.open-axis/`). `out/`, `bin/` and
+   `target/` are build output except below a `src/` directory, where they are packages of source
+   code (`src/main/java/acme/adapter/out/`, Cargo's `src/bin/`); .NET's `bin/**/Debug/` and
+   `bin/**/Release/` are build output everywhere. `open-axis doctor` lists how many excluded files
+   have a known language.
 2. `vendored`: matches `scope.vendored` or a default vendored pattern (`vendor/`, `third_party/`,
    `third-party/`, `node_modules/`, `bower_components/`, `*.min.js`, `*.min.css`).
 3. `generated`: matches `scope.generated`, or its first 5 lines contain a generated-file marker
@@ -387,9 +391,11 @@ coupling, a module's weight is its LOC.
 
 Duplication is detected on the **comparable lines** of each production file: its lines of code,
 with leading and trailing whitespace removed (whitespace inside a line is significant), excluding
-lines that start an import, include, using or package declaration; when such a line opens a bracket
-it does not close (`import (`, `import {`, `from x import (`), every line up to the closing bracket is
-excluded too. Blank and comment-only lines are not lines of code, so a clone may span them.
+lines that start an import, include, using or package declaration, and JavaScript lines that bind a
+`require` (`const x = require("y")`); when an import opens a list of names it does not close
+(`import (`, `import {`, `from x import (`), every line up to the closing bracket is excluded too.
+The body that a declaration opens (`namespace Shop {`, `mod tests {`) is compared, and so are C#
+`using` statements (`using (var db = Open()) {`, `using var db = Open();`). Blank and comment-only lines are not lines of code, so a clone may span them.
 
 1. A **window** is a run of 6 consecutive comparable lines of one file. A window counts only if at
    least 3 of its lines contain a letter or digit, so runs of closing brackets never form a clone.
@@ -412,8 +418,11 @@ per referencing statement over the `CODE_CALL` and `INTERFACE_CALL` edges of the
 ([§9.2.1](#921-dependency-graph)). A statement whose references into the module all compile away
 does not count: in TypeScript, a name used as a type (annotations, `interface` and `implements`
 clauses, type arguments, `as` and `satisfies` types, `ns.Type`) or in a type query (`typeof x` in
-a type). Such a statement is still an edge line, so it counts for the architecture properties
-([ADR 0024](adr/0024-runtime-references-in-module-coupling.md)).
+a type); in Python, a name that the file imports only under `if TYPE_CHECKING:`, and a name in an
+annotation of a file with `from __future__ import annotations`. Such a statement is still an edge
+line, so it counts for the architecture properties
+([ADR 0024](adr/0024-runtime-references-in-module-coupling.md),
+[ADR 0035](adr/0035-python-annotations-that-never-run.md)).
 
 A hub that is meant to be one (a translation function, a schema, shared formatters) stays a
 finding: its coupling is real, and every change to it reaches its users. Accept it with a reason

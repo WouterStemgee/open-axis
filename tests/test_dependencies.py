@@ -7,6 +7,7 @@ module or creates no edge.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,25 @@ def test_python_star_imports_resolve_public_names() -> None:
         }
     )
     assert _lines(graph, "m/user.py", "m/names.py") == {(3, 1)}
+
+
+@pytest.mark.parametrize(
+    ("header", "type_only"),
+    [
+        ("if TYPE_CHECKING:\n    from m.names import Name\n", {4}),
+        ("if typing.TYPE_CHECKING:\n    from m.names import Name\n", {4}),
+        ("if not typing.TYPE_CHECKING:\n    from m.names import Name\n", set()),
+        ("if TYPE_CHECKING:\n    pass\nelse:\n    from m.names import Name\n", set()),
+        ("from __future__ import annotations\nfrom m.names import Name\n", {4}),
+        ("from __future__ import division\nfrom m.names import Name\n", set()),
+    ],
+)
+def test_python_annotations_that_never_run_are_type_only(header: str, type_only: set[int]) -> None:
+    user = f"{header}\ndef f(name: Name) -> None: ...\n"
+    names = {"m/__init__.py": "", "m/names.py": "class Name: ...\n"}
+    edge = _graph({**names, "m/user.py": user}).edges[("m/user.py", "m/names.py", "CODE_CALL")]
+    assert edge.weight == 1  # still an edge, so cycles and entanglement see it (ADR 0024)
+    assert edge.type_only_lines == type_only
 
 
 def test_python_ambiguous_module_names_create_no_edge() -> None:
@@ -220,6 +240,29 @@ def test_typescript_fan_in_fixture_counts_only_runtime_references() -> None:
     ]
     assert graph.fan_in() == expected["fan_in"]
     assert edges == expected["edges"]
+
+
+@pytest.mark.parametrize("name", ["csharp", "monorepo", "python", "rust"])
+def test_coupling_fixture_through_the_graph_command(
+    name: str, git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each fixture's `note` says which references count; its numbers are counted by hand."""
+    folder = COUPLING_FIXTURE.parent / name
+    expected = json.loads((folder / "expected.json").read_text(encoding="utf-8"))
+    repo = git_repo(
+        {
+            path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8")
+            for path in sorted(folder.rglob("*"))
+            if path.is_file() and path.name != "expected.json"
+        }
+    )
+
+    assert main(["-C", str(repo), "architecture", "graph", "--format", "json"]) == 0
+    graph = json.loads(capsys.readouterr().out)
+
+    keys = ("source", "target", "weight", "type_only_weight")
+    assert [{key: edge[key] for key in keys} for edge in graph["edges"]] == expected["edges"]
+    assert graph["external"] == expected["external"]
 
 
 def test_typescript_type_positions_are_type_only() -> None:
@@ -1128,3 +1171,32 @@ def test_swift_xcode_projects_reach_the_resolver(
     assert [(edge["source"], edge["target"]) for edge in edges] == [
         ("ios/App/Root.swift", "ios/App/Sub/Session.swift")
     ]
+
+
+# -- Speed -------------------------------------------------------------------------------------
+
+
+def test_large_inputs_are_read_in_linear_time() -> None:
+    """Both took over 9 seconds when every name was compared with every declaration of its file,
+    and every `require` with every file of the repository; now they take well under one."""
+    functions = "".join(
+        f"export function f{index}(x: number) {{\n  const y = a(x);\n  return y;\n}}\n"
+        for index in range(8000)
+    )
+    typescript = {
+        "src/a.ts": "export function a(x: number) {}\n",
+        "src/b.ts": f"import {{ a }} from './a';\n{functions}",
+    }
+    count = 4000
+    ruby = {
+        f"lib/shop/m{index}.rb": "".join(
+            f"require 'shop/m{(index + step) % count}'\n" for step in range(1, 6)
+        )
+        for index in range(count)
+    }
+
+    for files, weight in ((typescript, 8000), (ruby, 5 * count)):
+        started = time.monotonic()
+        graph = _graph(files)
+        assert sum(_edges(graph).values()) == weight
+        assert time.monotonic() - started < 8
