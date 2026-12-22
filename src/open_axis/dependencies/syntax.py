@@ -38,7 +38,8 @@ class Import:
     - `star`: makes every public name of module `source` available (Python `from m import *`);
     - `reexport`: exports `member` of module `source` as `exported` (``None`` member: the module);
     - `reexport-star`: exports every name of module `source`;
-    - `export`: exports the local name `local` as `exported`.
+    - `export`: exports the local name `local` as `exported`;
+    - `dynamic`: loads module `source` where it runs and binds nothing (`import("./View")`).
     """
 
     local: str

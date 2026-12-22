@@ -39,6 +39,7 @@ _QUERY = """
 (import_statement) @import
 (export_statement) @export
 (call_expression function: (identifier) @require (#eq? @require "require")) @call
+(call_expression function: (import)) @dynamic
 [(identifier) (shorthand_property_identifier)] @id
 """
 _TYPE_QUERY = "(type_identifier) @id\n"  # TypeScript only: plain JavaScript has no types
@@ -142,6 +143,7 @@ def parse(grammar: str, source: str) -> ModuleSyntax:
         *_es_imports(found.get("import", [])),
         *_exports(found.get("export", [])),
         *_requires(found.get("call", [])),
+        *_dynamic(found.get("dynamic", [])),
     ]
     statements = [
         node
@@ -301,6 +303,15 @@ def _requires(calls: list[Node]) -> Iterator[Import]:
             yield Import(text(name), source, None, line(name))
         elif name is not None and name.type == "object_pattern":
             yield from _destructured(name, source)
+
+
+def _dynamic(calls: list[Node]) -> Iterator[Import]:
+    """`import("./View")`, which loads a module where it runs. In a type (`typeof import("x")`) it
+    loads nothing."""
+    for call in calls:
+        source = _required(call)
+        if source and not any(node.type == "type_query" for node in ancestors(call)):
+            yield Import("", source, None, line(call), "dynamic")
 
 
 def _required(call: Node) -> str:
@@ -639,6 +650,9 @@ class JavaScriptResolver:
             targets = {self._use_target(path, item, use) for item in bindings.get(use.name, [])}
             if len(targets) == 1 and (target := targets.pop()) is not None:
                 yield Reference(use.line, *target, type_only=use.type_only)
+        for item in syntax.imports:
+            if item.kind == "dynamic" and (module := self.resolve(path, item.source)) is not None:
+                yield Reference(item.line, module, None)
 
     def _use_target(self, path: str, item: Import, use: Use) -> Target | None:
         if item.member is None:

@@ -27,6 +27,8 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Changed
 
+- **The check report is easier to scan.** Every model has a line of its own, and counts read as words
+  (`no introduced findings`).
 - **A check now covers what the README promises.** `open-axis check`, the git hooks, the MCP tool and
   the stop hook run the security and open-source models next to maintainability, and report new
   cycles between components and dependencies your rules forbid. Before, they ran maintainability
@@ -115,6 +117,10 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **Pages loaded on demand count as dependencies.** `import("./View")` in TypeScript and JavaScript now
+  gives an edge, so a lazily loaded page no longer looks unused.
+- **Kotlin files with a guard in a `when` arm, or a modifier's word as a name, keep their
+  dependencies.** The grammar lost every declaration of such a file.
 - **Edits right after a commit are no longer missed.** With an untracked file in the repository, an edit
   that kept a file's size and was made within a second of the commit was left out of the check.
 - **Fewer false security findings.** Text inside a string literal is no longer read as code, and names

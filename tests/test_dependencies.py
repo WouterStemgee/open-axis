@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import GitRepo
-from open_axis.cli.cli import main
+from open_axis.cli.cli import EXIT_OK, main
 from open_axis.core.config import ConfigError
 from open_axis.dependencies import DependencyGraph, SourceModule, build_graph, correct
 
@@ -1200,3 +1200,44 @@ def test_large_inputs_are_read_in_linear_time() -> None:
         graph = _graph(files)
         assert sum(_edges(graph).values()) == weight
         assert time.monotonic() - started < 8
+
+
+def _graph_edges(repo: Path, capsys: pytest.CaptureFixture[str]) -> set[tuple[str, str]]:
+    assert main(["-C", str(repo), "architecture", "graph"]) == EXIT_OK
+    graph = json.loads(capsys.readouterr().out)
+    return {(edge["source"], edge["target"]) for edge in graph["edges"]}
+
+
+def test_a_page_loaded_on_demand_is_a_dependency(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo(
+        {
+            "src/pages.ts": 'export const loadPlan = () => import("./Plan").then((m) => m.Plan);\n',
+            "src/Plan.tsx": "export function Plan() {\n  return <p>plan</p>;\n}\n",
+            "src/ledger.ts": "export function replay() {\n  return 1;\n}\n",
+            # In a type it loads nothing, and a path that is computed is not known.
+            "src/types.ts": 'export type Ledger = ReturnType<typeof import("./ledger").replay>;\n',
+            "src/any.ts": "export const load = (name: string) => import(`./${name}`);\n",
+        }
+    )
+
+    assert _graph_edges(repo, capsys) == {("src/pages.ts", "src/Plan.tsx")}
+
+
+def test_kotlin_that_the_grammar_cannot_read_keeps_its_dependencies(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A guard in a `when` arm cost the file its declarations, so nothing could depend on it."""
+    repo = git_repo(
+        {
+            "src/Door.kt": (
+                "package shop\n\nclass Door(val shut: Boolean)\n\n"
+                "fun describe(it: Any) = when (it) {\n"
+                '    is Door if it.shut -> "shut"\n    else -> "other"\n}\n'
+            ),
+            "src/Shop.kt": "package shop\n\nclass Shop(private val door: Door)\n",
+        }
+    )
+
+    assert _graph_edges(repo, capsys) == {("src/Shop.kt", "src/Door.kt")}

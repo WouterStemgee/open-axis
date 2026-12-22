@@ -339,9 +339,7 @@ def _architecture_detail(found: tuple[list[Finding], list[Finding], list[Finding
     ]
     if not parts:
         return "no architecture drift"
-    return " and ".join(parts) + (
-        " introduced or worsened; advisory unless --fail-on architecture"
-    )
+    return " and ".join(parts) + (" introduced or worsened; advisory unless --fail-on architecture")
 
 
 def _check_code_breakdown(check: _Check, _model: str, result: CheckResult) -> None:
