@@ -1,7 +1,7 @@
 # Open Axis specification
 
-- **Status**: Draft, version 0.1
-- **Last updated**: 2026-12-11
+- **Status**: Current. It changes in the same pull request as the behaviour it describes, so the
+  version at a release tag describes that release
 - **Audience**: contributors, integrators, and users who want to know exactly what Open Axis
   measures and how it behaves
 
@@ -74,7 +74,7 @@ need an account and a paid licence, and their hosted editions send analysis resu
 | G5 | **Security and dependency hygiene.** Integrate open-source scanners for code security, secrets, reliability defects, vulnerable or unhealthy dependencies, and licenses, and produce an SBOM. |
 | G6 | **Local-first and private.** No account, no telemetry, no network unless enabled, never execute analysed code. |
 | G7 | **Agent-agnostic.** First-class Claude Code and Codex support; any MCP-capable agent; git hooks and CI for humans. |
-| G8 | **Fast enough for every turn.** A change check on a typical change finishes within the budgets in [§17](#17-performance). |
+| G8 | **Fast enough for every turn.** A change check on a typical change aims for the times in [§17](#17-performance). |
 | G9 | **Deterministic.** The same input produces byte-identical output. Input includes the repository at its revision, the configuration, tool versions and any cached network data; ages and periods are measured from the committer date of `HEAD`, never from the wall clock. |
 
 ### 2.2 Non-goals
@@ -209,7 +209,11 @@ Each file gets one category, decided in this order; the first match wins:
 
 1. `excluded`: larger than 1 MiB, binary (contains a NUL byte in its first 4 KiB), or matches
    `scope.exclude` or, unless `scope.default_excludes = false`, the default excludes (build output,
-   version-control, IDE and virtual-environment directories, and `.open-axis/`).
+   version-control, IDE and virtual-environment directories, and `.open-axis/`). `out/`, `bin/` and
+   `target/` are build output except below a `src/` directory, where they are packages of source
+   code (`src/main/java/acme/adapter/out/`, Cargo's `src/bin/`); .NET's `bin/**/Debug/` and
+   `bin/**/Release/` are build output everywhere. `open-axis doctor` lists how many excluded files
+   have a known language.
 2. `vendored`: matches `scope.vendored` or a default vendored pattern (`vendor/`, `third_party/`,
    `third-party/`, `node_modules/`, `bower_components/`, `*.min.js`, `*.min.css`).
 3. `generated`: matches `scope.generated`, or its first 5 lines contain a generated-file marker
@@ -387,9 +391,11 @@ coupling, a module's weight is its LOC.
 
 Duplication is detected on the **comparable lines** of each production file: its lines of code,
 with leading and trailing whitespace removed (whitespace inside a line is significant), excluding
-lines that start an import, include, using or package declaration; when such a line opens a bracket
-it does not close (`import (`, `import {`, `from x import (`), every line up to the closing bracket is
-excluded too. Blank and comment-only lines are not lines of code, so a clone may span them.
+lines that start an import, include, using or package declaration, and JavaScript lines that bind a
+`require` (`const x = require("y")`); when an import opens a list of names it does not close
+(`import (`, `import {`, `from x import (`), every line up to the closing bracket is excluded too.
+The body that a declaration opens (`namespace Shop {`, `mod tests {`) is compared, and so are C#
+`using` statements (`using (var db = Open()) {`, `using var db = Open();`). Blank and comment-only lines are not lines of code, so a clone may span them.
 
 1. A **window** is a run of 6 consecutive comparable lines of one file. A window counts only if at
    least 3 of its lines contain a letter or digit, so runs of closing brackets never form a clone.
@@ -412,8 +418,11 @@ per referencing statement over the `CODE_CALL` and `INTERFACE_CALL` edges of the
 ([§9.2.1](#921-dependency-graph)). A statement whose references into the module all compile away
 does not count: in TypeScript, a name used as a type (annotations, `interface` and `implements`
 clauses, type arguments, `as` and `satisfies` types, `ns.Type`) or in a type query (`typeof x` in
-a type). Such a statement is still an edge line, so it counts for the architecture properties
-([ADR 0024](adr/0024-runtime-references-in-module-coupling.md)).
+a type); in Python, a name that the file imports only under `if TYPE_CHECKING:`, and a name in an
+annotation of a file with `from __future__ import annotations`. Such a statement is still an edge
+line, so it counts for the architecture properties
+([ADR 0024](adr/0024-runtime-references-in-module-coupling.md),
+[ADR 0035](adr/0035-python-annotations-that-never-run.md)).
 
 A hub that is meant to be one (a translation function, a schema, shared formatters) stays a
 finding: its coupling is real, and every change to it reaches its users. Accept it with a reason
@@ -1115,8 +1124,7 @@ runs them in their own build and Open Axis imports the results.
 | Opengrep or Semgrep CE | 30+ | run: the built-in rules plus the user's rule files in `security.rules`, with metrics and registry access disabled |
 | Gitleaks | all | run: secrets in the working tree, and in the change's commits during change checks |
 | Bandit | Python | run |
-| Flawfinder | C, C++ | run |
-| KICS | Dockerfiles, Kubernetes, Terraform, Ansible, other IaC | run |
+| Flawfinder, KICS | C and C++; Dockerfiles, Kubernetes, Terraform, Ansible, other IaC | SARIF import; no adapter yet |
 | gosec, ESLint with security plugins, njsscan, SpotBugs with FindSecBugs, Error Prone, Roslyn analyzers (Security Code Scan, Puma), Fortify, Checkmarx, SonarQube | Go, JavaScript, TypeScript, Java, Kotlin, C#, any | SARIF import |
 | Any SARIF 2.1.0 file | any | `open-axis import-sarif`, or `*.sarif` files placed in `.open-axis/sarif/` |
 | Manual findings | any | `open-axis findings add`: a reviewer's finding with Impact and Exploitability labels, kept in `.open-axis/findings.jsonl` under the rule `<model>/manual`; it starts `REFINED`, follows its first line when lines move, and is never merged with a tool's finding |
@@ -1895,7 +1903,7 @@ record in their report.
 | Skill | What it does |
 |---|---|
 | `setup` | Detects languages, source roots, base branch, branch naming, test and generated patterns; writes `open-axis.toml` and, if the user states behaviour preferences, `.open-axis/profile.md`. Never overwrites populated fields silently. Never changes code. |
-| `change-feedback` | Runs the change check for the requested models (default: maintainability, security, open-source health; architecture on request) and explains the verdict per model. |
+| `change-feedback` | Runs the change check for the requested models (default: maintainability, security, open-source health; architecture and reliability on request) and explains the verdict per model. |
 | `architecture-drift` | `change-feedback architecture`: every new cross-component reference in the diff checked against the graph at the base revision; reports each as clean or drift, naming the existing file it should route through. |
 | `explore-architecture` | Hands a structural question to the `architecture-explorer` agent. |
 | `diagnose` | Metric-based models only (findings-based models are handed to `triage-findings`). **Maintainability**: reads all property ratings and the top 100 candidates per property, cross-references candidates that hurt several properties, tells a concentrated cluster from a diffuse spread, and applies the reject rules: rating within 0.1 of 4.0 without a cluster; generated, vendored or test code; `ACCEPTED` findings; fixes that visibly worsen another property; fixes that change an external interface (public API, serialized names, wire contracts). **Architecture**: picks the directory that owns the problem (structure rating below 3.5; 3.5–4.0 only as a fallback; never 4.0 or above), proposes a move, split, facade or rerouting with the edge arithmetic, or a utility role. Outputs one primary finding, runner-ups and rejected candidates as problem/solution pairs in the code's own terms, never projected rating gains, and writes a handover. Never changes code. |
@@ -1993,7 +2001,8 @@ empty, which never fails.
 
 Configuration lives in `open-axis.toml` at the repository root, or in `[tool.open-axis]` in
 `pyproject.toml`. Unknown keys are an error (exit 2) naming the key. Every key has a default; an
-empty or missing file is valid. A JSON Schema for the file is published with each release.
+empty or missing file is valid. [configuration.md](configuration.md) introduces the settings most
+repositories need; this section lists all of them with their defaults.
 
 ```toml
 extends = ""                     # optional local path to a shared base configuration
@@ -2124,7 +2133,7 @@ using model `custom` in every output.
 | Format | Used for |
 |---|---|
 | `text` | Humans in a terminal. No colour when not a TTY or when `NO_COLOR` is set. |
-| `json` | Machines: `schema_version`, `verdict`, per-model verdicts, `ratings`, `findings`, `notes`; described by a JSON Schema published with each release. |
+| `json` | Machines: `schema_version`, `verdict`, per-model verdicts, `ratings`, `findings` ([§10.1](#101-schema)), `notes`. |
 | `sarif` | Code scanning (SARIF 2.1.0): one run per tool, rules with help text, `security-severity` for security findings, Open Axis fingerprints in `partialFingerprints`. |
 | `markdown` | Pull request comments and the agent report: a headline (`passed` or `failed`) with one line per model; a **Failed checks** table (risk, finding, details, location, suggested action); **Non-urgent findings** (collapsed); **Things that went well** (fixed and improved findings); and a **ratings** table with columns *system at base*, *changed code before*, *new and changed code*. Top 10 findings by default, all with `--detail-level full`. |
 | `junit` | CI test reports: one test case per model verdict, failures for failing models. |
@@ -2173,15 +2182,16 @@ only (`ratings` are the maintainability model's).
 8. **Writes.** Open Axis writes only to `.open-axis/` in the repository; to `open-axis.toml`,
    `.gitignore`, `.gitattributes` and `AGENTS.md` or `CLAUDE.md` on `init` (the last two only with
    `--agents-md`); to the user cache and state directories; and to files named on the command line.
-9. **Supply chain.** Releases are built in GitHub Actions, published to PyPI with trusted
-   publishing and build attestations, and tagged from `main` only. Plugin manifests pin the engine
+9. **Supply chain.** Releases are built in GitHub Actions with build attestations, attached to a
+   GitHub release, and tagged from `main` only. Publishing to PyPI, with trusted publishing, is
+   prepared but not switched on. Plugin manifests pin the engine
    version they invoke.
 
 ## 17. Performance
 
-Budgets on a 2023-class laptop, for a 200,000-LOC repository, with warm caches:
+Design targets on a 2023-class laptop, for a 200,000-LOC repository, with warm caches:
 
-| Operation | Budget (p95) |
+| Operation | Target (p95) |
 |---|---|
 | `prompt` hook | 150 ms |
 | `stop` hook, change of ≤ 20 files, maintainability and architecture only | 3 s |
@@ -2189,9 +2199,12 @@ Budgets on a 2023-class laptop, for a 200,000-LOC repository, with warm caches:
 | `guardrails_quality_check` for one file | 1 s |
 | `open-axis analyze`, maintainability and architecture, cold cache | 60 s |
 
+No job measures these times, so a release can miss them. What is enforced, and tested, is the time
+budget of the stop hook ([§12.1](#121-hook-contract)): a check that is not done after
+`agent.budget_seconds` is skipped, with a one-line notice.
+
 Extraction results are cached by content hash in the user cache directory, so base versions and
-unchanged files are parsed once. A benchmark job tracks these numbers on pinned open-source
-repositories and blocks a release when a budget regresses by more than 20%.
+unchanged files are parsed once.
 
 A cache key holds, besides the content, the engine's version, the extractor's library versions and
 a hash of the extractor's own source, so a development build never reads facts that other code of
@@ -2218,15 +2231,15 @@ model version is a new name, and the previous one stays selectable for at least 
 
 - **Unit tests** for every module, run on Linux, macOS and Windows and on every supported Python.
 - **Conformance fixtures** per language: small source files with expected units and metrics
-  (`tests/fixtures/units/`), expected dependency edges (`tests/fixtures/deps/`) and expected clones
-  (`tests/fixtures/clones/`). They are the normative definition of measurement.
+  (`tests/fixtures/units/`) and small projects with expected dependency edges
+  (`tests/fixtures/coupling/`, `tests/fixtures/interfaces/`). They are the normative definition of
+  measurement.
 - **Change-check scenarios**: temporary git repositories built in tests, with a base commit and a
   working-tree change, asserting the exact findings and verdicts.
 - **Hook contract tests**: recorded payloads from each runtime and the exact expected output.
 - **Property-based tests** for diff-range mapping, fingerprint stability and rating monotonicity
   (a worse risk profile never rates higher).
 - **Dogfooding**: CI runs `open-axis check` on its own pull requests.
-- **Benchmarks**: [§17](#17-performance).
 
 ## 20. Open questions
 
@@ -2360,7 +2373,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 | Multi-repository systems | Equivalent: multi-repository overview from snapshots | M6 |
 | Anonymised git history | Equivalent: history read locally, authors reduced to counts | M3 |
 | Proxy and custom CA | Yes, standard `HTTPS_PROXY` and system trust store | M5 |
-| Scope file with JSON Schema | Yes (`open-axis.toml`) | M1 |
+| Scope file with JSON Schema | Equivalent: `open-axis.toml`, validated when it is loaded, naming the wrong key; no JSON Schema | M1 |
 | Ingest SARIF, SBOM and metadata files from the repository | Yes (`.open-axis/sarif/`, `.open-axis/sbom/`, `[project]`) | M4, M5 |
 | Configuration through environment variables | Yes | M1 |
 | Upload limits and remote timeouts | Not applicable: nothing is uploaded | — |

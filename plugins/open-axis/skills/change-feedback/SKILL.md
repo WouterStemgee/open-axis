@@ -14,8 +14,9 @@ Run the change check and explain the result in terms of the code.
 
 ## Which models
 
-Take them from `$ARGUMENTS` or the request. With none named, use the models this Open Axis
-version supports (`open-axis check` lists models that are not available yet as `not run`).
+Take them from `$ARGUMENTS` or the request. With none named, use
+`maintainability,security,open-source`. Add `architecture` and `reliability` when the user asks for
+them or for everything. Say which models you did not check.
 
 ## Steps
 

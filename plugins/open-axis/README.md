@@ -5,12 +5,15 @@ This plugin connects your coding agent to [Open Axis](../../README.md), which ru
 - **Hooks.** Every prompt gets a short quality nudge. When the agent finishes a turn, Open Axis
   checks what the change made worse and hands the findings back to the agent, at most once per
   prompt. Hooks never block a commit or push, and they fail open.
-- **MCP server.** Exposes `guardrails_quality_check`, `check_changes`, `maintainability_get_ratings`,
-  `maintainability_get_findings`, `get_finding`, `update_finding`, and the architecture tools
-  `architecture_get_internal`, `architecture_get_external_deps`, `architecture_get_worst_dirs`,
-  `architecture_get_findings`, `architecture_get_split_proposal` and
-  `architecture_get_layer_proposal`, and the open-source tools
-  `opensource_get_risks` and `opensource_get_vulnerabilities`.
+- **MCP server**, with these tools:
+  - changes: `guardrails_quality_check`, `check_changes`;
+  - findings: `maintainability_get_ratings`, `maintainability_get_findings`,
+    `security_get_findings`, `reliability_get_findings`, `get_finding`, `update_finding`;
+  - architecture: `architecture_get_internal`, `architecture_get_external_deps`,
+    `architecture_get_worst_dirs`, `architecture_get_findings`,
+    `architecture_get_layer_proposal`, `architecture_get_split_proposal`;
+  - open source: `opensource_get_risks`, `opensource_get_vulnerabilities`;
+  - `list_repositories`, when it serves several repositories.
 - **Skills.** `setup`, `change-feedback`, `diagnose`, `autofix`, `triage-findings`,
   `explore-architecture` and `architecture-drift`.
 - **Agents** (Claude Code).
@@ -67,7 +70,7 @@ started in, and its tools then take a `repository` argument.
 ## Configuration
 
 Behaviour is configured per repository in `open-axis.toml`
-([SPEC §14](../../docs/SPEC.md#14-configuration)):
+([configuration](../../docs/configuration.md)):
 
 ```toml
 [agent]

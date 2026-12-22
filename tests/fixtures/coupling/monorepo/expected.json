@@ -1,0 +1,18 @@
+{
+  "note": "A Vite app whose `tsconfig.json` only refers to a project per part, each with its own `@/*`, and a workspace package reached through its `exports` (a string, conditions and a pattern). Node's own modules are not external packages.",
+  "edges": [
+    {"source": "apps/web/src/main.tsx", "target": "apps/web/src/lib/format.ts", "weight": 1, "type_only_weight": 0},
+    {"source": "apps/web/src/main.tsx", "target": "packages/ui/src/button.tsx", "weight": 1, "type_only_weight": 0},
+    {"source": "apps/web/src/main.tsx", "target": "packages/ui/src/icons/home.tsx", "weight": 1, "type_only_weight": 0},
+    {"source": "apps/web/src/main.tsx", "target": "packages/ui/src/theme.ts", "weight": 1, "type_only_weight": 0},
+    {"source": "apps/web/vite.config.ts", "target": "apps/web/config/server.ts", "weight": 1, "type_only_weight": 0}
+  ],
+  "external": {
+    "apps/api/server.js": [
+      "express"
+    ],
+    "apps/web/src/main.tsx": [
+      "react"
+    ]
+  }
+}

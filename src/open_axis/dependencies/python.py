@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import sys
-from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import PurePosixPath
 
 from tree_sitter import Node
@@ -14,6 +14,7 @@ from open_axis.dependencies.graph import Reference
 from open_axis.dependencies.syntax import (
     Import,
     ModuleSyntax,
+    Spans,
     Use,
     captures,
     is_field,
@@ -40,6 +41,12 @@ _QUERY = """
 (function_definition name: (identifier) @binder)
 (class_definition name: (identifier) @binder)
 (global_statement) @binder
+(future_import_statement) @future
+(if_statement) @if
+(typed_parameter type: (type) @annotation)
+(typed_default_parameter type: (type) @annotation)
+(function_definition return_type: (type) @annotation)
+(assignment type: (type) @annotation)
 """
 _PARAMETER_PARENTS = frozenset(
     {
@@ -69,28 +76,22 @@ def parse(source: str) -> ModuleSyntax:
     Names the file binds itself (parameters, assignments, loop and `with` targets, functions and
     classes, in any scope) shadow imports of the same name and are dropped file-wide: the graph
     under-reports rather than over-reports.
+
+    A use is type-only when it never runs: of a name imported only under `if TYPE_CHECKING:`, or
+    in an annotation of a file with `from __future__ import annotations`.
     """
     root = parser("python").parse(source.encode("utf-8")).root_node
     found = captures("python", _QUERY, root)
     imports = [*_imports(found.get("import", [])), *_from_imports(found.get("from", []))]
-    spans = sorted(
-        (node.start_byte, node.end_byte)
-        for node in [*found.get("import", []), *found.get("from", [])]
-    )
     shadowed = _bound_names(found.get("binder", []))
-    bound = {item.local for item in imports if item.local} - shadowed
-    star = any(item.kind == "star" for item in imports)
-    uses = [
-        use
-        for node in found.get("id", [])
-        if (name := text(node)) not in shadowed
-        and (star or name in bound)
-        and (use := _use(node, spans)) is not None
-    ]
+    type_only = _never_run(found, imports)
     return ModuleSyntax(
         imports=tuple(imports),
         definitions=_definitions(root),
-        uses=tuple(uses),
+        uses=tuple(
+            Use(text(node), tuple(_members(node)), line(node), type_only(node))
+            for node in _uses(found, imports, shadowed)
+        ),
         members=_public_names(root),
         shadowed=frozenset(shadowed),
     )
@@ -209,16 +210,42 @@ def _assigned_names(node: Node, definitions: dict[str, int]) -> None:
             definitions.setdefault(text(name), line(name))
 
 
-def _use(node: Node, spans: list[tuple[int, int]]) -> Use | None:
-    if _in_import(node, spans) or _not_a_use(node):
-        return None
-    return Use(text(node), tuple(_members(node)), line(node))
+def _uses(
+    found: Mapping[str, list[Node]], imports: list[Import], shadowed: set[str]
+) -> Iterator[Node]:
+    """The uses of imported names, or of any name when a star import could provide it."""
+    statements = Spans([*found.get("import", []), *found.get("from", [])])
+    star = any(item.kind == "star" for item in imports)
+    bound = {item.local for item in imports if item.local}
+    for node in found.get("id", []):
+        name = text(node)
+        known = name not in shadowed and (star or name in bound)
+        if known and not statements.hold(node) and not _not_a_use(node):
+            yield node
 
 
-def _in_import(node: Node, spans: list[tuple[int, int]]) -> bool:
-    """Whether a name is part of an import statement (`spans` are the statements, sorted)."""
-    index = bisect_right(spans, (node.start_byte, sys.maxsize)) - 1
-    return index >= 0 and spans[index][0] <= node.start_byte < spans[index][1]
+def _never_run(found: Mapping[str, list[Node]], imports: list[Import]) -> Callable[[Node], bool]:
+    """Tells whether a use of a name never runs, and so is type-only."""
+    postponed = any("annotations" in text(node) for node in found.get("future", []))
+    unread = Spans(found.get("annotation", []) if postponed else [])
+    erased = _type_checking_names(found.get("if", []), imports)
+    return lambda node: text(node) in erased or unread.hold(node)
+
+
+def _type_checking_names(statements: list[Node], imports: list[Import]) -> set[str]:
+    """Names that only `if TYPE_CHECKING:` blocks import, so no code that runs can use them."""
+    guarded = {number for statement in statements for number in _type_checking_lines(statement)}
+    running = {item.local for item in imports if item.line not in guarded}
+    return {item.local for item in imports if item.line in guarded} - running
+
+
+def _type_checking_lines(statement: Node) -> range:
+    """The lines that an `if` statement guards with `TYPE_CHECKING`."""
+    condition = text(statement.child_by_field_name("condition"))
+    block = statement.child_by_field_name("consequence")
+    if block is None or not re.fullmatch(r"(\w+\.)?TYPE_CHECKING", condition):
+        return range(0)
+    return range(line(block), block.end_point[0] + 2)
 
 
 def _not_a_use(node: Node) -> bool:
@@ -264,7 +291,6 @@ class PythonResolver:
         for path in modules:
             for name in self._names(path, source_roots):
                 self.index[name].add(path)
-        self.top_level = {name.split(".")[0] for name in self.index}
         self._resolved: dict[tuple[str, str], str | None] = {}
         self._members: dict[tuple[str, str], Target] = {}
         self._visiting: set[tuple[str, str]] = set()
@@ -379,19 +405,20 @@ class PythonResolver:
         return name in public if public else not name.startswith("_")
 
     def _binding(self, importer: str, item: Import) -> Target | None:
-        if item.member is None:
-            module = self.resolve_module(importer, item.source)
-            return None if module is None else (module, None, True)
         module = self.resolve_module(importer, item.source)
-        if module is None:  # a namespace package has no file of its own
-            joined = (
-                f"{item.source}.{item.member}"
-                if not item.source.endswith(".")
-                else (item.source + item.member)
-            )
-            sub = self.resolve_module(importer, joined)
-            return None if sub is None else (sub, None, True)
-        return self.member(module, item.member)
+        if item.member is None:
+            return None if module is None else (module, None, True)
+        # A namespace package has no file of its own; a package that imports from itself
+        # (`from . import orders` in its `__init__.py`) names its submodule.
+        sub = self._submodule(importer, item) if module in (None, importer) else None
+        if sub is not None:
+            return (sub, None, True)
+        return None if module is None else self.member(module, item.member)
+
+    def _submodule(self, importer: str, item: Import) -> str | None:
+        """The module that `from source import member` names, when the member is one."""
+        separator = "" if item.source.endswith(".") else "."
+        return self.resolve_module(importer, f"{item.source}{separator}{item.member}")
 
     def references(self, path: str) -> Iterator[Reference]:
         syntax = self.modules[path]
@@ -411,7 +438,7 @@ class PythonResolver:
                 else self._starred(stars, syntax, use)
             )
             if target is not None:
-                yield Reference(use.line, *target)
+                yield Reference(use.line, *target, type_only=use.type_only)
 
     def _bound(self, path: str, items: list[Import], use: Use) -> tuple[str, int | None] | None:
         targets = {self._use_target(path, item, use) for item in items}
@@ -474,6 +501,7 @@ class PythonResolver:
                 and top not in sys.stdlib_module_names
                 and self.resolve_module(path, item.source) is None
                 and self.resolve_module(path, top) is None
+                and (item.member is None or self._submodule(path, item) is None)
             ):
                 packages.add(top)
         return packages
