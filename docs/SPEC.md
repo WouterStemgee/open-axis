@@ -359,9 +359,11 @@ Open Axis has two kinds of models:
   findings with a status. You triage them.
 
 All models are versioned together under a model name. This specification defines
-`open-axis-2026.1`, the default, calibrated from the open benchmark, and the uncalibrated
-`open-axis-2026` it was derived from. A repository can pin a model with `model.name`; a new model version never
-silently changes the numbers of a pinned repository.
+`open-axis-2026.2`, the default, calibrated from the open benchmark; `open-axis-2026.1`, the default
+until 0.15.0, calibrated from an earlier measurement of the same systems
+([ADR 0041](adr/0041-recalibrated-model.md)); and the uncalibrated `open-axis-2026` both were derived
+from. A repository can pin a model with `model.name`; a new model version never silently changes the
+numbers of a pinned repository.
 
 ### 9.1 Maintainability
 
@@ -491,8 +493,26 @@ test quality.
 
 A risk-profile property is rated by comparing its cumulative percentages (LOC in `moderate` or worse,
 `high` or worse, `very high`) with the model's rating table ([§9.6](#96-ratings-objectives-and-trends)
-defines the interpolation). The tables of the default model, `open-axis-2026.1`, calibrated from
+defines the interpolation). The tables of the default model, `open-axis-2026.2`, calibrated from
 the open benchmark ([§9.6.5](#965-calibration-and-the-open-benchmark)):
+
+| Property | Stars | moderate or worse | high or worse | very high |
+|---|---|---|---|---|
+| Unit size | 5 / **4** / 3 / 2 | 16.9 / **48.0** / 60.0 / 75.0 | 6.1 / **24.2** / 30.3 / 43.3 | 2.3 / **9.1** / 11.4 / 29.6 |
+| Unit complexity | 5 / **4** / 3 / 2 | 11.2 / **20.7** / 34.4 / 49.6 | 1.9 / **7.5** / 18.6 / 28.2 | 0.3 / **1.1** / 6.9 / 15.2 |
+| Unit interfacing | 5 / **4** / 3 / 2 | 7.8 / **15.4** / 21.8 / 37.2 | 0.9 / **3.4** / 4.8 / 17.7 | 0.2 / **0.9** / 1.1 / 11.6 |
+| Module coupling | 5 / **4** / 3 / 2 | 2.4 / **9.7** / 37.2 / 70.7 | 1.3 / **5.3** / 23.3 / 54.5 | 0.5 / **1.8** / 10.1 / 30.7 |
+
+| System-level property | 5 stars | **4** | 3 | 2 |
+|---|---|---|---|---|
+| Duplication, % redundant LOC (at most) | 1.5 | **5.8** | 7.3 | 18.0 |
+| Component independence, % hidden LOC (at least) | 98.6 | **94.5** | 71.9 | 40.9 |
+| Component entanglement, violation degree % (at most) | 1.3 | **5.0** | 6.3 | 27.5 |
+
+The model `open-axis-2026.1`, the default until 0.15.0, was calibrated from the same systems, measured
+with the engine of 0.8.0. It rates module coupling more leniently; the system-level table is the same,
+to one decimal ([ADR 0041](adr/0041-recalibrated-model.md)). It stays available with
+`model.name = "open-axis-2026.1"`:
 
 | Property | Stars | moderate or worse | high or worse | very high |
 |---|---|---|---|---|
@@ -500,12 +520,6 @@ the open benchmark ([§9.6.5](#965-calibration-and-the-open-benchmark)):
 | Unit complexity | 5 / **4** / 3 / 2 | 11.4 / **20.7** / 31.7 / 50.7 | 1.9 / **7.5** / 17.7 / 31.1 | 0.3 / **1.1** / 7.1 / 16.1 |
 | Unit interfacing | 5 / **4** / 3 / 2 | 7.7 / **15.4** / 22.9 / 36.1 | 0.9 / **3.4** / 4.8 / 16.9 | 0.2 / **0.9** / 1.1 / 11.1 |
 | Module coupling | 5 / **4** / 3 / 2 | 2.4 / **9.7** / 40.4 / 75.7 | 1.3 / **5.3** / 31.5 / 60.3 | 0.5 / **1.8** / 20.2 / 36.3 |
-
-| System-level property | 5 stars | **4** | 3 | 2 |
-|---|---|---|---|---|
-| Duplication, % redundant LOC (at most) | 1.5 | **5.8** | 7.3 | 18.0 |
-| Component independence, % hidden LOC (at least) | 98.6 | **94.5** | 71.9 | 40.9 |
-| Component entanglement, violation degree % (at most) | 1.3 | **5.0** | 6.3 | 27.5 |
 
 The **bold 4-star columns** are the 4-star limits published in public maintainability guidance for
 producers ([§21](#21-references)), except component entanglement, whose published limit applies to
@@ -1522,10 +1536,12 @@ code they affect; it is the default for JSON and SARIF, whose order programs rel
 
 The **open benchmark** ([benchmark.md](benchmark.md)) is a list of open-source repositories at
 pinned commits (`benchmark/repositories.toml`), and the measurement of each with Open Axis's
-default configuration (`benchmark/results/`): its production LOC, the cumulative risk profiles of
+default configuration (`benchmark/results/<model>/`): its production LOC, the cumulative risk profiles of
 the profile properties, and the system-level values (duplication, exposed share for component
 independence, component entanglement). `scripts/benchmark.py` pins, fetches (shallow clones,
-nothing is run) and measures them; `scripts/calibrate.py` derives a model from the results.
+nothing is run) and measures them; `scripts/calibrate.py` derives a model from the results;
+`scripts/compare_models.py` compares two models and the ratings they give the systems. The results of
+every calibrated model are kept, so each can be derived again.
 
 For every cumulative column and system value, the 5-, 3- and 2-star maxima are the 5th, 65th and
 95th percentiles of the benchmark systems (sample quantiles, interpolating between ranks): the
@@ -2072,7 +2088,7 @@ vendored = []
 check_tests = false              # maintainability rules on test code in change checks
 
 [model]
-name = "open-axis-2026.1"
+name = "open-axis-2026.2"
 thresholds = {}                  # overrides, same shape as the model data file (§9.1.8)
 
 [objectives]
@@ -2580,7 +2596,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 ### B.1 Stop hook report to the agent
 
 ```text
-open-axis: failed (base origin/main, model open-axis-2026.1)
+open-axis: failed (base origin/main, model open-axis-2026.2)
   maintainability  worsened: changed code 4.1 → 3.2, objective 3.5
   security         achieved: no introduced findings
   open-source      achieved: no added or upgraded packages

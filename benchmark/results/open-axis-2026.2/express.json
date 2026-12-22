@@ -1,0 +1,40 @@
+{
+  "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+  "exclude": [
+    "examples/"
+  ],
+  "language": "javascript",
+  "loc_by_language": {
+    "javascript": 1141
+  },
+  "open-axis": "0.15.0.dev0",
+  "production_loc": 1141,
+  "profiles": {
+    "module_coupling": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "unit_complexity": [
+      38.475,
+      9.3777,
+      0.0
+    ],
+    "unit_interfacing": [
+      18.0543,
+      0.0,
+      0.0
+    ],
+    "unit_size": [
+      44.7853,
+      15.4251,
+      6.2226
+    ]
+  },
+  "repository": "express",
+  "system": {
+    "component_exposure": 0.0,
+    "duplication": 0.5259
+  },
+  "url": "https://github.com/expressjs/express"
+}

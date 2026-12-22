@@ -17,7 +17,7 @@ from open_axis.core.rating import (
     unbounded_scale,
 )
 
-DEFAULT_MODEL = "open-axis-2026.1"
+DEFAULT_MODEL = "open-axis-2026.2"
 UNIT_PROPERTIES = ("unit_size", "unit_complexity", "unit_interfacing")
 PROFILE_PROPERTIES = (*UNIT_PROPERTIES, "module_coupling")
 

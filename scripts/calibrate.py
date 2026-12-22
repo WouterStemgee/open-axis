@@ -2,9 +2,9 @@
 
 Usage, after `scripts/benchmark.py measure`:
 
-    uv run python scripts/calibrate.py --base open-axis-2026 --name open-axis-2026.1
+    uv run python scripts/calibrate.py --base open-axis-2026 --name open-axis-2026.2
 
-Reads `benchmark/results/*.json` and the base model, and writes
+Reads `benchmark/results/<name>/*.json` and the base model, and writes
 `src/open_axis/data/models/<name>.toml`: the base model with `calibrated = true` and the
 calibrated 5-, 4-, 3- and 2-star maxima (`open_axis.calibration` explains the rule). The output
 depends on nothing but those files, so the model can be rebuilt and checked by anyone.
@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import tomllib
 from pathlib import Path
 
@@ -32,11 +33,19 @@ def main() -> None:
     args = parser.parse_args()
     base_text = (MODELS / f"{args.base}.toml").read_text(encoding="utf-8")
     base = tomllib.loads(base_text)
-    results = [json.loads(path.read_text()) for path in sorted(RESULTS.glob("*.json"))]
+    results = _results(args.name)
     scales = calibrate(results, base["four_star"])
     text = _model_text(base_text, args.name, results, scales)
     (MODELS / f"{args.name}.toml").write_text(text, encoding="utf-8")
     print(f"{args.name}: calibrated from {len(results)} systems")
+
+
+def _results(name: str) -> list[dict[str, object]]:
+    """The benchmark measurements of the model with this name."""
+    paths = sorted((RESULTS / name).glob("*.json"))
+    if not paths:
+        sys.exit(f"{name}: no results; run `benchmark.py measure --name {name}`")
+    return [json.loads(path.read_text(encoding="utf-8")) for path in paths]
 
 
 def _model_text(base: str, name: str, results: list[dict[str, object]], scales: dict) -> str:  # type: ignore[type-arg]
@@ -47,7 +56,8 @@ def _model_text(base: str, name: str, results: list[dict[str, object]], scales: 
         "# The risk-category edges and the 4-star limits are the values published in public\n"
         "# maintainability guidance for producers (SPEC §21). The 5-, 3- and 2-star maxima of\n"
         f"# the maintainability tables come from {len(results)} open-source systems ({loc} LOC)\n"
-        f"# in benchmark/, measured with Open Axis {', '.join(versions)}: the {FIVE:.0%},\n"
+        f"# in benchmark/results/{name}/, measured with Open Axis "
+        f"{', '.join(versions)}: the {FIVE:.0%},\n"
         f"# {THREE:.0%} and {TWO:.0%} percentiles of the systems, bounded so that every band\n"
         "# keeps a width of its own (SPEC §9.6.5, scripts/calibrate.py). The architecture scales\n"
         "# are still derived with the factors below.\n"

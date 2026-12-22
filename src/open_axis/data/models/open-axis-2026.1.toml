@@ -3,7 +3,7 @@
 # The risk-category edges and the 4-star limits are the values published in public
 # maintainability guidance for producers (SPEC §21). The 5-, 3- and 2-star maxima of
 # the maintainability tables come from 31 open-source systems (431335 LOC)
-# in benchmark/, measured with Open Axis 0.8.0.dev0: the 5%,
+# in benchmark/results/open-axis-2026.1/, measured with Open Axis 0.8.0.dev0: the 5%,
 # 65% and 95% percentiles of the systems, bounded so that every band
 # keeps a width of its own (SPEC §9.6.5, scripts/calibrate.py). The architecture scales
 # are still derived with the factors below.
