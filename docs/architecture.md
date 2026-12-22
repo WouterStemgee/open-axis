@@ -247,8 +247,8 @@ that is at least 0.4 less stable, `architecture/unstable-dependency` says so:
 
 ```text
 $ open-axis findings --model architecture
-low  apps/web/src/ui/Table.tsx:43 Component apps/web/src/ui (instability 0.03, Ca 155, Ce 4)
-     depends on apps/web/src/components (instability 0.76, Ca 21, Ce 68), which is less stable ...
+3f0c9a71d2 low      RAW            apps/web/src/ui/Table.tsx:43 Component apps/web/src/ui
+     (instability 0.03, Ca 155, Ce 4) depends on apps/web/src/components (instability 0.76, Ca 21, Ce 68), which is less stable ...
 ```
 
 Let Open Axis propose a layering from the dependencies, and paste it:

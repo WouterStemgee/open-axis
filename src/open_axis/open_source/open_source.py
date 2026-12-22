@@ -22,7 +22,7 @@ from open_axis.core.config import OPEN_SOURCE_DIMENSIONS, Config, ConfigError
 from open_axis.core.findings import Finding, Location, Measure, fingerprint, quoted, register
 from open_axis.core.findings import Rule as RuleDocumentation
 from open_axis.core.network import Client
-from open_axis.core.rating import PERCENT, Scale, display, geometric_mean, rate, star_text
+from open_axis.core.rating import PERCENT, Scale, geometric_mean, rate, rating_text
 from open_axis.inventory import Dependency, inventory, merged
 from open_axis.maintainability.analysis import LIBRARY_CATEGORIES, Snapshot
 from open_axis.open_source import sbom, spdx
@@ -774,9 +774,7 @@ class Ratings:
 
     def text(self) -> str:
         """The overall rating for humans: without stars when it is partial."""
-        if self.partial and self.overall is not None:
-            return f"{display(self.overall)} (partial: {', '.join(self.not_measured)} not measured)"
-        return star_text(self.overall)
+        return rating_text(self.overall, self.not_measured)
 
     def to_dict(self) -> dict[str, object]:
         return {

@@ -16,7 +16,13 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from open_axis.architecture.architecture_rules import Rule, dependency_fingerprint, violations
+from open_axis.architecture.architecture_rules import (
+    CYCLIC,
+    UNDESIRABLE,
+    Rule,
+    dependency_fingerprint,
+    violations,
+)
 from open_axis.architecture.direction import stability
 from open_axis.architecture.direction.stability import Chains, Unstable
 from open_axis.core.area import Area
@@ -24,8 +30,6 @@ from open_axis.core.findings import Finding, Location, Measure, quoted
 from open_axis.dependencies.graph import PACKAGE, DependencyGraph, Edge
 from open_axis.maintainability.components import communication_lines, lines_on_cycles
 
-UNDESIRABLE = "architecture/undesirable-dependency"
-CYCLIC = "architecture/cyclic-dependency"
 RELATED_LIMIT = 10
 FINDINGS_LIMIT = 25
 

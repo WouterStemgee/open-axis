@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, write
-from open_axis.architecture.architecture_rules import rules_from
-from open_axis.architecture.standing import UNDESIRABLE, Standing
+from open_axis.architecture.architecture_rules import UNDESIRABLE, rules_from
+from open_axis.architecture.standing import Standing
 from open_axis.assessment.change import CheckResult, detect_change, run_check
 from open_axis.assessment.system import analyse_repository
 from open_axis.cli.cli import main

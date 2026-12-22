@@ -17,9 +17,9 @@ from open_axis.architecture.architecture import (
     internal_view,
     worst_view,
 )
-from open_axis.architecture.architecture_rules import rules_from
+from open_axis.architecture.architecture_rules import CYCLIC, UNDESIRABLE, rules_from
 from open_axis.architecture.history import Commit, parse
-from open_axis.architecture.standing import CYCLIC, UNDESIRABLE, Standing, dependencies_view
+from open_axis.architecture.standing import Standing, dependencies_view
 from open_axis.cli.cli import main
 from open_axis.core.area import Area, PathNotFoundError
 from open_axis.core.config import ConfigError

@@ -15,6 +15,7 @@ from typing import Any, TypeVar
 from open_axis.agents.session import SessionState, load, save, session_key
 from open_axis.assessment.change import (
     CODE_BREAKDOWN,
+    DEPENDENCY_RULES,
     MIXED_ROLES,
     CheckResult,
     detect_change,
@@ -316,10 +317,14 @@ def _stop_check(call: HookCall, state: SessionState) -> tuple[CheckResult | None
 
 
 def _stop_models(config: Config) -> tuple[str, ...]:
-    """Maintainability, and the code-breakdown and mixed-roles rules unless `agent.code_breakdown`
-    or `agent.mixed_roles` is off."""
+    """The models of `agent.models`; new cycles and forbidden dependencies; and the code-breakdown
+    and mixed-roles rules unless `agent.code_breakdown` or `agent.mixed_roles` is off."""
     rules = {CODE_BREAKDOWN: "code_breakdown", MIXED_ROLES: "mixed_roles"}
-    return ("maintainability", *(rule for rule, key in rules.items() if config.get("agent", key)))
+    return (
+        *config.get("agent", "models"),
+        *DEPENDENCY_RULES,
+        *(rule for rule, key in rules.items() if config.get("agent", key)),
+    )
 
 
 def _stop_outcome(

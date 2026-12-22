@@ -20,6 +20,7 @@ from open_axis.assessment.queries import record_fixed, triaged
 from open_axis.assessment.system import analyse_repository
 from open_axis.core import git
 from open_axis.core.config import load_config
+from open_axis.core.findings import resolve_id
 from open_axis.core.model import load_model
 from open_axis.triage.triage import LABELS, Decision, TriageError, now, record, validate
 
@@ -38,7 +39,9 @@ def register(commands: Subparsers) -> dict[str, Callable[[argparse.Namespace], i
     """Add the agent commands to the parser and return their handlers."""
     _add_mcp(commands)
     triage = commands.add_parser("triage", help="record a triage decision for a finding")
-    triage.add_argument("finding_id")
+    triage.add_argument(
+        "finding_id", help="the id `open-axis findings` shows, or the first digits of it"
+    )
     triage.add_argument(
         "--status",
         required=True,
@@ -181,9 +184,10 @@ def _cmd_triage(args: argparse.Namespace) -> int:
     result = analyse_repository(repo, config, model)
     record_fixed(repo, result)
     findings = {finding.fingerprint: finding for finding in triaged(repo, result)}
-    finding = findings.get(args.finding_id)
-    if finding is None:
+    found = resolve_id(args.finding_id, findings)
+    if found is None:
         raise CommandError(f"no current finding with id {args.finding_id}")
+    finding = findings[found]
     decision = Decision(
         fingerprint=finding.fingerprint,
         rule=finding.rule,

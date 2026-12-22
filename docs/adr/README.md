@@ -52,3 +52,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0031](0031-direction-without-configuration.md) | Dependency direction without configuration: instability, unstable dependencies and proposed layers | Accepted |
 | [0032](0032-transitive-vulnerabilities-by-default.md) | Scan transitive dependencies for vulnerabilities by default | Accepted |
 | [0037](0037-one-finding-per-rule-and-dependency.md) | One finding per configured rule, and one per dependency | Accepted |
+| [0040](0040-what-a-check-covers-by-default.md) | A check covers security, dependencies and cycles by default | Accepted |
