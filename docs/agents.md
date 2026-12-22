@@ -28,12 +28,8 @@ open-axis doctor
 
 ## Claude Code
 
-Install the engine once (the plugin never downloads it by itself), then add the marketplace and
+With the engine installed (the plugin never downloads it by itself), add the marketplace and
 install the plugin:
-
-```bash
-uv tool install git+https://github.com/WouterStemgee/open-axis@v0.13.0
-```
 
 ```text
 /plugin marketplace add WouterStemgee/open-axis
@@ -146,7 +142,7 @@ framework:
 ```yaml
 repos:
   - repo: https://github.com/WouterStemgee/open-axis
-    rev: v0.4.0
+    rev: v0.13.0
     hooks:
       - id: open-axis
 ```

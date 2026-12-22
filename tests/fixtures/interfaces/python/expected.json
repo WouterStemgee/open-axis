@@ -23,11 +23,15 @@
         [
           22,
           12
+        ],
+        [
+          34,
+          17
         ]
       ],
       "source": "web/client.py",
       "target": "users/api.py"
     }
   ],
-  "note": "Flask with a Blueprint prefix, FastAPI with an APIRouter prefix; requests, sessions and httpx clients. Concatenated URLs are left out."
+  "note": "Flask with a Blueprint prefix, FastAPI with an APIRouter prefix (also for the empty path); requests, sessions and httpx clients. Concatenated URLs are left out."
 }

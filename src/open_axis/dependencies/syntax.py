@@ -11,7 +11,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Callable, Iterator
+import sys
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from importlib import import_module
@@ -51,7 +53,8 @@ class Import:
 class Use:
     """A use of a name, with the members accessed on it (`name.member...`).
 
-    `type_only` marks a use in a TypeScript type position, which compiles away (SPEC §9.1.4).
+    `type_only` marks a use as a type that is gone at run time: a TypeScript type position, or a
+    Python annotation that is never evaluated (SPEC §9.1.4).
     """
 
     name: str
@@ -172,6 +175,23 @@ def is_field(node: Node, parent: Node | None, name: str) -> bool:
         return False
     child = parent.child_by_field_name(name)
     return child is not None and child.start_byte == node.start_byte and child.type == node.type
+
+
+class Spans:
+    """Stretches of a file, such as its import statements, that a position can be looked up in."""
+
+    def __init__(self, nodes: Iterable[Node]) -> None:
+        self._merged: list[tuple[int, int]] = []
+        for start, end in sorted((node.start_byte, node.end_byte) for node in nodes):
+            if self._merged and start <= self._merged[-1][1]:
+                self._merged[-1] = (self._merged[-1][0], max(end, self._merged[-1][1]))
+            else:
+                self._merged.append((start, end))
+
+    def hold(self, node: Node) -> bool:
+        """Whether a node starts inside one of the stretches."""
+        index = bisect_right(self._merged, (node.start_byte, sys.maxsize)) - 1
+        return index >= 0 and node.start_byte < self._merged[index][1]
 
 
 # -- cache -------------------------------------------------------------------------------------

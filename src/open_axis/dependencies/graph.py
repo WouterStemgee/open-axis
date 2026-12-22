@@ -20,7 +20,8 @@ PACKAGE = "PACKAGE"
 class Reference:
     """A statement in one module that refers to a definition in another.
 
-    `type_only` marks a reference that compiles away: a TypeScript type (SPEC §9.1.4).
+    `type_only` marks a reference that is gone at run time: a TypeScript type, or a Python
+    annotation that never runs (SPEC §9.1.4).
     """
 
     line: int

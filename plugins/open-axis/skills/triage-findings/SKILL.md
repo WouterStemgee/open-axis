@@ -23,7 +23,8 @@ findings follow [their own section](#open-source-health).
 
 1. Ask the MCP tool `security_get_findings` (or `reliability_get_findings`) for the open findings:
    `RAW`, `REFINED` and `WILL_FIX`, highest severity first. Without the MCP server, use
-   `open-axis findings --model security --format json`.
+   `open-axis findings --model security --status RAW,REFINED,WILL_FIX --rank prioritized
+   --limit 1000 --format json`.
 2. Read `SECURITY-CONTEXT.md` at the repository root when it exists: who uses the system, where it
    runs, what data it handles, which controls exist. Without it, assume the system is public-facing
    and business-critical.

@@ -16,6 +16,7 @@ from open_axis.dependencies.graph import Reference
 from open_axis.dependencies.syntax import (
     Import,
     ModuleSyntax,
+    Spans,
     Use,
     ancestors,
     captures,
@@ -25,6 +26,7 @@ from open_axis.dependencies.syntax import (
     text,
     unquote,
 )
+from open_axis.sources.globs import matches_any
 
 LANGUAGES = ("typescript", "javascript")
 MAX_DEPTH = 8
@@ -73,6 +75,54 @@ _NAME_PARENTS = _DECLARATIONS | {
     "type_parameter",
 }
 
+# Node's own modules, which code can import without the `node:` prefix.
+_NODE_MODULES = frozenset(
+    [
+        "assert",
+        "async_hooks",
+        "buffer",
+        "child_process",
+        "cluster",
+        "console",
+        "constants",
+        "crypto",
+        "dgram",
+        "diagnostics_channel",
+        "dns",
+        "domain",
+        "events",
+        "fs",
+        "http",
+        "http2",
+        "https",
+        "inspector",
+        "module",
+        "net",
+        "os",
+        "path",
+        "perf_hooks",
+        "process",
+        "punycode",
+        "querystring",
+        "readline",
+        "repl",
+        "stream",
+        "string_decoder",
+        "sys",
+        "timers",
+        "tls",
+        "trace_events",
+        "tty",
+        "url",
+        "util",
+        "v8",
+        "vm",
+        "wasi",
+        "worker_threads",
+        "zlib",
+    ]
+)
+
 
 def grammar_for(path: str) -> str:
     suffix = PurePosixPath(path).suffix.lower()
@@ -94,16 +144,18 @@ def parse(grammar: str, source: str) -> ModuleSyntax:
         *_requires(found.get("call", [])),
     ]
     statements = [
-        (node.start_byte, node.end_byte)
+        node
         for node in found.get("import", []) + found.get("export", [])
         if node.type == "import_statement" or _forwards(node)
     ]
-    shadowed, declarations = _bindings(found.get("binder", []), found.get("declared", []))
+    binders, declared = found.get("binder", []), found.get("declared", [])
+    shadowed = _shadowed(binders, declared)
+    declarations = Spans([*statements, *binders, *declared])
     bound = {item.local for item in imports if item.local and item.kind == "import"} - shadowed
     uses = [
         use
         for node in found.get("id", [])
-        if text(node) in bound and (use := _use(node, [*statements, *declarations])) is not None
+        if text(node) in bound and (use := _use(node, declarations)) is not None
     ]
     definitions = _definitions(root, imports)
     return ModuleSyntax(
@@ -128,11 +180,10 @@ def _default_identifier(statement: Node) -> Node | None:
     return value if value is not None and value.type == "identifier" else None
 
 
-def _bindings(binders: list[Node], declared: list[Node]) -> tuple[set[str], list[tuple[int, int]]]:
-    """Names the file binds besides its imports (parameters, `catch` and loop variables, and
-    declarations other than `require` bindings), and the spans of all declaration sites."""
+def _shadowed(binders: list[Node], declared: list[Node]) -> set[str]:
+    """Names the file binds besides its imports: parameters, `catch` and loop variables, and
+    declarations other than `require` bindings."""
     shadowed: set[str] = set()
-    spans = [(node.start_byte, node.end_byte) for node in [*binders, *declared]]
     for node in binders:
         shadowed |= _names_in(node)
     for node in declared:
@@ -140,7 +191,7 @@ def _bindings(binders: list[Node], declared: list[Node]) -> tuple[set[str], list
         value = declarator.child_by_field_name("value") if declarator is not None else None
         if not _is_require(value):
             shadowed |= _names_in(node)
-    return shadowed, spans
+    return shadowed
 
 
 def _is_require(node: Node | None) -> bool:
@@ -312,8 +363,8 @@ def _commonjs_export(statement: Node, definitions: dict[str, int]) -> None:
                 definitions.setdefault(target[len(prefix) :], line(assignment))
 
 
-def _use(node: Node, statements: list[tuple[int, int]]) -> Use | None:
-    if any(start <= node.start_byte < end for start, end in statements):
+def _use(node: Node, declarations: Spans) -> Use | None:
+    if declarations.hold(node):
         return None
     parent = node.parent
     if parent is None:
@@ -370,7 +421,8 @@ class JavaScriptResolver:
             path: _json(data) for path, data in config_files.items() if _is_config(path)
         }
         self.packages = self._workspace_packages()
-        self._nearest: dict[str, _Options | None] = {}
+        self._nearest: dict[str, str | None] = {}
+        self._options_of: dict[str, _Options | None] = {}
         self._resolved: dict[tuple[str, str], str | None] = {}
         self._members: dict[tuple[str, str], Target] = {}
         self._visiting: set[tuple[str, str]] = set()
@@ -388,7 +440,7 @@ class JavaScriptResolver:
 
     def resolve(self, importer: str, specifier: str) -> str | None:
         """The repository file a specifier refers to, or ``None`` (external or not found)."""
-        key = (posixpath.dirname(importer), specifier)
+        key = (importer, specifier)
         if key not in self._resolved:
             self._resolved[key] = self._resolve(importer, specifier)
         return self._resolved[key]
@@ -419,7 +471,7 @@ class JavaScriptResolver:
 
     def _aliases(self, importer: str, specifier: str) -> Iterator[str]:
         """Candidate paths from the nearest `tsconfig.json` or `jsconfig.json`."""
-        options = self._compiler_options(posixpath.dirname(importer) or ".")
+        options = self._compiler_options(importer)
         if options is None:
             return
         base_dir, base_url, paths = options
@@ -436,22 +488,40 @@ class JavaScriptResolver:
         if base_url:
             yield posixpath.normpath(posixpath.join(root, specifier))
 
-    def _compiler_options(self, directory: str) -> _Options | None:
-        """The compiler options of the nearest `tsconfig.json` or `jsconfig.json` above a file."""
+    def _compiler_options(self, importer: str) -> _Options | None:
+        """The compiler options for a file: those of the nearest `tsconfig.json` or
+        `jsconfig.json` above it, or of the project that config refers to for the file."""
+        if importer not in self._options_of:
+            path = self._nearest_config(posixpath.dirname(importer) or ".")
+            self._options_of[importer] = None if path is None else self._project(path, importer)
+        return self._options_of[importer]
+
+    def _nearest_config(self, directory: str) -> str | None:
         if directory not in self._nearest:
-            own = self._options_at(directory)
+            own = self._config_at(directory)
             parent = posixpath.dirname(directory) or "."
             self._nearest[directory] = (
-                own if own is not None or directory == "." else self._compiler_options(parent)
+                own if own is not None or directory == "." else self._nearest_config(parent)
             )
         return self._nearest[directory]
 
-    def _options_at(self, directory: str) -> _Options | None:
-        for name in ("tsconfig.json", "jsconfig.json"):
-            path = posixpath.join(directory, name).removeprefix("./")
-            if path in self.configs:
-                return self._options(path, depth=0)
-        return None
+    def _config_at(self, directory: str) -> str | None:
+        names = ("tsconfig.json", "jsconfig.json")
+        paths = [posixpath.join(directory, name).removeprefix("./") for name in names]
+        return next((path for path in paths if path in self.configs), None)
+
+    def _project(self, path: str, importer: str) -> _Options:
+        """A config's options. One without `paths` can split the program into projects
+        (`references`, as Vite sets up): the first that has path options and includes the file
+        gives them."""
+        own = self._options(path, depth=0)
+        projects = [] if own[2] else _references(self.configs, path)
+        covering = (
+            self._options(project, depth=0)
+            for project in projects
+            if _covers(project, self.configs[project], importer)
+        )
+        return next((options for options in covering if options[1] or options[2]), own)
 
     def _options(self, path: str, depth: int) -> _Options:
         """A config's directory, `baseUrl` and `paths`, with what it inherits from the config it
@@ -472,12 +542,20 @@ class JavaScriptResolver:
         return parent if parent in self.configs else None
 
     def _workspace(self, specifier: str) -> str | None:
-        for name, (directory, manifest) in self.packages.items():
-            if specifier == name:
-                return self._package_entry(directory, manifest)
-            if specifier.startswith(name + "/"):
-                return self._file(posixpath.join(directory, specifier[len(name) + 1 :]))
-        return None
+        """The file of a workspace package that `@scope/name` or `@scope/name/inner` loads: what
+        the package's `exports` says, else its entry or the file at that path."""
+        name = _package_name(specifier)
+        if name not in self.packages:
+            return None
+        directory, manifest = self.packages[name]
+        inner = specifier[len(name) :]
+        for target in _export_targets(manifest.get("exports"), f".{inner}"):
+            found = self._file(posixpath.normpath(posixpath.join(directory, target)))
+            if found is not None:
+                return found
+        if inner:
+            return self._file(posixpath.join(directory, inner[1:]))
+        return self._package_entry(directory, manifest)
 
     def _package_entry(self, directory: str, manifest: dict[str, Any]) -> str | None:
         for field in ("source", "types", "typings", "module", "main"):
@@ -572,7 +650,7 @@ class JavaScriptResolver:
 
     def _is_alias(self, importer: str, specifier: str) -> bool:
         """A specifier that a `paths` alias covers, even when it resolves to nothing."""
-        patterns = _alias_patterns(self._compiler_options(posixpath.dirname(importer) or "."))
+        patterns = _alias_patterns(self._compiler_options(importer))
         return any(_match(pattern, specifier) is not None for pattern in patterns)
 
     def externals(self, path: str) -> set[str]:
@@ -588,11 +666,55 @@ class JavaScriptResolver:
                 or self._is_alias(path, specifier)
             ):
                 continue
-            parts = specifier.split("/")
-            name = "/".join(parts[:2]) if specifier.startswith("@") else parts[0]
-            if name not in self.claimed:
+            name = _package_name(specifier)
+            if name not in self.claimed and name not in _NODE_MODULES:
                 packages.add(name)
         return packages
+
+
+def _package_name(specifier: str) -> str:
+    """`name` or `@scope/name` of a specifier that may go on inside the package."""
+    return "/".join(specifier.split("/")[: 2 if specifier.startswith("@") else 1])
+
+
+def _export_targets(exports: Any, subpath: str) -> Iterator[str]:  # Any: package.json JSON
+    """The files a package's `exports` gives for `.` or `./inner`: those of the most specific
+    entry that matches, under any condition, in the order they are written."""
+    if not isinstance(exports, dict) or not any(key.startswith(".") for key in exports):
+        exports = {".": exports}
+    for pattern in sorted(exports, key=_pattern_rank):
+        match = _match(pattern, subpath)
+        if match is not None:
+            yield from (target.replace("*", match) for target in _strings(exports[pattern]))
+            return
+
+
+def _strings(value: Any) -> Iterator[str]:  # Any: JSON
+    """The strings in a JSON value, at any depth."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _strings(item)
+
+
+def _references(configs: Mapping[str, dict[str, Any]], path: str) -> list[str]:  # Any: JSON
+    """The configs we read that the `references` of the one at `path` name, by file or folder."""
+    folder = posixpath.dirname(path)
+    targets = _strings(configs[path].get("references"))  # each is `{"path": "..."}`
+    joined = [posixpath.normpath(posixpath.join(folder, target)) for target in targets]
+    paths = [item if item.endswith(".json") else f"{item}/tsconfig.json" for item in joined]
+    return [item for item in paths if item in configs]
+
+
+def _covers(path: str, config: dict[str, Any], file: str) -> bool:  # Any: tsconfig JSON
+    """Whether the `include` and `files` of a config take a file; without either, all below it."""
+    listed = [*_strings(config.get("include")), *_strings(config.get("files"))]
+    if "include" not in config and "files" not in config:
+        listed = ["."]
+    folder = posixpath.join("/", posixpath.dirname(path))
+    covered = [posixpath.normpath(posixpath.join(folder, item)) for item in listed]
+    return "/" in covered or matches_any(file, covered)
 
 
 def _pattern_rank(pattern: str) -> tuple[bool, int]:
