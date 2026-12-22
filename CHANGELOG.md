@@ -8,6 +8,31 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+**Before you upgrade.** Ratings move, without a change to your code. TypeScript monorepos, C# and typed
+Python gain or lose dependencies that were read wrongly; C#, Kotlin, PHP and Ruby units are measured
+right. Decisions in the triage ledger on forbidden dependencies, and on units whose name was wrong,
+have to be made again. `open-axis check` covers more by default, so a CI gate may get stricter.
+
+### Security
+
+- **Attributes no longer hide a change.** A `.gitattributes` line that marks a file as binary, or as
+  not to be diffed, removed its changed lines, and so its findings and secrets, from the change
+  check. An attribute line that git warns about also ended the scan of the change's commits early.
+- **Git starts no program that a repository configures.** Hooks (also those defined in the
+  configuration, which git 2.54 runs), the file system monitor, content filters, text conversion and
+  signature checks are off for every git process, including those Gitleaks starts. This also keeps
+  `snapshot --revision` off the network in repositories that use Git LFS.
+- **A repository cannot supply or choose a scanner** through another of its worktrees, through
+  `snapshot --revision`, or with a link to a program elsewhere.
+- **Nothing is written through symbolic links in the repository.** `analyze`, `init` and
+  `check --out` followed links that a repository can contain, and could overwrite or add to files
+  outside it. Every write into the repository now goes through one check.
+- **A linked `.open-axis/profile.md` is ignored**, so a repository cannot put a file from elsewhere
+  on the disk into the agent's context.
+- **Repository text stays text in reports.** File names with line breaks or Markdown could add
+  their own lines, headings and mentions to the report an agent reads or to a pull request comment.
+  Line breaks and invisible characters are now shown escaped, and Markdown is escaped.
+
 ### Added
 
 - **Finding ids you can type.** `findings` starts every line with a short id, and `triage`,
@@ -117,6 +142,26 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ### Fixed
 
+- **Kotlin:** a lambda with a named parameter (`{ x -> ... }`) no longer erases its function and the
+  ones after it; extension functions, functions in interfaces and names in backticks are units; a
+  function-typed parameter counts as one; every `when` arm but `else` counts.
+- **C#:** generic methods with a `where` clause, property accessors and local functions are units;
+  `if` and `foreach` no longer appear as units; a comparison in a setter no longer sets the
+  parameters of the methods after it to 0; `foreach` and switch-expression arms count towards
+  complexity, `?.` and `string?` do not. A verbatim or raw string that ends in a backslash or holds
+  quotes no longer swallows the code after it, which also corrects the file's lines of code.
+- **C and C++:** `static_assert(sizeof(int) < 8, "small")` or `vector<vector<int>>` in a signature no
+  longer sets the parameters of later functions to 0.
+- **PHP:** an abstract or interface method with a return type no longer swallows the next method;
+  enum methods are named after their enum; nullable types (`?int`) are not branches, `match` arms,
+  `?:`, `and` and `or` are.
+- **Ruby:** a method no longer ends at its first `case`, `x = if` or `until`; endless methods end on
+  their own line; a `def` in a heredoc is text; setters keep their `=` and their parameter; `unless`
+  and `in` arms count towards complexity. An RSpec `it` block is a block, not a unit.
+- **Same numbers on every install.** Open Axis now requires exactly the Lizard version it is tested
+  with. Before, a fresh install could pick a newer one that counts some code differently.
+- **Python:** a `def` on one line is a unit, and no longer erases the function around it; a
+  signature with a type such as `-> dict[str, int]` over several lines keeps its body.
 - **Pages loaded on demand count as dependencies.** `import("./View")` in TypeScript and JavaScript now
   gives an edge, so a lazily loaded page no longer looks unused.
 - **Kotlin files with a guard in a `when` arm, or a modifier's word as a name, keep their
@@ -191,46 +236,6 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 - `architecture split` checks cycles with the directory's existing subdirectories too, never
   proposes two groups or a group and a subdirectory whose names differ only in case, and makes no
   group of files that never reference each other.
-
-### Security
-
-- **Attributes no longer hide a change.** A `.gitattributes` line that marks a file as binary, or as
-  not to be diffed, removed its changed lines, and so its findings and secrets, from the change
-  check. An attribute line that git warns about also ended the scan of the change's commits early.
-- **Git starts no program that a repository configures.** Hooks (also those defined in the
-  configuration, which git 2.54 runs), the file system monitor, content filters, text conversion and
-  signature checks are off for every git process, including those Gitleaks starts. This also keeps
-  `snapshot --revision` off the network in repositories that use Git LFS.
-- **A repository cannot supply or choose a scanner** through another of its worktrees, through
-  `snapshot --revision`, or with a link to a program elsewhere.
-- **Nothing is written through symbolic links in the repository.** `analyze`, `init` and
-  `check --out` followed links that a repository can contain, and could overwrite or add to files
-  outside it. Every write into the repository now goes through one check.
-- **A linked `.open-axis/profile.md` is ignored**, so a repository cannot put a file from elsewhere
-  on the disk into the agent's context.
-- **Repository text stays text in reports.** File names with line breaks or Markdown could add
-  their own lines, headings and mentions to the report an agent reads or to a pull request comment.
-  Line breaks and invisible characters are now shown escaped, and Markdown is escaped.
-- **Kotlin:** a lambda with a named parameter (`{ x -> ... }`) no longer erases its function and the
-  ones after it; extension functions, functions in interfaces and names in backticks are units; a
-  function-typed parameter counts as one; every `when` arm but `else` counts.
-- **C#:** generic methods with a `where` clause, property accessors and local functions are units;
-  `if` and `foreach` no longer appear as units; a comparison in a setter no longer sets the
-  parameters of the methods after it to 0; `foreach` and switch-expression arms count towards
-  complexity, `?.` and `string?` do not. A verbatim or raw string that ends in a backslash or holds
-  quotes no longer swallows the code after it, which also corrects the file's lines of code.
-- **C and C++:** `static_assert(sizeof(int) < 8, "small")` or `vector<vector<int>>` in a signature no
-  longer sets the parameters of later functions to 0.
-- **PHP:** an abstract or interface method with a return type no longer swallows the next method;
-  enum methods are named after their enum; nullable types (`?int`) are not branches, `match` arms,
-  `?:`, `and` and `or` are.
-- **Ruby:** a method no longer ends at its first `case`, `x = if` or `until`; endless methods end on
-  their own line; a `def` in a heredoc is text; setters keep their `=` and their parameter; `unless`
-  and `in` arms count towards complexity. An RSpec `it` block is a block, not a unit.
-- **Same numbers on every install.** Open Axis now requires exactly the Lizard version it is tested
-  with. Before, a fresh install could pick a newer one that counts some code differently.
-- **Python:** a `def` on one line is a unit, and no longer erases the function around it; a
-  signature with a type such as `-> dict[str, int]` over several lines keeps its body.
 
 ## [0.13.0] - 2026-12-21
 
