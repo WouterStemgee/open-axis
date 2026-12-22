@@ -102,8 +102,10 @@ truncated to one decimal.
 
 ## Prioritised findings
 
-`open-axis findings --rank prioritized` puts every model's findings in one order, for deciding
-what to do next. Tiers, best first:
+`open-axis findings` puts every model's findings in one order, for deciding what to do next. (JSON
+and SARIF output stay ordered by the share of the code a finding affects; `--rank prioritized` or
+`--rank weight` chooses.) Each line starts with an id that `open-axis triage` and
+`open-axis findings --history` take. Tiers, best first:
 
 1. security findings and vulnerable dependencies;
 2. reliability findings;

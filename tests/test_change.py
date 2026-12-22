@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -405,3 +406,19 @@ def test_oversized_files_are_excluded_without_being_read(git_repo: GitRepo) -> N
     result = _check(repo)
 
     assert result.findings == []
+
+
+def test_an_edit_in_the_second_of_the_commit_is_seen(git_repo: GitRepo) -> None:
+    """The file keeps its size and its timestamp; an untracked file makes the check use a copy of
+    the index, which has to stay as old as the index for git to read the file again."""
+    repo = git_repo({"a.py": "x = 0\n"})
+    second = 1_700_000_000
+    os.utime(repo / "a.py", (second, second))
+    git(repo, "update-index", "--refresh")
+    write(repo, {"a.py": "x = 7\n", "new.py": "y = 1\n"})
+    os.utime(repo / "a.py", (second, second))
+    os.utime(repo / ".git" / "index", (second, second))
+
+    change = detect_change(repo, "main", staged=False)
+
+    assert [item.path for item in change.files] == ["a.py", "new.py"]

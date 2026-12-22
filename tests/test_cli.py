@@ -86,7 +86,10 @@ def test_check_out_directory(git_repo: GitRepo, tmp_path: Path) -> None:
     write(repo, {"app.py": COMPLEX})
     out = tmp_path / "out"
 
-    assert main(["-C", str(repo), "check", "--out", str(out)]) == EXIT_OK
+    assert (
+        main(["-C", str(repo), "check", "--models", "maintainability", "--out", str(out)])
+        == EXIT_OK
+    )
     assert sorted(path.name for path in out.iterdir()) == [
         "feedback.md",
         "junit.xml",

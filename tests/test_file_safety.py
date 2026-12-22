@@ -321,7 +321,7 @@ def test_a_scanner_message_stays_in_its_markdown_cell(
     assert _run(repo, "findings", "--model", "security") == EXIT_OK
     shown = capsys.readouterr().out.splitlines()
 
-    assert len(shown) == 1
+    assert shown[1:] == ["", "1 finding."]  # nothing of the title on a line of its own
     assert shown[0].endswith('"""first | line ## Heading for @team"""')
 
 
