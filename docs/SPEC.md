@@ -1833,7 +1833,7 @@ desktop app) or an `mcpServers` entry, and exits.
 
 | Tool | Parameters | Returns |
 |---|---|---|
-| `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass. No rating. |
+| `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass, unless `notes` says the file could not be measured. No rating. |
 | `check_changes` | `models`, `base` | the change check ([§11](#11-change-check)) |
 | `maintainability_get_ratings` | `component` (bool), `technology` (bool) | ratings per property, sub-characteristic and overall, the accepted findings per model and property (`accepted_findings`), optionally per top-level component and per language, with the model name and calibration status |
 | `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates, most severe first and by weight within a severity, each with its fingerprint as `id`; `total` and `by_severity` |
