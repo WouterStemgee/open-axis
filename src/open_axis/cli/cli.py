@@ -13,7 +13,7 @@ from pathlib import Path
 
 from open_axis import __version__
 from open_axis.assessment.change import (
-    MODELS,
+    DEFAULT_CHECKS,
     ROLE_RULES,
     CheckResult,
     detect_change,
@@ -33,7 +33,7 @@ from open_axis.cli import cli_agent, cli_architecture, cli_findings, cli_reports
 from open_axis.cli.cli_findings import at_least_one, listed
 from open_axis.cli.setup import add_agent_instructions, diagnose, initialise
 from open_axis.core import git
-from open_axis.core.config import Config, ConfigError, load_config
+from open_axis.core.config import MODELS, Config, ConfigError, load_config
 from open_axis.core.findings import RULES, Finding, FindingIdError, severity_rank
 from open_axis.core.model import Model, ModelError, load_model
 from open_axis.open_source import ai_inventory, open_source, sbom
@@ -126,8 +126,9 @@ def _add_check(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     )
     check.add_argument(
         "--models",
-        default="maintainability",
-        help=f"comma-separated models to run: {', '.join(MODELS)} (default: %(default)s)",
+        help=f"comma-separated models to run: {', '.join(MODELS)} (default: maintainability, "
+        "security, open-source, and architecture's cycles, forbidden dependencies, flat and "
+        "mixed directories)",
     )
     check.add_argument(
         "--fail-on",
@@ -206,18 +207,25 @@ def _model(config: Config) -> Model:
 def _cmd_check(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
     # Validate before doing any work.
-    models = _requested_models(args.models)
+    models = None if args.models is None else tuple(_requested_models(args.models))
     sarif = _sarif_models(args.sarif_models)
     _fail_on_conditions(args.fail_on)
     change = detect_change(
         repo, args.base or config.get("project", "base") or None, staged=args.staged
     )
-    result = run_check(repo, config, _model(config), change, models=tuple(models))
+    result = run_check(repo, config, _model(config), change, models=models or DEFAULT_CHECKS)
+    result.notes += [] if models else [_NOT_COVERED]
     limit = _limit(args, config)
     print(_render_check(result, args.format, limit), end="")
     if args.out:
         _write_outputs(args.out, result, (limit, sarif))
     return EXIT_FAIL_ON if _fail_on_matched(args.fail_on, result) else EXIT_OK
+
+
+_NOT_COVERED = (
+    "not checked: reliability, and new dependencies between components "
+    "(name them: --models reliability,architecture)"
+)
 
 
 def _requested_models(text: str) -> list[str]:
@@ -265,7 +273,10 @@ def _write_outputs(
         for finding in result.findings
         if sarif_models is None or finding.model in sarif_models
     ]
-    files = {f"{v.model}.json": report.render_json(_only(result, v.model)) for v in result.verdicts}
+    # A model's rules can run without its verdict (SPEC §11.1), so its findings count too.
+    checked = {verdict.model for verdict in result.verdicts}
+    checked |= {finding.model for finding in (*result.findings, *result.resolved)}
+    files = {f"{name}.json": report.render_json(_only(result, name)) for name in sorted(checked)}
     files |= {
         "feedback.md": report.render_markdown(result, limit),
         "junit.xml": report.render_junit(result),

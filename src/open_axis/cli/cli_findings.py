@@ -10,12 +10,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from open_axis.assessment.change import MODELS
 from open_axis.assessment.queries import component_ratings, language_ratings
 from open_axis.assessment.system import SystemResult
 from open_axis.cli.cli_agent import CommandError
 from open_axis.core import git
-from open_axis.core.config import OPEN_SOURCE_DIMENSIONS
+from open_axis.core.config import MODELS, OPEN_SOURCE_DIMENSIONS
 from open_axis.core.findings import UNTRIAGED_MODEL, Finding, resolve_id, short_id
 from open_axis.core.rating import display, stars
 from open_axis.reports import objectives, report
