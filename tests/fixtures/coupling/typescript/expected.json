@@ -1,0 +1,19 @@
+{
+  "fan_in": {
+    "src/Button.tsx": 2,
+    "src/Page.tsx": 0,
+    "src/db.ts": 1,
+    "src/money.ts": 3,
+    "src/orders.ts": 0,
+    "src/schema.ts": 2,
+    "src/types.ts": 0
+  },
+  "edges": [
+    {"source": "src/Page.tsx", "target": "src/Button.tsx", "weight": 2, "type_only_weight": 0},
+    {"source": "src/Page.tsx", "target": "src/money.ts", "weight": 1, "type_only_weight": 0},
+    {"source": "src/money.ts", "target": "src/types.ts", "weight": 1, "type_only_weight": 1},
+    {"source": "src/orders.ts", "target": "src/db.ts", "weight": 1, "type_only_weight": 0},
+    {"source": "src/orders.ts", "target": "src/money.ts", "weight": 3, "type_only_weight": 1},
+    {"source": "src/orders.ts", "target": "src/schema.ts", "weight": 3, "type_only_weight": 1}
+  ]
+}

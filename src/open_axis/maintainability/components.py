@@ -130,6 +130,11 @@ def lines_on_cycles(lines: Mapping[Line, int]) -> list[Line]:
     return sorted(line for line in lines if component[line[0]] == component[line[1]])
 
 
+def cycles_of(lines: Iterable[Line]) -> list[set[str]]:
+    """The strongly connected components of more than one node: the nodes on a cycle together."""
+    return [group for group in _components_of(lines) if len(group) > 1]
+
+
 def _components_of(lines: Iterable[Line]) -> list[set[str]]:
     """Strongly connected components (Tarjan's algorithm, iterative)."""
     successors: dict[str, list[str]] = defaultdict(list)

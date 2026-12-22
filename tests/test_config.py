@@ -100,3 +100,21 @@ def test_list_values_are_validated(tmp_path: Path, text: str, message: str) -> N
     _write(tmp_path / "open-axis.toml", text)
     with pytest.raises(ConfigError, match=message):
         load_config(tmp_path, environ={})
+
+
+def test_the_default_utility_role_leaves_core_out(tmp_path: Path) -> None:
+    import re  # noqa: PLC0415
+
+    patterns = [
+        re.compile(p) for p in load_config(tmp_path, environ={}).get("architecture", "utility")
+    ]
+
+    def utility(path: str) -> bool:
+        return any(pattern.search(path) for pattern in patterns)
+
+    assert [utility(path) for path in ("core", "packages/core", "shared", "lib/x")] == [
+        False,
+        False,
+        True,
+        True,
+    ]

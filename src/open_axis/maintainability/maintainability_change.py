@@ -7,10 +7,11 @@ import math
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
+from functools import cached_property
 from typing import TypeVar
 
 from open_axis.core.config import Config
-from open_axis.core.findings import Finding
+from open_axis.core.findings import Finding, Location
 from open_axis.core.git import Change, FileChange
 from open_axis.core.model import UNIT_PROPERTIES
 from open_axis.core.rating import Risk, risk_category
@@ -110,8 +111,15 @@ class _Versions:
     work: Snapshot
     include_tests: bool
 
+    @cached_property
+    def unmeasured(self) -> frozenset[str]:
+        return frozenset(self.work.unmeasured())
+
     def of(self, item: FileChange) -> tuple[_Side, _Side]:
-        """The base and working versions of a changed file."""
+        """The base and working versions of a changed file; both empty when the working one
+        could not be read, so its units do not look removed."""
+        if item.path in self.unmeasured:
+            return _Side(self.base, item.path, [], ()), _Side(self.work, item.path, [], ())
         before = _side(self.base, item.base_path or item.path, include_tests=self.include_tests)
         if item.status == "deleted":
             return before, _Side(self.work, item.path, [], ())
@@ -140,7 +148,7 @@ def _compare_coupling(change: Change, base: Snapshot, work: Snapshot, result: _C
         base_path = renamed.get(path, path)
         module = _Module(path, base_path, base_fan_in.get(base_path), value, edges)
         result.worse += _coupling_worse(module, work)
-        result.better += _coupling_better(module, base)
+        result.better += _coupling_better(module, (base, work))
 
 
 @dataclass(frozen=True)
@@ -166,12 +174,16 @@ def _coupling_worse(module: _Module, work: Snapshot) -> list[Finding]:
     return _changed(finding, kind, module.before)
 
 
-def _coupling_better(module: _Module, base: Snapshot) -> list[Finding]:
+def _coupling_better(module: _Module, sides: tuple[Snapshot, Snapshot]) -> list[Finding]:
+    """Fixed: the module's finding as it was. Improved: its finding as it is now."""
     before, after = module.risks
     if after >= before or module.before is None:
         return []
-    finding = module_finding(base, module.base_path, module.before)
-    return _changed(finding, "fixed" if after is Risk.LOW else "improved", module.before)
+    if after is Risk.LOW:
+        return _changed(
+            module_finding(sides[0], module.base_path, module.before), "fixed", module.before
+        )
+    return _changed(module_finding(sides[1], module.path, module.after), "improved", module.before)
 
 
 def _changed(finding: Finding | None, change: str, base_value: float | None) -> list[Finding]:
@@ -417,7 +429,7 @@ def _classify(pair: _UnitPair, prop: str, result: _Comparison) -> None:
         return
     measured = _Measured.of(pair, pair.partner, prop)
     if measured.risk < measured.base_risk:
-        result.better += _improved(measured, fixed=finding is None)
+        result.better += _improved(measured, finding)
     elif finding is not None and pair.changed:
         _record_changed(measured, finding, result)
 
@@ -461,11 +473,13 @@ class _Measured:
         return self.risk > self.base_risk or self.value > self.base_value * GROWTH
 
 
-def _improved(measured: _Measured, *, fixed: bool) -> list[Finding]:
-    """The partner's finding, improved or (when the unit has none) fixed."""
+def _improved(measured: _Measured, finding: Finding | None) -> list[Finding]:
+    """The unit's finding as it is now, improved, or (when it has none) its partner's, fixed."""
+    if finding is not None:
+        return [_with_change(finding, "improved", measured.base_value)]
     before = measured.pair.before
     found = unit_finding(before.snapshot, before.path, measured.partner, measured.prop)
-    return _changed(found, "fixed" if fixed else "improved", measured.base_value)
+    return _changed(found, "fixed", measured.base_value)
 
 
 def _record_removed(before: _Side, unit: Unit, result: _Comparison) -> None:
@@ -494,7 +508,34 @@ def _duplication_worse(change: Change, base: Snapshot, work: Snapshot) -> list[F
     clones = _BaseClones.of(base)
     pairs = zip(duplication_findings(work), work.duplication.classes, strict=True)
     judged = [clones.judged(finding, clone) for finding, clone in pairs if _touched(change, clone)]
-    return [finding for finding in judged if finding is not None]
+    return [_at_changed_copy(change, work, finding) for finding in judged if finding is not None]
+
+
+COPIES_SHOWN = 3
+
+
+def _at_changed_copy(change: Change, work: Snapshot, finding: Finding) -> Finding:
+    """The finding at the copy the change wrote most of, naming the other copies (SPEC §11.3)."""
+    copies = (finding.location, *finding.related)
+    changed = max(copies, key=lambda copy: _changed_lines(change, copy))
+    others = tuple(replace(copy, component=None) for copy in copies if copy is not changed)
+    shown = [f"{copy.path}:{copy.start_line}" for copy in others[:COPIES_SHOWN]]
+    more = len(others) - len(shown)
+    places = ", ".join(shown) + (f" and {more} more" if more else "")
+    return replace(
+        finding,
+        location=replace(changed, component=work.component_of(changed.path)),
+        related=others,
+        message=f"{finding.message} Also at {places}.",
+    )
+
+
+def _changed_lines(change: Change, place: Location) -> int:
+    """How many lines of a place the change added or modified."""
+    lines = change.lines.get(place.path, set())
+    if lines is None:  # the whole file is new
+        return place.end_line - place.start_line + 1
+    return sum(place.start_line <= line <= place.end_line for line in lines)
 
 
 def _touched(change: Change, clone: CloneClass) -> bool:

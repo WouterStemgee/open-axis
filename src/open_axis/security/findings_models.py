@@ -12,14 +12,15 @@ and given their triage status before the model is rated.
 from __future__ import annotations
 
 import json
-import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import NamedTuple
 
+from open_axis.core import files
 from open_axis.core.config import Config
-from open_axis.core.findings import SECRET_RULE, Finding
+from open_axis.core.findings import SECRET_RULE, Finding, severity_rank
 from open_axis.core.git import Change
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.security import builtin_rules, manual, scanners
@@ -95,16 +96,18 @@ def source_files(snapshot: Snapshot, config: Config, model: str) -> list[SourceF
 
 
 def lines_reader(snapshot: Snapshot, repo: Path) -> scanners.LinesOf:
-    """Lines of a file for fingerprints: the analysed text, else the file on disk."""
+    """Lines of a file for fingerprints: the analysed text, else the file on disk, never one
+    outside the repository."""
 
     def lines_of(path: str) -> Sequence[str] | None:
         item = snapshot.files.get(path)
         if item is not None and item.lines:
             return item.lines
         try:
-            return (repo / path).read_text(encoding="utf-8", errors="replace").splitlines()
+            content = files.read(repo, Path(path))
         except OSError:
             return None
+        return None if content is None else content.decode("utf-8", "replace").splitlines()
 
     return lines_of
 
@@ -117,6 +120,17 @@ class _Run:
     config: Config
     snapshot: Snapshot
     model: str
+
+    @property
+    def tests(self) -> frozenset[str]:
+        return test_paths(self.snapshot)
+
+
+def test_paths(snapshot: Snapshot) -> frozenset[str]:
+    """The files of a snapshot that are test code."""
+    return frozenset(
+        path for path, item in snapshot.files.items() if item.file.category is Category.TEST
+    )
 
 
 def analyse(
@@ -220,14 +234,14 @@ def imported_findings(
     """Findings from SARIF files in `.open-axis/sarif/<model>/` (security also reads the
     directory itself). Gitleaks results become `security/secret` findings."""
     directory = repo / SARIF_DIRECTORY
-    if not _safe_directory(repo, directory) or not _safe_directory(repo, directory / model):
+    if files.inside(repo, SARIF_DIRECTORY / model) is None:
         return [], [f"skipped {SARIF_DIRECTORY.as_posix()}: a symbolic link"]
-    files = sorted((directory / model).glob("*.sarif"))
+    imports = sorted((directory / model).glob("*.sarif"))
     if model == "security":
-        files = sorted(directory.glob("*.sarif")) + files
+        imports = sorted(directory.glob("*.sarif")) + imports
     found: list[Finding] = []
     notes: list[str] = []
-    for file in files:
+    for file in imports:
         if file.is_symlink():
             notes.append(f"skipped {file.name}: a symbolic link")
             continue
@@ -243,40 +257,15 @@ def imported_findings(
     return found, notes
 
 
-def _safe_directory(repo: Path, directory: Path) -> bool:
-    """No symbolic link on the way from the repository to a directory that may not exist yet."""
-    current = repo
-    for part in directory.relative_to(repo).parts:
-        current = current / part
-        if current.is_symlink():
-            return False
-    return not current.exists() or _within(current, repo)
-
-
-def _within(path: Path, repo: Path) -> bool:
-    try:
-        path.resolve().relative_to(repo.resolve())
-    except ValueError:
-        return False
-    return True
-
-
 def store_sarif(repo: Path, source: Path, model: str) -> Path:
     """Store an import in `.open-axis/sarif/<model>/`: only what Open Axis reads, so no source
     code or secret it may quote; never through a symbolic link."""
     data = sanitized(read(source))
-    directory = repo / SARIF_DIRECTORY / model
-    if not _safe_directory(repo, directory):
-        raise SarifError(f"{SARIF_DIRECTORY.as_posix()}/{model} passes a symbolic link")
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / (source.stem + ".sarif")
-    if target.is_symlink() or not _safe_directory(repo, directory):
-        raise SarifError(f"{target.relative_to(repo).as_posix()} is a symbolic link")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(target, flags, 0o644)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    return target
+    relative = SARIF_DIRECTORY / model / f"{source.stem}.sarif"
+    try:
+        return files.write(repo, relative, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    except files.UnsafePathError as error:
+        raise SarifError(str(error)) from error
 
 
 @dataclass
@@ -295,6 +284,15 @@ class _ChangeScan:
     config: Config
     model: str
     kept: dict[str, str]  # changed path -> its path in the base version
+    tests: frozenset[str] = frozenset()  # test code in the working version
+
+
+class ChangeFindings(NamedTuple):
+    """What a change introduced and fixed, and why secrets could not be looked for, if so."""
+
+    introduced: list[Finding]
+    fixed: list[Finding]
+    unchecked: list[str]
 
 
 def change_findings(  # noqa: PLR0913 - the change, both versions and the model
@@ -306,7 +304,7 @@ def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     model: str,
     secrets: bool = True,
     content_of: Callable[[str], bytes | None] | None = None,
-) -> tuple[list[Finding], list[Finding]]:
+) -> ChangeFindings:
     """Findings of a model that a change introduced on its changed lines, and those it removed
     (SPEC §11.3). The built-in rules run on both versions of the changed files; renamed files are
     compared under their new path. Secrets are looked for in the working side of the changed files
@@ -318,15 +316,16 @@ def change_findings(  # noqa: PLR0913 - the change, both versions and the model
     kept = {
         item.path: item.base_path or item.path for item in change.files if item.status != "deleted"
     }
-    scan = _ChangeScan(repo, config, model, kept)
+    scan = _ChangeScan(repo, config, model, kept, test_paths(sides[1]))
     base, work = _scanned(scan, sides[0], use_base=True), _scanned(scan, sides[1], use_base=False)
     committed: list[Finding] = []
+    unchecked: list[str] = []
     if model == "security" and secrets:
-        committed = _secrets(scan, (change, sides[1]), work, content_of)
+        committed, unchecked = _secrets(scan, (change, sides[1]), work, content_of)
     introduced = _introduced(scan, change, (base, work))
     introduced += _committed(scan, committed, {finding.fingerprint for finding in introduced})
     fixed = _fixed(scan, (base, work))
-    return _classified(introduced, scan), _classified(fixed, scan)
+    return ChangeFindings(_classified(introduced, scan), _classified(fixed, scan), unchecked)
 
 
 def _scanned(scan: _ChangeScan, snapshot: Snapshot, *, use_base: bool) -> _Side:
@@ -341,18 +340,21 @@ def _secrets(
     target: tuple[Change, Snapshot],
     work: _Side,
     content_of: Callable[[str], bytes | None] | None,
-) -> list[Finding]:
-    """Add secrets in the changed files to the working side; return those in the commits."""
+) -> tuple[list[Finding], list[str]]:
+    """Add secrets in the changed files to the working side; return those in the commits, and
+    notes on what could not be checked."""
     change, snapshot = target
     lines_of = _content_lines(content_of) if content_of else lines_reader(snapshot, scan.repo)
     paths = tuple(path for path in scan.kept if secret_scope(snapshot, scan.config, path))
     found = scanners.Target(scan.repo, paths, lines_of, content_of=content_of)
-    work.found += scanners.secrets_in(found, scan.config)
+    in_files = scanners.secrets_in(found, scan.config)
+    work.found += in_files.findings
     work.lines.update({path: lines_of(path) or () for path in paths if path not in work.lines})
     if not change.base:
-        return []
+        return [], in_files.notes
     commits = (change.base, change.head or "HEAD")
-    return scanners.change_secrets(scan.repo, scan.config, commits, lines_of)
+    in_commits = scanners.change_secrets(scan.repo, scan.config, commits, lines_of)
+    return in_commits.findings, sorted({*in_files.notes, *in_commits.notes})
 
 
 def _introduced(scan: _ChangeScan, change: Change, sides: tuple[_Side, _Side]) -> list[Finding]:
@@ -394,7 +396,19 @@ def _classified(found: list[Finding], scope: _Run | _ChangeScan) -> list[Finding
     categorized = categorize(found, model_for(scope.config, scope.model, scope.repo))
     if scope.model != "security":
         return categorized
-    return scored(categorized, str(scope.config.get("project", "deployment")))
+    rated = scored(categorized, str(scope.config.get("project", "deployment")))
+    return [_in_test_code(item) if item.location.path in scope.tests else item for item in rated]
+
+
+def _in_test_code(finding: Finding) -> Finding:
+    """A security finding in test code is at most `low`: the code is not deployed. A secret in a
+    provider's token format is the exception: it is a live credential wherever it is written
+    (SPEC §9.3.3)."""
+    if finding.rule == SECRET_RULE and not scanners.generic_secret(finding):
+        return finding
+    if severity_rank(finding.severity) <= severity_rank("low"):
+        return finding
+    return replace(finding, severity="low")
 
 
 def _content_lines(content_of: Callable[[str], bytes | None]) -> scanners.LinesOf:

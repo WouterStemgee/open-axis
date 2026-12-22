@@ -54,6 +54,11 @@ does not count), and the repository's root commit, which tells two repositories 
 folder name apart in an overview. A shallow clone has neither its root commit nor its history, so
 its snapshots record no repository identity and no change activity. Commit snapshots, or keep
 them as CI artifacts: run `open-axis snapshot` on every merge to the main branch, for example.
+
+To compare with a time before the first snapshot, such as the start of a refactoring, snapshot
+that commit: `open-axis snapshot --revision 937c3f5d^`. Open Axis writes its files to
+a temporary worktree (from git objects, so no git hook or filter such as Git LFS runs), analyses it
+with the current configuration, and removes the worktree; `open-axis report` then shows the trend from there.
 A snapshot is written whole or not at all.
 
 ## Reports
@@ -97,8 +102,10 @@ truncated to one decimal.
 
 ## Prioritised findings
 
-`open-axis findings --rank prioritized` puts every model's findings in one order, for deciding
-what to do next. Tiers, best first:
+`open-axis findings` puts every model's findings in one order, for deciding what to do next. (JSON
+and SARIF output stay ordered by the share of the code a finding affects; `--rank prioritized` or
+`--rank weight` chooses.) Each line starts with an id that `open-axis triage` and
+`open-axis findings --history` take. Tiers, best first:
 
 1. security findings and vulnerable dependencies;
 2. reliability findings;
@@ -116,7 +123,7 @@ open-source findings count wherever they are (a secret in a YAML file, a license
 
 Several repositories can share objectives and settings through `extends`. It names a local file
 (never a URL), resolved relative to the file that contains it, and chains go at most 5 levels
-deep. Settings in the repository's own file win.
+deep. The file may be outside the repository. Settings in the repository's own file win.
 
 ```toml
 # open-axis.toml

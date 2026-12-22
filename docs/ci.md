@@ -6,7 +6,7 @@ Open Axis runs the same change check in CI as in your editor ([SPEC §12.11](SPE
 - `feedback.md`, for a pull request comment;
 - `report.sarif`, for code scanning (`--sarif-models` limits it to some models);
 - `junit.xml`, for test reports;
-- one `<model>.json` per model.
+- one `<model>.json` per checked model, with its verdict and findings.
 
 `--fail-on` decides when the command exits with status 1:
 
@@ -15,6 +15,9 @@ Open Axis runs the same change check in CI as in your editor ([SPEC §12.11](SPE
 | `objectives` | a model's verdict fails, per §11.4 |
 | `architecture` | an architecture rule is violated |
 | `critical`, `high`, ... | a finding at that severity or worse is introduced |
+
+When Gitleaks is installed but fails, secrets were not checked: the security verdict is `unknown`,
+and `objectives` and every severity fail. The report's notes say so.
 
 CI needs the history back to the base branch, to find the merge base: fetch it in full, or at
 least deep enough.
@@ -46,7 +49,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: WouterStemgee/open-axis@v0.5.0 # use a release tag, or better a commit SHA
+      - uses: WouterStemgee/open-axis@v0.14.0 # use a release tag, or better a commit SHA
         with:
           models: maintainability,security
           fail-on: objectives
@@ -77,7 +80,7 @@ open-axis:
   variables:
     GIT_DEPTH: 0
   script:
-    - uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.5.0"
+    - uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.14.0"
     - export PATH="$HOME/.local/bin:$PATH"
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - >
@@ -107,7 +110,7 @@ steps:
   - script: |
       curl -LsSf https://astral.sh/uv/install.sh | sh
       export PATH="$HOME/.local/bin:$PATH"
-      uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.5.0"
+      uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.14.0"
       target="${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}"
       open-axis check --base "origin/$target" --models maintainability,security \
         --fail-on objectives --out "$(Build.ArtifactStagingDirectory)/open-axis"
@@ -125,7 +128,7 @@ steps:
 
 Any CI that can run a shell command works the same way:
 
-1. Install Open Axis: `uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.5.0"`.
+1. Install Open Axis: `uv tool install "git+https://github.com/WouterStemgee/open-axis@v0.14.0"`.
 2. Fetch the base branch.
 3. Run `open-axis check --base origin/<target> --fail-on objectives --out open-axis`.
 4. Publish `open-axis/junit.xml` and `open-axis/report.sarif` wherever your CI shows them.

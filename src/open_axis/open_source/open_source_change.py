@@ -20,8 +20,10 @@ from open_axis.core.findings import Finding
 from open_axis.inventory import Dependency, inventory
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.open_source import open_source
-from open_axis.open_source.open_source import RISKS, Assessment
 from open_axis.open_source.open_source_data import enrich
+from open_axis.open_source.risk.assess import Assessment, assess, settings_of
+from open_axis.open_source.risk.findings import findings
+from open_axis.open_source.risk.levels import RISKS
 
 # The objective that limits each dimension, and whether a newer version can fix a violation.
 OBJECTIVES = {
@@ -46,7 +48,7 @@ class OpenSourceChange:
 
 def check(repo: Path, config: Config, sides: tuple[Snapshot, Snapshot]) -> OpenSourceChange:
     base, work = sides
-    settings = open_source.settings_of(config, repo)
+    settings = settings_of(config, repo)
     before, _ = inventory(base.config_files)
     after, notes = inventory(work.config_files)
     known = {(d.ecosystem, d.name, d.version) for d in before}
@@ -54,26 +56,27 @@ def check(repo: Path, config: Config, sides: tuple[Snapshot, Snapshot]) -> OpenS
         dependency
         for dependency in after
         if (dependency.ecosystem, dependency.name, dependency.version) not in known
-        and (dependency.direct or settings.transitive)
+        and open_source.scanned_dependency(dependency, settings)
     ]
     result = OpenSourceChange(changed=len(changed), notes=list(notes))
     if not changed:
         return result
     data = enrich(changed, settings.client, settings.blocklist, settings.osv_database)
     result.notes += data.notes
-    assessments = open_source.assess(changed, settings, data)
+    assessments = assess(changed, settings, data)
+    objectives: dict[str, str] = {}
     for item in assessments:
-        objectives = _judge(item, (config, settings.blocklist), result)
-        result.findings += [
-            replace(finding, change="introduced")
-            for finding in open_source.findings([item])
-            if _introduced(finding, objectives)
-        ]
+        objectives |= _judge(item, (config, settings.blocklist), result)
+    result.findings += [
+        replace(finding, change="introduced")
+        for finding in findings(assessments)
+        if _introduced(finding, objectives)
+    ]
     return result
 
 
 def _introduced(finding: Finding, objectives: dict[str, str]) -> bool:
-    """A finding of a dependency the change added or upgraded counts when its own risk (for a
+    """A finding on dependencies the change added or upgraded counts when its own risk (for a
     vulnerability, its advisory's severity) is above the objective of its dimension."""
     dimension = finding.rule.removeprefix("open-source/")
     return dimension in objectives and _above(finding.severity, objectives[dimension])

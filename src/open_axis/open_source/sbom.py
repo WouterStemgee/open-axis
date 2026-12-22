@@ -24,8 +24,9 @@ from open_axis.inventory import Dependency
 from open_axis.open_source import spdx as expressions
 
 if TYPE_CHECKING:
-    from open_axis.open_source.open_source import Assessment, OpenSourceResult
+    from open_axis.open_source.open_source import OpenSourceResult
     from open_axis.open_source.osv import Advisory
+    from open_axis.open_source.risk.assess import Assessment
 
 SBOM_DIRECTORY = Path(".open-axis") / "sbom"
 FORMATS = ("cyclonedx-json", "spdx-json")

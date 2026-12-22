@@ -11,8 +11,7 @@ from typing import Any
 from open_axis.agents.mcp import Tool, ToolError
 from open_axis.agents.mcp_architecture import architecture_tools
 from open_axis.agents.mcp_open_source import open_source_tools
-from open_axis.architecture.architecture import PathNotFoundError
-from open_axis.assessment.change import MODELS, detect_change, run_check
+from open_axis.assessment.change import DEFAULT_CHECKS, detect_change, run_check
 from open_axis.assessment.queries import (
     component_ratings,
     guardrails_check,
@@ -21,10 +20,16 @@ from open_axis.assessment.queries import (
     record_fixed,
     triaged,
 )
-from open_axis.assessment.system import analyse_repository
+from open_axis.assessment.system import (
+    accepted_counts,
+    analyse_repository,
+    not_measured,
+    severity_counts,
+)
 from open_axis.core import git
-from open_axis.core.config import RELIABILITY_MODELS, SECURITY_MODELS, Config, load_config
-from open_axis.core.findings import Finding, severity_rank
+from open_axis.core.area import PathNotFoundError
+from open_axis.core.config import MODELS, RELIABILITY_MODELS, SECURITY_MODELS, Config, load_config
+from open_axis.core.findings import Finding, FindingIdError, resolve_id, severity_rank
 from open_axis.core.model import Model, load_model
 from open_axis.reports.report import render_json
 from open_axis.security.deadlines import deadlines
@@ -135,6 +140,7 @@ def _guardrails_tool(context: _Context) -> Tool:
             "passed": result.passed,
             "maintainability": [_finding_summary(finding) for finding in result.findings],
             "security": [_finding_summary(finding) for finding in result.security],
+            "notes": result.notes,
         }
 
     schema = _schema({"filename": _STRING, "code_snippet": _STRING}, ("filename", "code_snippet"))
@@ -142,7 +148,8 @@ def _guardrails_tool(context: _Context) -> Tool:
         "Check one file's full proposed content against the same file at the base revision. "
         "Returns "
         "the maintainability guideline violations it would introduce or worsen, per unit with "
-        "severity and line range. Both lists empty means pass. Use before reporting a change done."
+        "severity and line range. `passed` is false when there are any, or when the file could not "
+        "be measured (see `notes`). Use before reporting a change done."
     )
     return Tool(
         "guardrails_quality_check", "Guardrails quality check", description, schema, handler
@@ -166,7 +173,9 @@ def _check_tool(context: _Context) -> Tool:
         }
     )
     description = (
-        "Run the change check on the current change: per-model verdicts, findings and ratings."
+        "Run the change check on the current change: per-model verdicts, findings and ratings. "
+        "By default: maintainability, security, open-source, new cycles and forbidden "
+        "dependencies. Name `architecture` or `reliability` for the rest of those models."
     )
     return Tool("check_changes", "Check changes", description, schema, handler)
 
@@ -179,6 +188,8 @@ def _ratings_tool(context: _Context) -> Tool:
             "model": result.snapshot.model.label,
             "revision": result.revision,
             **ratings_summary(result.ratings),
+            "not_measured_reasons": not_measured(result),
+            "accepted_findings": accepted_counts(triaged(context.repo, result)),
         }
         if arguments.get("component"):
             payload["components"] = component_ratings(result.snapshot)
@@ -190,7 +201,8 @@ def _ratings_tool(context: _Context) -> Tool:
     description = (
         "Maintainability ratings (0.5-5.5) of the working tree per property, "
         "sub-characteristic and "
-        "overall; optionally per top-level component and per language."
+        "overall, with the findings accepted as is per model and property; optionally per "
+        "top-level component and per language."
     )
     return Tool(
         "maintainability_get_ratings", "Maintainability ratings", description, schema, handler
@@ -209,9 +221,11 @@ def _findings_tool(context: _Context) -> Tool:
         if technology:
             findings = [f for f in findings if _language(context, f) == technology]
         count = int(arguments.get("count") or 20)
+        findings.sort(key=lambda finding: -severity_rank(finding.severity))  # by weight within
         return {
             "system_property": prop,
             "total": len(findings),
+            "by_severity": severity_counts(findings),
             "findings": [_finding_summary(f) for f in findings[:count]],
         }
 
@@ -418,10 +432,14 @@ def _all_findings(
 
 
 def _find(context: _Context, finding_id: str, *, reconcile: bool = False) -> Finding:
-    for finding in _all_findings(context, reconcile=reconcile):
-        if finding.fingerprint == finding_id:
-            return finding
-    raise ToolError(f"no current finding with id {finding_id}")
+    findings = {item.fingerprint: item for item in _all_findings(context, reconcile=reconcile)}
+    try:
+        found = resolve_id(finding_id, findings)
+    except FindingIdError as error:
+        raise ToolError(str(error)) from error
+    if found is None:
+        raise ToolError(f"no current finding with id {finding_id}")
+    return findings[found]
 
 
 def _language(context: _Context, finding: Finding) -> str | None:
@@ -452,7 +470,9 @@ def _finding_summary(finding: Finding) -> dict[str, Any]:
 
 
 def _models(arguments: dict[str, Any]) -> tuple[str, ...]:
-    requested = arguments.get("models") or ["maintainability"]
+    requested = arguments.get("models")
+    if requested is None:
+        return DEFAULT_CHECKS
     if not isinstance(requested, list) or not all(name in MODELS for name in requested):
         raise ToolError(f"models must be a list of: {', '.join(MODELS)}")
     return tuple(requested)

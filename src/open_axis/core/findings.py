@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,7 +37,8 @@ RULES: dict[str, Rule] = {
             "maintainability/unit-size",
             "maintainability",
             "Unit size",
-            "A unit (function, method, constructor) with more than 15 lines of code.",
+            "A unit (function, method, constructor) with more than 15 lines of code. In TSX "
+            "and JSX, lines that hold only JSX markup do not count.",
             "Split the unit into smaller units that each do one thing, named after what they do.",
         ),
         Rule(
@@ -91,9 +94,11 @@ RULES: dict[str, Rule] = {
             "architecture/undesirable-dependency",
             "architecture",
             "Undesirable dependency",
-            "A dependency that an architecture rule or layer in open-axis.toml forbids.",
+            "A dependency on a module, or an import of an external package, that an architecture "
+            "rule or layer in open-axis.toml forbids.",
             "Route the call through the component the rule allows, or move the code to the side "
-            "of the boundary where it belongs. If the rule is out of date, change the rule.",
+            "of the boundary where it belongs; for a package, put the code that needs it behind "
+            "an interface in an outer layer. If the rule is out of date, change the rule.",
         ),
         Rule(
             "architecture/cyclic-dependency",
@@ -102,6 +107,18 @@ RULES: dict[str, Rule] = {
             "A dependency between top-level components that is part of a cycle.",
             "Find the lightest dependency in the cycle and remove it: move the code it needs, or "
             "invert it through an interface owned by the depending component.",
+        ),
+        Rule(
+            "architecture/unstable-dependency",
+            "architecture",
+            "Unstable dependency",
+            "A dependency of a component on a sibling that is markedly less stable: its "
+            "instability (efferent ÷ afferent plus efferent modules) is at least 0.4 higher "
+            "(Stable Dependencies Principle).",
+            "Move what the stable component needs down into it or into a component both use, or "
+            "invert the dependency through an interface the stable component owns. If the order "
+            "is intended, write it down as architecture.layers; `open-axis architecture "
+            "propose-layers` proposes them.",
         ),
         Rule(
             "architecture/bypassed-gateway",
@@ -125,23 +142,97 @@ RULES: dict[str, Rule] = {
             "architecture/code-breakdown",
             "architecture",
             "Code breakdown",
-            "A directory with more than 10 source files directly in it (its loose files), which "
-            "a change added to.",
+            "A directory with more than 10 source files directly in it (its loose files), "
+            "translation catalogues left out; in a change check, one that the change added to.",
             "Group the directory's files into subdirectories by purpose. "
             "`open-axis architecture split <directory>` proposes a grouping, and "
             "`--check GROUPING` shows whether the groups would depend on each other in a cycle.",
         ),
+        Rule(
+            "architecture/mixed-roles",
+            "architecture",
+            "Mixed roles",
+            "A directory with at least 6 code files whose files sit on two sides or more, each "
+            "with at least 2 files: views (components, styles) next to model code (hooks, logic, "
+            "I/O adapters).",
+            "Move the files the finding names to the place it names, which follows how the "
+            "repository already keeps such files. Tests, stories, types and catalogues stay where "
+            "they are. If the directory is meant to be mixed, accept the finding with a reason.",
+        ),
+        Rule(
+            "maintainability/mixed-role-file",
+            "maintainability",
+            "Mixed-role file",
+            "A module that exports at least 3 declarations outside the family of its role (React "
+            "code: components, hooks, styles; pure logic; or I/O) that its own exports do not use.",
+            "Split the module along its families: pure logic into a module of its own, where it "
+            "is tested without React, and I/O into an adapter module.",
+        ),
+        Rule(
+            "maintainability/file-name-casing",
+            "maintainability",
+            "File name casing",
+            "A file named in another casing than at least 3 other files of the same role in its "
+            "directory, which are three quarters or more of those with a clear casing.",
+            "Rename the file in the casing its siblings of the same role use, and update the "
+            "imports of it.",
+        ),
     )
 }
+
+
+# Repository text in output (SPEC §16.5). File names, unit names and free text of the analysed
+# repository can hold line breaks, terminal codes and invisible characters. Reports and
+# agent-facing output show them escaped, so such text can neither start a line of its own nor hide
+# something from the person who reads it.
+
+# Control characters other than tab and line feed, line and paragraph separators, characters that
+# reorder or hide text, and lone surrogates (bytes of a file name that are not UTF-8).
+_UNSEEN = (
+    "\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f\\u061c\\u200b\\u200e\\u200f\\u2028-\\u202e"
+    "\\u2060-\\u206f\\ufeff\\ud800-\\udfff\\U000e0000-\\U000e007f"
+)
+_HIDDEN = re.compile(f"[{_UNSEEN}]")
+_HIDDEN_OR_BREAK = re.compile(f"[\\t\\n{_UNSEEN}]")
+_NAMED = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+_FOUR_DIGITS = 0xFFFF
+
+
+def counted(number: int, noun: str) -> str:
+    """`1 finding`, `2 findings`, `no findings`."""
+    return f"{number or 'no'} {noun}{'' if number == 1 else 's'}"
+
+
+def visible(text: str) -> str:
+    """Text whose hidden characters are escaped; it keeps its lines and tabs."""
+    return _HIDDEN.sub(_escaped, text.replace("\r\n", "\n"))
+
+
+def one_line(text: str) -> str:
+    """Text on a single line: line breaks, tabs and hidden characters are escaped."""
+    return _HIDDEN_OR_BREAK.sub(_escaped, text)
+
+
+def folded(text: str) -> str:
+    """Prose on a single line: its line breaks and runs of spaces become one space."""
+    return one_line(" ".join(text.split()))
+
+
+def _escaped(match: re.Match[str]) -> str:
+    character = match.group()
+    code = ord(character)
+    return _NAMED.get(character) or (f"\\u{code:04x}" if code <= _FOUR_DIGITS else f"\\U{code:08x}")
 
 
 UNTRUSTED_LIMIT = 1000
 
 
 def quoted(text: str | None) -> str | None:
-    """Free text from the repository, capped and marked as quoted data (SPEC §16.5)."""
+    """Free text from the repository, its hidden characters escaped, capped and marked as quoted
+    data (SPEC §16.5)."""
     if text is None:
         return None
+    text = visible(text)
     capped = text[:UNTRUSTED_LIMIT] + ("…" if len(text) > UNTRUSTED_LIMIT else "")
     return '"""' + capped.replace('"""', '\\"\\"\\"') + '"""'
 
@@ -158,8 +249,37 @@ def severity_for_risk(risk: Risk) -> str:
 
 def fingerprint(*parts: str) -> str:
     """A stable identifier from canonical parts (SPEC §10.3)."""
-    digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256("\x1f".join(parts).encode("utf-8", "surrogateescape")).hexdigest()
     return f"sha256:{digest}"
+
+
+_PREFIX = "sha256:"
+_SHORT_ID = 10
+_MIN_ID = 4
+
+
+class FindingIdError(ValueError):
+    """An ID that is too short, or that several findings share."""
+
+
+def short_id(identifier: str) -> str:
+    """A fingerprint as people read and type it: its first digits."""
+    return identifier.removeprefix(_PREFIX)[:_SHORT_ID]
+
+
+def resolve_id(text: str, identifiers: Iterable[str]) -> str | None:
+    """The fingerprint an ID names: a whole fingerprint, or the first digits of exactly one,
+    with or without `sha256:`; ``None`` when it names none (SPEC §10.3)."""
+    known = set(identifiers)
+    if text in known:
+        return text
+    digits = text.lower().removeprefix(_PREFIX)
+    if len(digits) < _MIN_ID:
+        raise FindingIdError(f"{text!r} is too short for an id: give at least {_MIN_ID} digits")
+    found = [item for item in known if item.startswith(_PREFIX + digits)]
+    if len(found) > 1:
+        raise FindingIdError(f"id {text} names {len(found)} findings: give more digits")
+    return next(iter(found), None)
 
 
 @dataclass(frozen=True)
@@ -205,6 +325,15 @@ class Finding:
     categories: tuple[str, ...] = ()
     tool: str = "open-axis"
     tool_guidance: str | None = None  # an external rule's help text, quoted when shown
+
+    def __post_init__(self) -> None:
+        # A message names files, units and packages of the repository: it stays one line.
+        object.__setattr__(self, "message", one_line(self.message))
+
+    @property
+    def where(self) -> str:
+        """`path:line` for people and agents, on one line whatever the file is called."""
+        return f"{one_line(self.location.path)}:{self.location.start_line}"
 
     @property
     def guidance(self) -> str:

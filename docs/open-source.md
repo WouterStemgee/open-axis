@@ -64,8 +64,12 @@ works offline and cannot run install scripts.
   version, such as a git URL or a branch, is never sent anywhere. A fully pinned requirements file
   counts as locked. A lockfile that exists but cannot be read (malformed, or larger than 32 MiB)
   is noted; its manifest counts with its ranges but is not reported as unlocked.
-- **Transitive dependencies** count only with `open_source.transitive = true`, and then only for
-  vulnerability and license risk.
+- **Transitive dependencies** count for vulnerability risk by default
+  (`open_source.transitive_vulnerabilities = true`), and for license risk too with
+  `open_source.transitive = true`. They never count for the other dimensions. Without network
+  access or an OSV database they are listed but not measured, and a note says so. Several versions
+  of one package give one finding per advisory (or risk), which names the versions and the fix for
+  each.
 - **Internal packages** are left out: workspace and path dependencies, local `replace` directives
   in `go.mod`, Gemfile `path:` gems.
 
@@ -94,7 +98,10 @@ are skipped.
 | Freshness | with network access | how long a newer release has been available, measured to the committer date of `HEAD`: `none` latest, `low` up to 1 year, `medium` over 1, `high` over 2, `critical` over 3.5 years |
 | Activity | with network access | time since the project's latest release: `none` up to 1 year, `low` over 1, `medium` over 2, `high` over 4, `critical` over 5.5 years, or deprecated, discontinued or abandoned at the registry |
 
-Dimensions without data are `not measured`, never `none`.
+Dimensions without data are `not measured`, never `none`. When a rated dimension is not measured,
+the overall rating is partial: `open-axis ratings` shows it without stars and names what is
+missing, such as `5.5 (partial: vulnerability, license, freshness, activity not measured)`.
+Stability is measured but not rated; it shows as `not rated` with its dependencies per risk.
 
 ### Network access and vulnerabilities
 

@@ -15,17 +15,20 @@ available; it follows these same steps in its own context.
 
 Use the MCP tools when they are available (`architecture_get_internal`,
 `architecture_get_external_deps`, `architecture_get_worst_dirs`, `architecture_get_findings`,
-`architecture_get_split_proposal`); otherwise use the command line:
+`architecture_get_split_proposal`, `architecture_get_layer_proposal`); otherwise use the command
+line:
 
 | Question | Command |
 |---|---|
 | What are the components and how do they depend on each other? | `open-axis architecture internal [directory]` |
 | What depends on this file or directory, or what does it use? | `open-axis architecture deps <path> --direction incoming\|outgoing` |
 | Where is the structure weakest? | `open-axis architecture worst --count 10` |
-| Which dependencies break a rule or form a cycle? | `open-axis architecture findings [--path <path>]` |
+| Which dependencies break a rule, form a cycle or depend on a less stable component? | `open-axis architecture findings [--path <path>]` |
+| Which way should the dependencies go? | `open-axis architecture propose-layers [path] [--depth 2]` |
 | A picture of the components | `open-axis architecture graph --level component --format dot` |
 | How should a directory with too many loose files be split? | `open-axis architecture split [directory]` |
 | Does my grouping of those files create cycles? | `open-axis architecture split <directory> --check grouping.toml` |
+| Split it, but keep these groups | `open-axis architecture split <directory> --seed groups.toml` |
 
 ## Steps
 
@@ -39,8 +42,10 @@ Use the MCP tools when they are available (`architecture_get_internal`,
    header comments say what they are for), move a file to the group whose purpose it serves, and
    name each group after its purpose. Then check your grouping with `open-axis architecture split
    <directory> --check grouping.toml` (MCP: `grouping`) and fix the cycles it reports between
-   groups before anyone moves files. Say which files you placed differently from the proposal and
-   why. For "where does this new file belong", use the group of the files it will reference and
+   groups before anyone moves files. When the user already knows some groups, seed the proposal
+   with them (`--seed`, MCP: `seed`) instead of regrouping by hand. Say which files you placed
+   differently from the proposal and why. A proposal whose `cycle_free` is false has families
+   that depend on each other: say so first. For "where does this new file belong", use the group of the files it will reference and
    resemble most.
 
 Report the answer first, then the evidence, in a few lines.

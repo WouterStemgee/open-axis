@@ -12,6 +12,8 @@ from conftest import GitRepo, git, write
 from open_axis.cli.cli import EXIT_OK, main
 from open_axis.core.config import ConfigError, load_config
 
+UNSAFE = "import pickle\n\n\ndef load(blob):\n    return pickle." + "loads(blob)\n"
+
 
 def _commit_at(repo: Any, when: str, message: str = "change") -> None:
     environment = {**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
@@ -40,10 +42,8 @@ def test_open_findings_are_due_after_their_remediation_period(
     git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repo({"README.md": "x\n"})
-    write(
-        repo, {"app.py": "import pickle\n\n\ndef load(blob):\n    return pickle." + "loads(blob)\n"}
-    )
-    _commit_at(repo, "2026-01-01T12:00:00Z")  # the unsafe line enters here
+    write(repo, {"app.py": UNSAFE, "open-axis.toml": ""})
+    _commit_at(repo, "2026-01-01T12:00:00Z")  # the unsafe line enters with Open Axis
     write(repo, {"README.md": "y\n"})
     _commit_at(repo, "2026-03-01T12:00:00Z")  # HEAD: 59 days later
 
@@ -57,6 +57,47 @@ def test_open_findings_are_due_after_their_remediation_period(
 
     assert main(["-C", str(repo), "ratings"]) == EXIT_OK
     assert "past the remediation deadline: 1 high" in capsys.readouterr().out
+
+
+def _remediation(repo: Any, capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == EXIT_OK
+    remediation: dict[str, Any] = json.loads(capsys.readouterr().out)["security"]["remediation"]
+    return remediation
+
+
+def test_the_clock_starts_when_the_repository_adopted_open_axis(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo({"README.md": "x\n"})
+    write(repo, {"app.py": UNSAFE})
+    _commit_at(repo, "2025-06-01T12:00:00Z")  # the unsafe line, long before Open Axis
+    write(repo, {".open-axis/triage.jsonl": ""})
+    _commit_at(repo, "2026-02-01T12:00:00Z")  # the first Open Axis file
+    write(repo, {"README.md": "y\n"})
+    _commit_at(repo, "2026-03-15T12:00:00Z")
+
+    [overdue] = _remediation(repo, capsys)["most_overdue"]
+
+    assert (overdue["detected"], overdue["due"], overdue["overdue_days"]) == (
+        "2026-02-01",
+        "2026-03-03",
+        12,
+    )
+
+
+def test_without_open_axis_in_the_history_nothing_is_overdue_yet(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo({"README.md": "x\n"})
+    write(repo, {"app.py": UNSAFE})
+    _commit_at(repo, "2025-06-01T12:00:00Z")
+    write(repo, {"README.md": "y\n"})
+    _commit_at(repo, "2026-03-15T12:00:00Z")
+
+    remediation = _remediation(repo, capsys)
+
+    assert remediation["most_overdue"] == []
+    assert remediation["past_deadline"] == {"critical": 0, "high": 0, "medium": 0, "low": 0}
 
 
 def test_uncommitted_findings_are_not_overdue(

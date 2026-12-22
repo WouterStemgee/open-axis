@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "open-axis"
-version = "0.11.0.dev0"
+version = "0.15.0.dev0"
 description = "Open, local-first code quality guardrails for coding agents."
 readme = "README.md"
 license = "Apache-2.0 AND CC-BY-SA-4.0"
@@ -22,7 +22,7 @@ keywords = [
   "mcp",
 ]
 classifiers = [
-  "Development Status :: 2 - Pre-Alpha",
+  "Development Status :: 4 - Beta",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
@@ -36,7 +36,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-    "lizard>=1.26.1,<1.27",
+    "lizard==1.26.1", # pinned: it is the reference extractor (SPEC §8), and a patch release moves numbers
     "tree-sitter>=0.25,<0.28",
     "tree-sitter-c-sharp>=0.23,<0.25",
     "tree-sitter-go>=0.25,<0.26",
@@ -58,7 +58,7 @@ Changelog = "https://github.com/WouterStemgee/open-axis/blob/main/CHANGELOG.md"
 Source = "https://github.com/WouterStemgee/open-axis"
 
 [project.scripts]
-open-axis = "open_axis.cli.cli:main"
+open-axis = "open_axis.cli.entry:main"
 
 [dependency-groups]
 dev = [
@@ -115,7 +115,7 @@ max-args = 5
 max-positional-args = 4
 
 [tool.ruff.lint.per-file-ignores]
-"src/open_axis/core/git.py" = [
+"src/open_axis/core/git_process.py" = [
   "S603", # git plumbing runs fixed argument lists, never a shell
   "S607", # git is resolved from PATH on purpose
 ]

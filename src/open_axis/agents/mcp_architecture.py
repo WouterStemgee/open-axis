@@ -13,13 +13,12 @@ from open_axis.architecture.architecture import (
     internal_view,
     worst_view,
 )
-from open_axis.architecture.architecture_rules import FINDINGS_LIMIT, findings_view
-from open_axis.architecture.architecture_split import Sources, split_view
-from open_axis.assessment.system import (
-    analyse_architecture,
-    architecture_rules_of,
-    working_snapshot,
-)
+from open_axis.architecture.direction.layering import Scope, proposal_view, propose
+from open_axis.architecture.split.split_view import Given
+from open_axis.architecture.standing import FINDINGS_LIMIT
+from open_axis.assessment.architecture_findings import Query, findings_report
+from open_axis.assessment.splits import split_report
+from open_axis.assessment.system import analyse_architecture, working_snapshot
 from open_axis.core.config import Config, load_config
 from open_axis.core.model import load_model
 
@@ -58,7 +57,7 @@ class _Analysis:
 
 
 def architecture_tools(repo: Path) -> list[Tool]:
-    """The five architecture tools bound to one repository."""
+    """The six architecture tools bound to one repository."""
     analysis = _Analysis(repo)
     return [
         _internal(analysis),
@@ -66,6 +65,7 @@ def architecture_tools(repo: Path) -> list[Tool]:
         _worst(analysis),
         _findings(analysis),
         _split(analysis),
+        _layers(analysis),
     ]
 
 
@@ -170,13 +170,18 @@ def _findings(analysis: _Analysis) -> Tool:
         if not isinstance(limit, int):
             raise ToolError("limit must be an integer")
         config, snapshot, _ = analysis.run()
-        rules = architecture_rules_of(config)
-        return findings_view(snapshot.graph(), rules, snapshot.component_of, path=path, limit=limit)
+        return findings_report(analysis.repo, config, snapshot, Query(path, limit))
 
     return _tool(
-        ("architecture_get_findings", "Architecture: undesirable and cyclic dependencies"),
-        "Module dependencies that an architecture rule forbids or that are part of a cycle "
-        "between top-level components, with the components they connect and the call-site lines.",
+        ("architecture_get_findings", "Architecture: dependencies and directory layout"),
+        "Module dependencies and external package imports that an architecture rule forbids, "
+        "and module dependencies on a cycle between top-level components, with the components "
+        "they connect and the call-site lines; dependencies of a component on a markedly less "
+        "stable sibling (unstable, with each side's afferent and efferent modules and "
+        "instability); "
+        "directories with more loose files than the code-breakdown guideline, most first; and "
+        "directories that mix view files (components, styles) with model files (hooks, logic, "
+        "I/O adapters), with the files to move.",
         _schema({"path": _STRING, "limit": {"type": "integer", "minimum": 1, "default": 25}}),
         handler,
     )
@@ -185,12 +190,10 @@ def _findings(analysis: _Analysis) -> Tool:
 def _split(analysis: _Analysis) -> Tool:
     def handler(arguments: dict[str, Any]) -> dict[str, Any]:
         path = _relative(analysis.repo, arguments.get("path"))
-        grouping = _grouping_argument(arguments.get("grouping"))
-        _, snapshot, result = analysis.run()
-        texts = {module.path: module.text for module in snapshot.source_modules()}
-        sources = Sources(snapshot.graph(), texts, snapshot.model)
+        given = _given(arguments)
+        config, snapshot, result = analysis.run()
         try:
-            return split_view(result, sources, path, grouping)
+            return split_report(config, (snapshot, result), path, given)
         except ValueError as error:
             raise ToolError(str(error)) from error
 
@@ -200,20 +203,50 @@ def _split(analysis: _Analysis) -> Tool:
         "subdirectories, by file names, references and the words the files use; by default for "
         "the directory with the most loose files. Lists each group with its files, the files "
         "that stay, code breakdown before and after, and the dependencies between the groups "
-        "with the cycles component entanglement would mark. Pass grouping (group name to file "
-        "names) to check your own grouping instead. Advice: review each group before moving "
-        "files, and keep import paths that are public API.",
-        _schema(
-            {
-                "path": _STRING,
-                "grouping": {
-                    "type": "object",
-                    "additionalProperties": {"type": "array", "items": _STRING},
-                },
-            }
-        ),
+        "with the cycles component entanglement would mark; it never merges files into a new "
+        "cycle between groups. Pass grouping (group name to file names) to check your own "
+        "grouping instead, or seed (the same shape; top lists files that stay) to have the "
+        "proposal start from your groups and place the other files. Advice: review each group "
+        "before moving files, and keep import paths that are public API.",
+        _schema({"path": _STRING, "grouping": _GROUPING, "seed": _GROUPING}),
         handler,
     )
+
+
+def _layers(analysis: _Analysis) -> Tool:
+    def handler(arguments: dict[str, Any]) -> dict[str, Any]:
+        path = _relative(analysis.repo, arguments.get("path"))
+        depth = arguments.get("depth", 1)
+        if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
+            raise ToolError("depth must be a whole number of at least 1")
+        config, snapshot, result = analysis.run()
+        return proposal_view(propose(result, snapshot.graph(), Scope(path, depth)), config)
+
+    return _tool(
+        ("architecture_get_layer_proposal", "Architecture: a proposed layering"),
+        "A layering of the components at a path (default: the top-level components; depth "
+        "goes that many levels down), inferred from their dependencies and names: the layers "
+        "top first with a path pattern each, the open-axis.toml snippet that sets them as "
+        "architecture.layers, the components on a cycle, and the existing module dependencies "
+        "that would break it, with lines. Advice: confirm the order with the user before "
+        "writing it to open-axis.toml.",
+        _schema({"path": _STRING, "depth": {"type": "integer", "minimum": 1, "default": 1}}),
+        handler,
+    )
+
+
+_GROUPING = {"type": "object", "additionalProperties": {"type": "array", "items": _STRING}}
+
+
+def _given(arguments: dict[str, Any]) -> Given | None:  # Any: JSON arguments
+    """The grouping to check, or the seed of the proposal; not both."""
+    grouping = _grouping_argument(arguments.get("grouping"))
+    seed = _grouping_argument(arguments.get("seed"))
+    if grouping is not None and seed is not None:
+        raise ToolError("pass grouping or seed, not both")
+    if seed is not None:
+        return Given(seed, seed=True)
+    return None if grouping is None else Given(grouping)
 
 
 def _grouping_argument(value: Any) -> dict[str, list[str]] | None:  # Any: a JSON argument

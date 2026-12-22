@@ -88,9 +88,9 @@ def test_a_cycle_between_components_is_an_entanglement_finding() -> None:
 
 
 def test_code_without_a_resolver_leaves_the_graph_properties_unmeasured() -> None:
-    snapshot = _snapshot({"src/app.swift": "func run() -> Int {\n    return 1\n}\n"})
+    snapshot = _snapshot({"src/App.scala": "object App {\n  def run(): Int = 1\n}\n"})
     assert "module_coupling" not in snapshot.ratings().properties
-    assert snapshot.graph().partial == {"src/app.swift": "swift"}
+    assert snapshot.graph().partial == {"src/App.scala": "scala"}
 
 
 def test_a_change_that_raises_fan_in_into_moderate_risk_is_introduced(git_repo: GitRepo) -> None:
@@ -141,13 +141,16 @@ def test_architecture_graph_by_component(
     )
     assert main(["-C", str(repo), "architecture", "graph", "--level", "component"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["lines"] == [{"source": "src/api", "target": "src/core", "weight": 2}]
+    assert data["lines"] == [
+        {"source": "src/api", "target": "src/core", "references": 2, "weight": 2}
+    ]
 
 
 def test_ratings_text_explains_what_is_not_measured(
     tmp_path: Path, git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = git_repo({"app.py": "def run():\n    return 1\n"})
+    source = "def run():\n    return 1\n"
+    repo = git_repo({"api/app.py": source, "core/app.py": source})
     assert main(["-C", str(repo), "ratings"]) == 0
     text = capsys.readouterr().out
     assert (
@@ -170,3 +173,60 @@ def test_deleting_a_highly_coupled_module_fixes_its_finding(git_repo: GitRepo) -
 
     fixed = [f for f in result.resolved if f.rule == "maintainability/module-coupling"]
     assert [(f.location.path, f.change) for f in fixed] == [("src/core/util.py", "fixed")]
+
+
+def test_lowering_fan_in_a_category_is_improved_with_the_new_value(git_repo: GitRepo) -> None:
+    repo = git_repo(
+        {**CORE, **_callers(25), "open-axis.toml": '[project]\nsource_roots = ["src"]\n'}
+    )
+    from conftest import git  # noqa: PLC0415
+
+    git(repo, "rm", "-q", *(f"src/api/caller_{index}.py" for index in range(15, 25)))
+
+    config = load_config(repo, environ={})
+    result = run_check(repo, config, load_model(), detect_change(repo, "main", staged=False))
+
+    improved = [f for f in result.resolved if f.rule == "maintainability/module-coupling"]
+    assert [
+        (
+            f.change,
+            f.risk,
+            f.measure.value if f.measure else None,
+            f.measure.base_value if f.measure else None,
+        )
+        for f in improved
+    ] == [("improved", "moderate", 15, 25)]
+
+
+def test_an_accepted_hub_is_counted_in_ratings_and_left_out_of_candidates(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A module-level acceptance comment can sit anywhere in the module (SPEC §10.4)."""
+    hub = (
+        "def helper():\n    return 1\n\n\n"
+        "# open-axis: accept maintainability/module-coupling -- every caller needs the helper\n"
+    )
+    repo = git_repo(
+        {
+            **CORE,
+            "src/core/util.py": hub,
+            **_callers(12),
+            "open-axis.toml": '[project]\nsource_roots = ["src"]\n',
+        }
+    )
+
+    assert main(["-C", str(repo), "ratings"]) == 0
+    text = capsys.readouterr().out
+    assert next(line for line in text.splitlines() if "module_coupling" in line).endswith(
+        "accepted: 1"
+    )
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == 0
+    ratings = json.loads(capsys.readouterr().out)
+    assert ratings["accepted_findings"] == {"maintainability": {"module_coupling": 1}}
+
+    assert main(["-C", str(repo), "analyze"]) == 0
+    assert "referenced from 12 statements" not in capsys.readouterr().out
+    report = json.loads((repo / ".open-axis" / "reports" / "latest.json").read_text("utf-8"))
+    coupling = [f for f in report["findings"] if f["rule"] == "maintainability/module-coupling"]
+    assert [f["status"] for f in coupling] == ["ACCEPTED"]
+    assert "every caller needs the helper" in coupling[0]["remark"]

@@ -5,13 +5,21 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
+import traceback
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from open_axis import __version__
-from open_axis.assessment.change import MODELS, CheckResult, detect_change, run_check
-from open_axis.assessment.queries import record_fixed, triaged
+from open_axis.assessment.change import (
+    DEFAULT_CHECKS,
+    ROLE_RULES,
+    CheckResult,
+    detect_change,
+    run_check,
+)
+from open_axis.assessment.queries import record_fixed, triaged, with_triage
 from open_axis.assessment.system import (
     SystemResult,
     analyse_repository,
@@ -22,30 +30,42 @@ from open_axis.assessment.system import (
     working_snapshot,
 )
 from open_axis.cli import cli_agent, cli_architecture, cli_findings, cli_reports
-from open_axis.cli.cli_findings import with_activity
+from open_axis.cli.cli_findings import at_least_one, listed
 from open_axis.cli.setup import add_agent_instructions, diagnose, initialise
-from open_axis.core import git, rating
-from open_axis.core.config import Config, ConfigError, load_config
-from open_axis.core.findings import RULES, UNTRIAGED_MODEL, Finding, severity_rank
+from open_axis.core import files, git
+from open_axis.core.config import MODELS, Config, ConfigError, load_config
+from open_axis.core.findings import RULES, Finding, FindingIdError, severity_rank
 from open_axis.core.model import Model, ModelError, load_model
 from open_axis.open_source import ai_inventory, open_source, sbom
+from open_axis.open_source.risk.assess import settings_of
 from open_axis.reports import report
 from open_axis.reports.objectives import evaluate
 from open_axis.security.findings_models import store_sarif
 from open_axis.security.sarif import SarifError
 from open_axis.security.security import FINDINGS_MODELS
-from open_axis.triage.grouping import fixed_before
 from open_axis.triage.prioritise import context_of, prioritised
-from open_axis.triage.triage import history, quoted_decision, read
 
 EXIT_OK = 0
 EXIT_FAIL_ON = 1
 EXIT_USAGE = 2
 EXIT_INTERNAL = 3
+EXIT_BROKEN_PIPE = 141  # what a shell reports for a program the closed pipe stopped
 
 
 class UsageError(Exception):
     """Wrong arguments or environment; exit with status 2."""
+
+
+_USAGE_ERRORS = (
+    UsageError,
+    FindingIdError,
+    ConfigError,
+    ModelError,
+    git.BaseRefError,
+    cli_agent.CommandError,
+    git.PartialCloneError,
+    files.UnsafePathError,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,7 +77,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"open-axis {__version__}")
     parser.add_argument("-C", "--repo", type=Path, default=Path.cwd(), help="repository to analyse")
     parser.add_argument("--network", action="store_true", help="allow network access for this run")
-    parser.add_argument("--verbose", action="store_true", help="explain what is being done")
+    parser.add_argument(
+        "--verbose", action="store_true", help="show the traceback of an internal error"
+    )
     commands = parser.add_subparsers(dest="command", metavar="command")
     _add_check(commands)
     _add_simple(
@@ -65,7 +87,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ratings = _add_simple(commands, "ratings", "show maintainability ratings")
     ratings.add_argument("--format", choices=("text", "json"), default="text")
-    cli_findings.add_options(_add_findings(commands), ratings)
+    cli_findings.add_parser(commands)
+    cli_findings.add_subsets(ratings)
     explain = commands.add_parser("explain", help="explain a rule")
     explain.add_argument("rule", choices=sorted(RULES))
     init = _add_simple(
@@ -103,7 +126,20 @@ def _add_check(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     check.add_argument(
         "--staged", action="store_true", help="judge the index instead of the working tree"
     )
-    check.add_argument("--models", default="maintainability", help="comma-separated models to run")
+    check.add_argument(
+        "--models",
+        help=f"comma-separated models to run: {', '.join(MODELS)} (default: maintainability, "
+        "security, open-source, and architecture's cycles, forbidden dependencies, flat and "
+        "mixed directories)",
+    )
+    check.add_argument(
+        "--fail-on",
+        help="comma-separated: objectives, architecture, or a severity (low ... critical)",
+    )
+    _add_check_output(check)
+
+
+def _add_check_output(check: argparse.ArgumentParser) -> None:
     check.add_argument("--format", choices=report.FORMATS, default="text")
     check.add_argument(
         "--out", type=Path, help="also write feedback.md, <model>.json, junit.xml, report.sarif"
@@ -113,36 +149,7 @@ def _add_check(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         help="comma-separated models whose findings go into report.sarif (default: all checked)",
     )
     check.add_argument("--detail-level", choices=("default", "full"), default="default")
-    check.add_argument("--max-findings", type=int)
-    check.add_argument(
-        "--fail-on",
-        help="comma-separated: objectives, architecture, or a severity (low ... critical)",
-    )
-
-
-def _add_findings(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser],
-) -> argparse.ArgumentParser:
-    findings = commands.add_parser("findings", help="list findings of the whole system")
-    findings.add_argument("--model", choices=MODELS)
-    findings.add_argument("--property")
-    findings.add_argument("--severity", choices=("low", "medium", "high", "critical"))
-    findings.add_argument("--format", choices=("text", "json", "sarif"), default="text")
-    findings.add_argument("--limit", type=int, default=50)
-    findings.add_argument(
-        "--status", help="comma-separated statuses to show (default: all except FIXED)"
-    )
-    findings.add_argument("--history", metavar="ID", help="print the triage history of a finding")
-    findings.add_argument(
-        "--rank",
-        choices=("weight", "prioritized"),
-        default="weight",
-        help=(
-            "weight: each model's own order (default); prioritized: all models in one order of "
-            "what to do next (SPEC §9.6.4)"
-        ),
-    )
-    return findings
+    check.add_argument("--max-findings", type=at_least_one, help="default: agent.max_findings (10)")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -154,20 +161,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
     _use_utf8_output()
     try:
-        return _COMMANDS[args.command](args)
-    except (
-        UsageError,
-        ConfigError,
-        ModelError,
-        git.BaseRefError,
-        cli_agent.CommandError,
-        git.PartialCloneError,
-    ) as error:
+        return _run(args)
+    except _USAGE_ERRORS as error:
         print(f"open-axis: {error}", file=sys.stderr)
         return EXIT_USAGE
     except Exception as error:  # an internal error must still exit with the documented code
-        print(f"open-axis: internal error: {type(error).__name__}: {error}", file=sys.stderr)
+        hint = "" if args.verbose else " (--verbose shows the traceback)"
+        if args.verbose:
+            traceback.print_exc()
+        print(f"open-axis: internal error: {type(error).__name__}: {error}{hint}", file=sys.stderr)
         return EXIT_INTERNAL
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Run the command; a reader that stops early (`open-axis findings | head`) ends it quietly."""
+    try:
+        status = _COMMANDS[args.command](args)
+        sys.stdout.flush()  # a reader that went away is noticed here, not when Python exits
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return EXIT_BROKEN_PIPE
+    return status
 
 
 def _use_utf8_output() -> None:
@@ -194,25 +208,34 @@ def _model(config: Config) -> Model:
 
 def _cmd_check(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
-    models = _requested_models(args.models)
-    _fail_on_conditions(args.fail_on)  # validate before doing any work
+    # Validate before doing any work.
+    models = None if args.models is None else tuple(_requested_models(args.models))
+    sarif = _sarif_models(args.sarif_models)
+    _fail_on_conditions(args.fail_on)
     change = detect_change(
         repo, args.base or config.get("project", "base") or None, staged=args.staged
     )
-    result = run_check(repo, config, _model(config), change, models=tuple(models))
+    result = run_check(repo, config, _model(config), change, models=models or DEFAULT_CHECKS)
+    result.notes += [] if models else [_NOT_COVERED]
     limit = _limit(args, config)
     print(_render_check(result, args.format, limit), end="")
     if args.out:
-        sarif = _sarif_models(args.sarif_models)
         _write_outputs(args.out, result, (limit, sarif))
     return EXIT_FAIL_ON if _fail_on_matched(args.fail_on, result) else EXIT_OK
 
 
+_NOT_COVERED = (
+    "not checked: reliability, and new dependencies between components "
+    "(name them: --models reliability,architecture)"
+)
+
+
 def _requested_models(text: str) -> list[str]:
-    names = [name.strip() for name in text.split(",") if name.strip()]
+    names = listed(text)
     unknown = [name for name in names if name not in MODELS]
-    if unknown:
-        raise UsageError(f"unknown model: {', '.join(unknown)}")
+    if unknown or not names:
+        problem = f"unknown model: {', '.join(unknown)}" if unknown else "no model named"
+        raise UsageError(f"{problem}; choose from {', '.join(MODELS)}")
     return names
 
 
@@ -252,25 +275,47 @@ def _write_outputs(
         for finding in result.findings
         if sarif_models is None or finding.model in sarif_models
     ]
+    # A model's rules can run without its verdict (SPEC §11.1), so its findings count too.
+    checked = {verdict.model for verdict in result.verdicts}
+    checked |= {finding.model for finding in (*result.findings, *result.resolved)}
+    outputs = {f"{name}.json": report.render_json(_only(result, name)) for name in sorted(checked)}
+    outputs |= {
+        "feedback.md": report.render_markdown(result, limit),
+        "junit.xml": report.render_junit(result),
+        "report.sarif": report.render_sarif(in_sarif),
+    }
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "feedback.md").write_text(report.render_markdown(result, limit), encoding="utf-8")
-    (directory / "maintainability.json").write_text(report.render_json(result), encoding="utf-8")
-    (directory / "junit.xml").write_text(report.render_junit(result), encoding="utf-8")
-    (directory / "report.sarif").write_text(report.render_sarif(in_sarif), encoding="utf-8")
+    for name, text in outputs.items():
+        files.replace(directory / name, text)
+
+
+def _only(result: CheckResult, model: str) -> CheckResult:
+    """One model's part of a check; the ratings are the maintainability model's."""
+
+    def own(findings: list[Finding]) -> list[Finding]:
+        return [finding for finding in findings if finding.model == model]
+
+    return dataclasses.replace(
+        result,
+        findings=own(result.findings),
+        unchanged=own(result.unchanged),
+        resolved=own(result.resolved),
+        verdicts=[verdict for verdict in result.verdicts if verdict.model == model],
+        ratings=result.ratings if model == "maintainability" else {},
+    )
 
 
 FAIL_ON_SEVERITIES = ("low", "medium", "high", "critical")
 
 
 def _fail_on_conditions(fail_on: str | None) -> list[str]:
-    conditions = [item.strip() for item in (fail_on or "").split(",") if item.strip()]
-    unknown = [
-        item
-        for item in conditions
-        if item not in ("objectives", "architecture", *FAIL_ON_SEVERITIES)
-    ]
+    conditions = listed(fail_on or "")  # empty never fails, as the GitHub Action documents
+    known = ("objectives", "architecture", *FAIL_ON_SEVERITIES)
+    unknown = [item for item in conditions if item not in known]
     if unknown:
-        raise UsageError(f"--fail-on: unknown condition {', '.join(unknown)}")
+        raise UsageError(
+            f"--fail-on: unknown condition {', '.join(unknown)}; choose from {', '.join(known)}"
+        )
     return conditions
 
 
@@ -285,21 +330,23 @@ def _condition_holds(condition: str, result: CheckResult) -> bool:
         return result.failed
     if condition == "architecture":
         return any(finding.model == "architecture" for finding in worse)
-    # Architecture findings fail a check only through `--fail-on architecture` (SPEC §11.4).
-    return any(
-        severity_rank(finding.severity) >= severity_rank(condition)
-        for finding in worse
-        if finding.model != "architecture"
-    )
+    return result.secrets_unknown or any(_at_least(condition, finding) for finding in worse)
+
+
+def _at_least(severity: str, finding: Finding) -> bool:
+    """Whether a finding fails a check through `--fail-on` with a severity."""
+    # Architecture findings fail a check only through `--fail-on architecture`, and findings on
+    # file roles never through a severity (SPEC §11.4).
+    counts = finding.model != "architecture" and finding.rule not in ROLE_RULES
+    return counts and severity_rank(finding.severity) >= severity_rank(severity)
 
 
 def _cmd_analyze(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
-    result = analyse_repository(repo, config, _model(config))
+    result = analyse_repository(repo, config, _model(config), rate_architecture=True)
     record_fixed(repo, result)
-    target = repo / ".open-axis" / "reports" / "latest.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(system_json(result), encoding="utf-8")
+    result = with_triage(repo, result)
+    target = files.write(repo, Path(".open-axis/reports/latest.json"), system_json(result))
     print(render_system_text(result, limit=10), end="")
     print(f"\nreport: {target.relative_to(repo).as_posix()}")
     return EXIT_OK
@@ -307,7 +354,8 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 
 def _cmd_ratings(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
-    result = analyse_repository(repo, config, _model(config))
+    analysed = analyse_repository(repo, config, _model(config), rate_architecture=True)
+    result = with_triage(repo, analysed)
     subset = cli_findings.ratings_subset(result, args)
     if args.format == "json":
         print(json.dumps(subset or ratings_dict(result), indent=2, sort_keys=True))
@@ -322,36 +370,15 @@ def _cmd_findings(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
     if args.action == "add":
         return cli_findings.add(repo, args)
-    if args.history:
-        trail = [quoted_decision(decision) for decision in history(read(repo), args.history)]
-        print(json.dumps(trail, indent=2, sort_keys=True, ensure_ascii=False))
+    if args.history is not None:
+        cli_findings.print_history(repo, args.history)
         return EXIT_OK
     result = analyse_repository(repo, config, _model(config))
     found = triaged(repo, result)
-    if args.rank == "prioritized":
+    if cli_findings.rank(args) == "prioritized":
         found = _prioritised(repo, config, (result, found))
-    _print_findings(repo, _selected_findings(args, found), args)
+    cli_findings.print_findings(repo, _selected_findings(args, found), args)
     return EXIT_OK
-
-
-def _print_findings(repo: Path, findings: list[Finding], args: argparse.Namespace) -> None:
-    """Findings in the requested format, grouped when asked."""
-    if args.group_by and args.format == "sarif":
-        raise cli_agent.CommandError("--group-by gives text or JSON; SARIF has no groups")
-    if args.group_by:
-        cli_findings.print_grouped(repo, findings, args.group_by, args.format)
-    elif args.format == "json":
-        fixed = fixed_before(read(repo))
-        print(
-            json.dumps([with_activity(item, fixed) for item in findings], indent=2, sort_keys=True)
-        )
-    elif args.format == "sarif":
-        print(report.render_sarif(findings), end="")
-    else:
-        for finding in findings:
-            where = f"{finding.location.path}:{finding.location.start_line}"
-            status = "-" if finding.model == UNTRIAGED_MODEL else finding.status
-            print(f"{finding.severity:<8} {status:<14} {where} {finding.message}")
 
 
 def _prioritised(
@@ -366,17 +393,15 @@ def _prioritised(
 
 
 def _selected_findings(args: argparse.Namespace, findings: list[Finding]) -> list[Finding]:
-    statuses = {item.strip() for item in (args.status or "").split(",") if item.strip()}
     minimum = severity_rank(args.severity) if args.severity else 0
-    selected = [
+    return [
         finding
         for finding in findings
         if (args.model is None or finding.model == args.model)
         and (args.property is None or finding.prop == args.property)
         and severity_rank(finding.severity) >= minimum
-        and (finding.status in statuses if statuses else finding.status != "FIXED")
+        and (finding.status in args.status if args.status else finding.status != "FIXED")
     ]
-    return selected[: args.limit]
 
 
 def _cmd_explain(args: argparse.Namespace) -> int:
@@ -404,7 +429,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 def _cmd_open_source(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
     snapshot = working_snapshot(repo, config, _model(config))
-    result = open_source.analyse(snapshot, open_source.settings_of(config, repo))
+    result = open_source.analyse(snapshot, settings_of(config, repo))
     if args.format == "json":
         print(json.dumps(result.to_dict(), indent=2, sort_keys=True, ensure_ascii=False))
         return EXIT_OK
@@ -418,7 +443,7 @@ def _cmd_open_source(args: argparse.Namespace) -> int:
             f"{item.dependency.purl}  ({item.dependency.manifest})"
             + (f"  {risks}" if risks else "")
         )
-    print(f"\nOpen-source health: {rating.star_text(result.ratings.overall)}")
+    print(f"\nOpen-source health: {result.ratings.text()}")
     for note in result.notes:
         print(f"  {note}")
     _print_ai(result.ai)
@@ -442,7 +467,7 @@ def _cmd_sbom(args: argparse.Namespace) -> int:
     """An SBOM of the whole inventory: transitive dependencies included (SPEC §9.5.4)."""
     repo, config = _repository(args)
     snapshot = working_snapshot(repo, config, _model(config))
-    settings = dataclasses.replace(open_source.settings_of(config, repo), transitive=True)
+    settings = dataclasses.replace(settings_of(config, repo), transitive=True)
     result = open_source.analyse(snapshot, settings)
     revision = git.head(repo)
     timestamp = sbom.utc(git.committed_at(repo))

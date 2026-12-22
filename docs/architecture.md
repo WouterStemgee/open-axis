@@ -113,8 +113,14 @@ Code breakdown counts the files directly in a directory, its loose files. A dire
 than 10 rates below 4 stars. Directories grow flat one file at a time, so the architecture model of
 the change check (`open-axis check --models architecture`) reports `architecture/code-breakdown` at
 a file a change adds to a directory over the limit, or that takes a directory over it. The finding
-names the directory and its loose files before and after. `open-axis architecture split [directory]` proposes how to group
-them into subdirectories; without a directory, it picks the one with the most loose files:
+names the directory and its loose files before and after. Every analysis also reports one
+`architecture/code-breakdown` finding per directory over the limit, and `open-axis ratings` and
+`open-axis architecture worst` list the flattest directories: a directory's good coupling can lift
+its structure rating out of `worst`'s ranking, and ratings higher up the tree can hide it.
+A directory that is flat on purpose is accepted with a comment in any of its files:
+`open-axis: accept architecture/code-breakdown -- <reason>`.
+`open-axis architecture split [directory]` proposes how to group them into subdirectories; without
+a directory, it picks the one with the most loose files:
 
 ```text
 $ open-axis architecture split src/app
@@ -136,10 +142,33 @@ between the groups: entanglement 0.0%
 ```
 
 Files whose names share a first word, or three or more a last word (`TimeoutError`,
-`ParseError`), go together; the rest join the files they reference, share neighbours with and
-resemble in wording. Package markers and files that much of the directory uses stay where they
-are. The last lines show what component entanglement would mark between the new subdirectories:
-cycles and transitive dependencies.
+`ParseError`), go together when they reference each other; the rest join the files they
+reference, share neighbours with and resemble in wording. A shared name alone makes no group, and
+a file that nothing in the directory references and that references nothing there stays. Package
+markers and files that much of the directory uses stay where they are. No merge puts two groups
+on a new cycle; when families depend on each other from the start, a warning says so before the
+groups. The last lines show what component entanglement would mark between the new
+subdirectories: cycles and transitive dependencies.
+
+In a directory that mixes views and model code, the proposal starts from the file roles below: the
+files the `architecture/mixed-roles` finding moves form a group at the same destination, and the
+styles and the views most of the directory uses a `ui` group, named as the repository already names
+such folders. The other views form a group per part, along the views that render each other.
+
+A group named like a subdirectory that exists goes into it, and existing subdirectories count when
+cycles are checked. When files hardly reference each other the proposal says so: there may be no
+good split, and a directory that is a plain list can be accepted as it is. Translation catalogues
+are such lists and never make a directory flat.
+
+To keep groups you already know, seed the proposal with them; it places the other files around
+them:
+
+```text
+$ cat seed.toml
+top = ["config"]
+store = ["order_store", "user_store"]
+$ open-axis architecture split src/app --seed seed.toml
+```
 
 Treat the result as a first draft. The proposal sees references and words, not intent: on the
 split benchmark (`benchmark/split.toml`), its agreement with groupings of this repository made by
@@ -156,8 +185,131 @@ $ open-axis architecture split src/app --check grouping.toml
 
 Name files by path, file name or stem; files you don't name stay. Fix the cycles it reports before
 you move files, and keep import paths that others rely on. The MCP tool
-`architecture_get_split_proposal` does both for agents (pass `grouping` to check). SPEC §9.2.8 has
-the details.
+`architecture_get_split_proposal` does all three for agents (pass `grouping` to check, `seed` to
+seed). SPEC §9.2.8 has the details.
+
+## Keep views and model code apart
+
+Open Axis gives every file a role. In JavaScript and TypeScript it reads them from the exports: a
+component renders JSX (also a hook that returns a screen), a hook is named `use…` or uses React, an adapter does I/O (`fetch`, an API
+client, a database driver), logic is the rest. Stylesheets, tests, stories and message catalogues
+come from their paths. See what it decided:
+
+```text
+$ open-axis architecture roles apps/web/src/components/taxes
+apps/web/src/components/taxes  mixed roles
+  component  CapitalGainsReport.tsx
+  ...
+  style      Taxes.module.css
+  test       declaration.test.ts
+  logic      declaration.ts
+  hook       model.ts  (adapter 1, hook 3, logic 14)
+  style      styles.ts
+  component  tob-declaration.tsx
+```
+
+Components and styles are the view side; hooks, logic and adapters the model side; types, tests,
+stories and catalogues are neutral. A directory with at least 6 code files and at least 2 files on
+each of two sides gets an `architecture/mixed-roles` finding, which names the files to move and
+where they go. It follows your layout: grouped by feature (`components/plan/model`), it suggests a
+subdirectory named as you already name them; grouped by role (`src/hooks` beside
+`src/components`), it points to that role directory. A module that exports three or more
+declarations of another family than its own (React code, pure logic, I/O) that its own exports do
+not use gets `maintainability/mixed-role-file` (a query's cache key and parser are its helpers);
+a file named in another casing than three or more siblings of the same role gets
+`maintainability/file-name-casing`. The change check reports all three where a change made them
+worse (a directory that now mixes roles, or has more files to move; a changed module that mixes
+more families; a changed file that breaks its siblings' casing), at the files it touched, and the
+stop hook tells the agent at the end of its turn.
+
+Teach Open Axis your own conventions in `open-axis.toml`:
+
+```toml
+[roles]
+min_files = 6                                    # smaller directories are not checked
+min_minority = 2                                 # one model file next to the views is fine
+neutral = ["types", "test", "story", "i18n"]     # remove "test" to keep tests apart too
+io_modules = ["^@acme/http$", "(^|/)api$"]       # replaces the defaults (SPEC §9.2.9)
+define = [
+  { name = "page", include = ["app/**/page.tsx"], side = "view" },
+  { name = "model", include = ["**/model/**"], side = "model" },
+]
+```
+
+A defined role wins over what the source text says. SPEC §9.2.9 has the full rules.
+
+## Check dependency direction
+
+Without rules, Open Axis finds cycles between top-level components and dependencies on a markedly
+less stable component, and `ratings` and `architecture findings` say that direction is not checked
+against a layering. With one top-level component (everything in `src/`, or one Python package) it
+cannot see cycles either: component independence and modularity are then `not measured`, and the
+output names the settings that look inside it, `project.source_roots` and
+`maintainability.component_depth`. Every component has a **stability** in `architecture internal` and
+`architecture worst`: how many modules outside depend on it (Ca, afferent), how many outside it
+depends on (Ce, efferent), and its instability Ce ÷ (Ca + Ce), from 0 (only depended on) to 1
+(only depending). A shared layer should be stable; when a stable component depends on a sibling
+that is at least 0.4 less stable, `architecture/unstable-dependency` says so:
+
+```text
+$ open-axis findings --model architecture
+3f0c9a71d2 low      RAW            apps/web/src/ui/Table.tsx:43 Component apps/web/src/ui
+     (instability 0.03, Ca 155, Ce 4) depends on apps/web/src/components (instability 0.76, Ca 21, Ce 68), which is less stable ...
+```
+
+Let Open Axis propose a layering from the dependencies, and paste it:
+
+```text
+$ open-axis architecture propose-layers apps/web/src
+Proposed layers for apps/web/src, top first:
+  1  apps/web/src/components
+  2  apps/web/src/app
+  3  apps/web/src/ui
+  4  apps/web/src/lib
+  5  apps/web/src/content, apps/web/src/i18n
+  on a cycle: apps/web/src/app, apps/web/src/components, apps/web/src/lib, apps/web/src/ui
+
+To set them, at the end of open-axis.toml:
+[architecture]
+layers = [
+  '^apps/web/src/components/',
+  ...
+]
+
+34 existing module dependencies break it (25 shown):
+  apps/web/src/lib/workspace/routes.ts:16 -> apps/web/src/ui/Icon.tsx  (layer 4 may not depend on layer 3)
+  apps/web/src/ui/Table.tsx:43 -> apps/web/src/components/TableScroll.tsx  (layer 3 may not depend on layer 1)
+  ...
+```
+
+It orders the components so that as few references as possible point upwards, and uses names
+(`app`, `ui` and `components` up, `domain`, `model` and `core` down) only to break ties, so read it
+before you paste it: here `components` imports more from `app` than the other way round, so it is
+proposed on top. `--depth 2` layers a monorepo's `apps/*` and `packages/*` instead of `apps` and
+`packages`. The dependencies that break it are listed lightest first: those are usually the
+mistakes. `architecture.layers` is one list; to keep a second layering, write it as rules.
+
+Or write the direction down yourself in `open-axis.toml`:
+
+```toml
+[architecture]
+layers = ["^apps/", "^packages/server/", "^packages/db/", "^packages/core/"]   # top first
+rules = [
+  { from = "^apps/web/", to = "^packages/(server|db)/", reason = "the web app talks to the API" },
+  { from = "^packages/core/", to_package = "^(react|next|@nestjs/.*|drizzle-orm|postgres)$", reason = "the domain stays framework-free" },
+  { from_role = "logic", to_package = "^react$", reason = "logic stays out of React" },
+  { from_role = "component", to_role = "adapter", reason = "views don't do I/O" },
+]
+```
+
+`from` and `to` match module paths, `to_package` the name of an imported external package
+(`react`, `@nestjs/common`), and `from_role` and `to_role` the file roles above. Each dependency a
+rule forbids is an `architecture/undesirable-dependency` finding, one per rule and pair of
+components, whose message names the rule and quotes its `reason`; `open-axis architecture findings`
+lists the dependencies with their lines, and the change check reports the ones a change adds, at
+the file that adds them. Accepting a finding accepts that rule between those components, not other
+rules. An import that breaks a rule is not also reported as cyclic or unstable. SPEC §9.2.7 has the
+details.
 
 ## Seeing the result
 
@@ -166,4 +318,5 @@ the details.
 `directory`, `defined` or `group`. `open-axis architecture deps <name>` and
 `open-axis architecture worst --path <name>` accept a defined component or a group as well as a
 directory. The MCP tools `architecture_get_internal`, `architecture_get_external_deps` and
-`architecture_get_worst_dirs` take the same paths.
+`architecture_get_worst_dirs` take the same paths. Paths are relative to the repository root,
+wherever you run the command, and a path that names nothing is an error.

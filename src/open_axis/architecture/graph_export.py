@@ -44,7 +44,7 @@ def _json(snapshot: Snapshot, level: str) -> str:
                 {snapshot.component_of(path) for path in snapshot.graph().modules}
             ),
             "lines": [
-                {"source": source, "target": target, "weight": weight}
+                {"source": source, "target": target, "references": weight, "weight": weight}
                 for source, target, _, weight, _ in _rows(snapshot, level)
             ],
         }
@@ -61,7 +61,7 @@ def _csv(snapshot: Snapshot, level: str) -> str:
 
 
 def _dot(snapshot: Snapshot, level: str) -> str:
-    lines = ["digraph open-axis {", "  rankdir=LR;", "  node [shape=box];"]
+    lines = ['digraph "open-axis" {', "  rankdir=LR;", "  node [shape=box];"]
     for source, target, _, weight, manual in _rows(snapshot, level):
         style = ", style=dashed" if manual else ""
         lines.append(f"  {_quote(source)} -> {_quote(target)} [label={weight}{style}];")

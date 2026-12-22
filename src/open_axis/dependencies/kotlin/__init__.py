@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from tree_sitter import Node
 
+from open_axis.dependencies.kotlin.gaps import readable_kotlin
 from open_axis.dependencies.syntax import (
     Import,
     ModuleSyntax,
@@ -43,7 +44,7 @@ _DECLARATIONS = ("class_declaration", "object_declaration", "type_alias", "funct
 
 def parse(source: str) -> ModuleSyntax:
     """Read the package, imports, top-level declarations and references of a Kotlin file."""
-    root = parser("kotlin").parse(source.encode("utf-8")).root_node
+    root = parser("kotlin").parse(readable_kotlin(source).encode("utf-8")).root_node
     found = captures("kotlin", _QUERY, root)
     package = next((text(node) for node in found.get("package", [])), "")
     locals_ = {text(node) for node in found.get("local", [])}

@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, TypeVar
 
 from open_axis import datastores, interfaces
 from open_axis.core import git
 from open_axis.core.config import Config
-from open_axis.core.findings import Finding, Location, Measure, fingerprint, severity_for_risk
+from open_axis.core.findings import (
+    Finding,
+    Location,
+    Measure,
+    fingerprint,
+    one_line,
+    severity_for_risk,
+)
 from open_axis.core.layout import Layout, tree
 from open_axis.core.model import UNIT_PROPERTIES, Model
 from open_axis.core.rating import Risk, risk_category
@@ -38,6 +45,7 @@ from open_axis.maintainability.duplication import (
 from open_axis.maintainability.maintainability import (
     METRIC_OF,
     CodeVolume,
+    Components,
     LocatedUnit,
     MaintainabilityRatings,
     Structure,
@@ -45,6 +53,7 @@ from open_axis.maintainability.maintainability import (
     rate_volume,
 )
 from open_axis.maintainability.units import SourceFacts, Unit, cached_extract
+from open_axis.sources.languages import Language
 from open_axis.sources.scope import (
     MAX_FILE_BYTES,
     MAX_INVENTORY_BYTES,
@@ -55,6 +64,9 @@ from open_axis.sources.scope import (
     classify,
 )
 
+_T = TypeVar("_T")
+
+_MEASURED = (Category.PRODUCTION, Category.TEST)  # code whose units are extracted
 _RULE_OF = {
     "unit_size": "maintainability/unit-size",
     "unit_complexity": "maintainability/unit-complexity",
@@ -62,7 +74,6 @@ _RULE_OF = {
 }
 _METRIC_LABEL = {
     "unit_size": "lines of code",
-    "unit_complexity": "McCabe complexity",
     "unit_interfacing": "parameters",
 }
 
@@ -112,8 +123,31 @@ class Snapshot:
     _graph: DependencyGraph | None = field(default=None, repr=False)
     _memo: dict[str, Any] = field(default_factory=dict, repr=False)
 
+    def remembered(self, key: str, compute: Callable[[], _T]) -> _T:
+        """A value computed once per snapshot, for analyses outside this module."""
+        if key not in self._memo:
+            self._memo[key] = compute()
+        value: _T = self._memo[key]
+        return value
+
     def production(self) -> list[AnalysedFile]:
         return [item for item in self.files.values() if item.file.category is Category.PRODUCTION]
+
+    def unmeasured(self) -> list[str]:
+        """Code files the unit extractor could not read: nothing in them is measured."""
+        return sorted(
+            path
+            for path, item in self.files.items()
+            if item.facts is None and item.file.language and item.file.category in _MEASURED
+        )
+
+    def unmeasured_notes(self, paths: Collection[str] | None = None) -> list[str]:
+        """A note on each unmeasured file, optionally only on some files (SPEC §16.4)."""
+        return [
+            f"not run: file too complex: {one_line(path)}"
+            for path in self.unmeasured()
+            if paths is None or path in paths
+        ]
 
     def loc_of(self, category: Category) -> int:
         return sum(
@@ -140,10 +174,18 @@ class Snapshot:
                 self.volume(),
                 self.model,
                 structure,
-                independence=self.independence().percentage,
-                entanglement=self.entanglement().degree,
+                components=Components(
+                    self.independence().percentage if self.only_component() is None else None,
+                    self.entanglement().degree,
+                ),
             )
         return self._ratings
+
+    def only_component(self) -> str | None:
+        """The one top-level component when all modules are in it: nothing says how independent
+        components are, and no cycle between components can show (SPEC §9.1.5)."""
+        names = {self.component_of(path) for path in self.graph().modules}
+        return next(iter(names)) if len(names) == 1 else None
 
     def code_ratings(self, paths: Iterable[str] | None = None) -> MaintainabilityRatings | None:
         """Ratings of some files (or all) on the code-level properties: the unit properties,
@@ -245,6 +287,14 @@ class Snapshot:
         if path not in known:
             known[path] = self.layout.top_level(path)
         return known[path]
+
+
+def one_component(name: str) -> str:
+    """Why component properties are not measured, and what makes them measurable."""
+    return (
+        f"only one top-level component: {name}; set project.source_roots or "
+        "maintainability.component_depth to look inside it"
+    )
 
 
 def scope_rules(config: Config) -> ScopeRules:
@@ -354,11 +404,12 @@ def _config_category(path: str, content: bytes, rules: ScopeRules) -> bool:
 
 def _is_dependency_config(path: str) -> bool:
     """Files the resolvers and the dependency inventory read: manifests, lockfiles, compiler path
-    aliases and Go modules."""
+    aliases, Go modules and Xcode projects (which mark where a Swift app's modules are)."""
     name = PurePosixPath(path).name
     return (
         name in _DEPENDENCY_CONFIGS
         or (name.startswith("tsconfig.") and name.endswith(".json"))
+        or path.endswith(".xcodeproj/project.pbxproj")
         or is_inventory_file(path)
     )
 
@@ -376,14 +427,25 @@ def _analyse_file(path: str, content: bytes, rules: ScopeRules) -> AnalysedFile:
     classified = classify(path, content[:4096], rules)
     if len(content) > MAX_FILE_BYTES:
         classified = ClassifiedFile(path, Category.EXCLUDED, classified.language)
-    if classified.language is None or classified.category not in (
-        Category.PRODUCTION,
-        Category.TEST,
-    ):
+    if classified.language is None or classified.category not in _MEASURED:
         return AnalysedFile(classified, None)
     text = content.decode("utf-8", "replace")
-    reader = f"source{classified.language.extensions[0]}"
-    return AnalysedFile(classified, cached_extract(path, text, reader), source_lines(text))
+    return AnalysedFile(
+        classified,
+        cached_extract(path, text, _reader_path(path, classified.language)),
+        source_lines(text),
+    )
+
+
+# Suffixes the reference extractor reads with a reader of their own: JSX syntax needs it.
+_OWN_READER = (".tsx", ".jsx")
+
+
+def _reader_path(path: str, language: Language) -> str:
+    """The file name whose suffix picks the extractor's reader: the file's own for TSX and JSX,
+    otherwise the language's first, so `.mts` reads as TypeScript and `.cjs` as JavaScript."""
+    suffix = PurePosixPath(path).suffix.lower()
+    return f"source{suffix if suffix in _OWN_READER else language.extensions[0]}"
 
 
 def source_lines(text: str) -> tuple[str, ...]:
@@ -404,8 +466,8 @@ def _comparable_files(files: dict[str, AnalysedFile]) -> list[CodeLines]:
         facts = rated_facts(item)
         if facts is not None:
             language = item.file.language
-            prefixes = language.import_prefixes if language else ()
-            comparable.append(comparable_lines(item.path, item.lines, facts.code_lines, prefixes))
+            imports = language.imports if language else None
+            comparable.append(comparable_lines(item.path, item.lines, facts.code_lines, imports))
     return comparable
 
 
@@ -499,10 +561,18 @@ def unit_finding(snapshot: Snapshot, path: str, unit: Unit, prop: str) -> Findin
         ),
         measure=Measure(METRIC_OF[prop], value, edges[0]),
         weight=unit.loc / total_loc if total_loc else 0.0,
-        message=(
-            f"{unit.name} has {value} {_METRIC_LABEL[prop]}; the guideline is at most {edges[0]}."
-        ),
+        message=f"{unit.name} has {_measured(unit, prop)}; the guideline is at most {edges[0]}.",
     )
+
+
+def _measured(unit: Unit, prop: str) -> str:
+    """The metric in words, saying how many lines of JSX markup unit size left out."""
+    if prop == "unit_complexity":
+        return f"a McCabe complexity of {unit.mccabe}"
+    measured = f"{metric_value(unit, prop)} {_METRIC_LABEL[prop]}"
+    if prop == "unit_size" and unit.markup:
+        return f"{measured} besides {unit.markup} lines of JSX markup"
+    return measured
 
 
 def module_coupling_findings(snapshot: Snapshot) -> list[Finding]:

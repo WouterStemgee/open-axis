@@ -23,7 +23,8 @@ findings follow [their own section](#open-source-health).
 
 1. Ask the MCP tool `security_get_findings` (or `reliability_get_findings`) for the open findings:
    `RAW`, `REFINED` and `WILL_FIX`, highest severity first. Without the MCP server, use
-   `open-axis findings --model security --format json`.
+   `open-axis findings --model security --status RAW,REFINED,WILL_FIX --rank prioritized
+   --limit 1000 --format json`.
 2. Read `SECURITY-CONTEXT.md` at the repository root when it exists: who uses the system, where it
    runs, what data it handles, which controls exist. Without it, assume the system is public-facing
    and business-critical.
@@ -81,6 +82,17 @@ and reviewed like code.
 - **Not real or accepted:** the `FALSE_POSITIVE` and `ACCEPTED` findings, each with its evidence.
 - **Past their deadline:** the findings that `open-axis ratings` lists as past the remediation
   deadline (`security.sla_days`), if any.
+
+## Maintainability and architecture
+
+These findings are `RAW`, `WILL_FIX` or `ACCEPTED`, without Impact or Exploitability. A hub that is
+meant to be one (a translation function, a schema, shared formatters) is a real module coupling
+finding: accept it, with the user's confirmation, by `update_finding` with `status: ACCEPTED` and
+evidence such as `src/i18n.ts:77 t() is the one translation entry point every screen calls`, or by
+a comment anywhere in the module: `open-axis: accept maintainability/module-coupling -- <reason>`.
+For a directory that is flat or mixes roles on purpose, put the comment in any file directly in
+it: `open-axis: accept architecture/code-breakdown -- <reason>`.
+`open-axis ratings` then shows `accepted: N` next to the property; the rating still counts it.
 
 ## Open-source health
 

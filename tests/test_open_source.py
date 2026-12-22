@@ -10,16 +10,10 @@ import pytest
 from conftest import GitRepo
 from open_axis.cli.cli import EXIT_OK, main
 from open_axis.inventory import Dependency, inventory
-from open_axis.open_source.open_source import (
-    assess,
-    license_rating,
-    license_risk,
-    management_risk,
-    ratings,
-    stability_risk,
-    unmanaged,
-    vulnerability_rating,
-)
+from open_axis.open_source.risk.assess import assess, management_risk, stability_risk
+from open_axis.open_source.risk.licenses import license_risk
+from open_axis.open_source.risk.ratings import license_rating, ratings, vulnerability_rating
+from open_axis.open_source.risk.unmanaged import unmanaged
 
 FILES = {
     "web/package.json": (
@@ -176,6 +170,46 @@ def test_ratings_leave_unmeasured_dimensions_out() -> None:
     assert result.overall == 5.5
 
 
+def test_a_rating_without_every_rated_dimension_is_partial_and_has_no_stars() -> None:
+    result = ratings(assess([Dependency("npm", "a", "1.0.0", "p", locked=True, license="MIT")]))
+
+    assert result.not_measured == ["vulnerability", "freshness", "activity"]
+    assert result.partial
+    assert result.text() == "5.5 (partial: vulnerability, freshness, activity not measured)"
+    assert result.to_dict()["partial"] is True
+    assert "★" not in result.text()
+
+
+def test_ratings_name_unrated_stability_with_its_risks(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lock = (
+        '{"lockfileVersion": 3, "packages": {"": {"dependencies": {"a": "0.3.0", "b": "^1"}},'
+        ' "node_modules/a": {"version": "0.3.0", "license": "MIT",'
+        ' "dependencies": {"c": "^2"}},'
+        ' "node_modules/b": {"version": "1.0.0", "license": "MIT"},'
+        ' "node_modules/c": {"version": "2.0.0", "license": "MIT"}}}'
+    )
+    repo = git_repo(
+        {
+            "package.json": '{"dependencies": {"a": "0.3.0", "b": "^1"}}',
+            "package-lock.json": lock,
+            "app.js": "module.exports = 1;\n",
+        }
+    )
+
+    assert main(["-C", str(repo), "ratings"]) == EXIT_OK
+    text = capsys.readouterr().out
+    assert main(["-C", str(repo), "ratings", "--format", "json"]) == EXIT_OK
+    health = json.loads(capsys.readouterr().out)["open_source"]
+
+    assert "  stability                not rated   1 medium\n" in text
+    assert "Open-source health: 5.5 (partial: vulnerability, freshness, activity" in text
+    assert "not scanned for vulnerabilities: 1 transitive dependencies" in text
+    assert health["risks"]["stability"] == {"medium": 1}
+    assert (health["partial"], health["dimensions"]["stability"]) == (True, None)
+
+
 def test_open_source_command(git_repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
     files = {
         "package.json": '{"dependencies": {"left-pad": "^1.3.0"}}',
@@ -246,3 +280,44 @@ def test_open_source_findings_have_no_triage_status(
     triage = ["-C", str(repo), "triage", finding["fingerprint"], "--status", "ACCEPTED"]
     assert main([*triage, "--evidence", "package.json:1 internal use only"]) == 2
     assert "open_source.exclude" in capsys.readouterr().err
+
+
+def _lock_with_a_transitive_dependency() -> dict[str, str]:
+    lock = (
+        '{"lockfileVersion": 3, "packages": {"": {"dependencies": {"a": "1.0.0"}},'
+        ' "node_modules/a": {"version": "1.0.0", "license": "MIT", "dependencies": {"c": "^2"}},'
+        ' "node_modules/c": {"version": "2.0.0", "license": "GPL-3.0"}}}'
+    )
+    return {"package.json": '{"dependencies": {"a": "1.0.0"}}', "package-lock.json": lock}
+
+
+def test_transitive_dependencies_count_for_vulnerabilities_but_not_licenses_by_default(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repo(_lock_with_a_transitive_dependency())
+
+    assert main(["-C", str(repo), "open-source", "--format", "json"]) == EXIT_OK
+    found = {item["purl"]: item for item in json.loads(capsys.readouterr().out)["dependencies"]}
+
+    transitive = found["pkg:npm/c@2.0.0"]
+    assert (transitive["direct"], transitive["risks"]["license"]) == (False, None)
+    assert found["pkg:npm/a@1.0.0"]["risks"]["license"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ("[open_source]\ntransitive = true\n", "medium"),  # listed, its license counts
+        ("[open_source]\ntransitive_vulnerabilities = false\n", "absent"),
+    ],
+)
+def test_transitive_settings(
+    git_repo: GitRepo, capsys: pytest.CaptureFixture[str], config: str, expected: str
+) -> None:
+    repo = git_repo({**_lock_with_a_transitive_dependency(), "open-axis.toml": config})
+
+    assert main(["-C", str(repo), "open-source", "--format", "json"]) == EXIT_OK
+    found = {item["purl"]: item for item in json.loads(capsys.readouterr().out)["dependencies"]}
+
+    transitive = found.get("pkg:npm/c@2.0.0")
+    assert (transitive["risks"]["license"] if transitive else "absent") == expected

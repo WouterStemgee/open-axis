@@ -1,0 +1,54 @@
+{
+  "loc": 59,
+  "units": [
+    {
+      "name": "Shape::__construct",
+      "start_line": 20,
+      "end_line": 22,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 2
+    },
+    {
+      "name": "Shape::scale",
+      "start_line": 24,
+      "end_line": 30,
+      "loc": 7,
+      "mccabe": 3,
+      "parameters": 5
+    },
+    {
+      "name": "Shape::kind",
+      "start_line": 32,
+      "end_line": 39,
+      "loc": 8,
+      "mccabe": 3,
+      "parameters": 1
+    },
+    {
+      "name": "Shape::sum",
+      "start_line": 41,
+      "end_line": 54,
+      "loc": 14,
+      "mccabe": 4,
+      "parameters": 2
+    },
+    {
+      "name": "Suit::label",
+      "start_line": 63,
+      "end_line": 66,
+      "loc": 4,
+      "mccabe": 1,
+      "parameters": 0
+    },
+    {
+      "name": "(anonymous)",
+      "start_line": 69,
+      "end_line": 74,
+      "loc": 6,
+      "mccabe": 3,
+      "parameters": 1
+    }
+  ],
+  "note": "Counted by hand. Abstract and interface methods are not units; a closure is one, `(anonymous)`, only outside every function. `match` arms but `default` count; `?int`, `?->` and `??` do not. The function in the heredoc is text."
+}

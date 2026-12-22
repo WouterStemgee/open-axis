@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
-from open_axis.core.findings import Finding, Location, quoted
+from open_axis.core.findings import Finding, Location, folded, quoted
 from open_axis.security.security import (
     Located,
     fingerprints,
@@ -306,7 +306,7 @@ def _finding(result: _Result, model: str, digest: str) -> Finding:
         prop=None,
         severity=result.severity,
         location=Location(result.path, result.start, result.end),
-        message=quoted(result.message) or result.rule,
+        message=quoted(folded(result.message)) or result.rule,
         status="ACCEPTED" if result.suppressed else "RAW",
         remark=result.suppressed,
         cwe=result.cwe,

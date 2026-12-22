@@ -1,0 +1,10 @@
+{
+  "note": "A base class, an implemented interface, type arguments and a type pattern are references. `Status` (an inherited field passed as a value) and `Add` (a generic method) are not the types of the same name.",
+  "edges": [
+    {"source": "App/SystemClock.cs", "target": "App/Clock.cs", "weight": 1, "type_only_weight": 0},
+    {"source": "App/SystemClock.cs", "target": "Core/IClock.cs", "weight": 2, "type_only_weight": 0},
+    {"source": "App/SystemClock.cs", "target": "Core/Order.cs", "weight": 3, "type_only_weight": 0},
+    {"source": "App/SystemClock.cs", "target": "Core/Repository.cs", "weight": 1, "type_only_weight": 0}
+  ],
+  "external": {}
+}

@@ -1,0 +1,23 @@
+{
+  "loc": 35,
+  "units": [
+    {
+      "name": "HoldingCard",
+      "start_line": 7,
+      "end_line": 45,
+      "loc": 31,
+      "mccabe": 1,
+      "parameters": 1,
+      "markup": 27
+    },
+    {
+      "name": "Badge",
+      "start_line": 47,
+      "end_line": 49,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 1,
+      "markup": 0
+    }
+  ]
+}

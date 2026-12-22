@@ -17,7 +17,7 @@ All of them run the same local engine. Nothing leaves your machine.
 Open Axis is not on PyPI yet. Install it from this repository with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv tool install git+https://github.com/WouterStemgee/open-axis@v0.10.0
+uv tool install git+https://github.com/WouterStemgee/open-axis@v0.14.0
 ```
 
 Check it works in a repository:
@@ -28,12 +28,8 @@ open-axis doctor
 
 ## Claude Code
 
-Install the engine once (the plugin never downloads it by itself), then add the marketplace and
+With the engine installed (the plugin never downloads it by itself), add the marketplace and
 install the plugin:
-
-```bash
-uv tool install git+https://github.com/WouterStemgee/open-axis@v0.10.0
-```
 
 ```text
 /plugin marketplace add WouterStemgee/open-axis
@@ -59,6 +55,44 @@ server alone, add this to `~/.codex/config.toml` (or `.codex/config.toml` in the
 command = "open-axis"
 args = ["mcp"]
 ```
+
+## Chat apps: Claude Desktop, Cowork and the ChatGPT desktop app
+
+Chat apps start one MCP server for every conversation rather than one per project, so Open Axis
+serves every git repository below folders you choose (workspace mode, engine 0.11.0 or later). The
+agent calls `list_repositories` and passes `repository` to the other tools. Chats get the tools but
+no hooks: ask for a check when you want one.
+
+**Claude Desktop.** Install the extension `open-axis-<version>.mcpb` from the
+[latest release](https://github.com/WouterStemgee/open-axis/releases/latest), pick your project
+folders and the installed `open-axis` command; see [its README](../plugins/open-axis-desktop/README.md).
+
+**Cowork.** Add the marketplace in the desktop app (**Customize > Browse plugins > + > Add
+marketplace from GitHub**, `WouterStemgee/open-axis`) and install `open-axis`. Cowork runs the
+plugin's MCP server when the task runs on your computer. If the folder Cowork starts it in is not a
+git repository, the server serves the repositories below that folder.
+
+**ChatGPT desktop app.** It reads its local MCP servers from `~/.codex/config.toml`, like Codex.
+Print a configuration for your project folders and add it to that file (or open it from the app's
+**Settings > Configuration**):
+
+```bash
+open-axis mcp --roots ~/Projects --print-config codex
+```
+
+```toml
+[mcp_servers.open-axis]
+command = "/Users/you/.local/bin/open-axis"
+args = ["mcp", "--roots", "/Users/you/Projects"]
+```
+
+The command is an absolute path because desktop apps do not start servers with your shell's
+`PATH`. `--print-config json` prints the same server as an `mcpServers` entry, for
+`claude_desktop_config.json` or other clients.
+
+The web versions of Claude and ChatGPT reach only remote servers. Open Axis has no remote server:
+it would expose your machine and send results through a third party
+([ADR 0020](adr/0020-one-mcp-server-for-several-repositories.md)).
 
 ## Other agents (MCP)
 
@@ -108,7 +142,7 @@ framework:
 ```yaml
 repos:
   - repo: https://github.com/WouterStemgee/open-axis
-    rev: v0.4.0
+    rev: v0.14.0
     hooks:
       - id: open-axis
 ```
@@ -118,9 +152,18 @@ repos:
 - Per repository: `[agent] enabled = false` in `open-axis.toml`, or `mode = "notify"` to never
   hand findings back during a turn.
 - Per nudge: `[agent] nudges = { guardrails = false }`.
+- Per model: at the end of a turn the stop hook checks maintainability, security (secrets included)
+  and added packages. `[agent] models = ["maintainability"]` narrows that; adding `architecture` or
+  `reliability` widens it. New cycles and dependencies your rules forbid are always reported.
 - The flat-directory warning: at the end of a turn, the stop hook also reports a file the session
   added to a directory with more than 10 loose files, and names the `open-axis architecture split`
   command that proposes subdirectories. Switch it off with `[agent] code_breakdown = false`. For a
   directory that is flat on purpose, such as database migrations, leave it out of the scope
   (`scope.exclude`) or declare it as a component (`architecture.components`) instead.
+- The mixed-roles warning: the stop hook also reports a directory the session made mix view
+  files (components, styles) with model files (hooks, logic, adapters), or mix more of them, and
+  says where the files go. Switch it off with `[agent] mixed_roles = false`, or teach Open Axis
+  your layout in `[roles]`. The maintainability rules on roles (a module mixing React code, pure
+  logic and I/O; a file named in another casing than its siblings) come with the maintainability
+  check.
 - For one shell or session: `OPEN_AXIS_DISABLE=1`.

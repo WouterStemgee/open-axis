@@ -1,5 +1,5 @@
 {
-  "loc": 18,
+  "loc": 46,
   "units": [
     {
       "name": "withdraw",
@@ -15,6 +15,54 @@
       "end_line": 22,
       "loc": 7,
       "mccabe": 5,
+      "parameters": 1
+    },
+    {
+      "name": "json",
+      "start_line": 26,
+      "end_line": 28,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 0
+    },
+    {
+      "name": "toString",
+      "start_line": 30,
+      "end_line": 30,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0
+    },
+    {
+      "name": "parse",
+      "start_line": 33,
+      "end_line": 36,
+      "loc": 4,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "verdict",
+      "start_line": 40,
+      "end_line": 50,
+      "loc": 8,
+      "mccabe": 3,
+      "parameters": 2
+    },
+    {
+      "name": "or",
+      "start_line": 41,
+      "end_line": 44,
+      "loc": 4,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "sign",
+      "start_line": 52,
+      "end_line": 56,
+      "loc": 5,
+      "mccabe": 2,
       "parameters": 1
     }
   ]

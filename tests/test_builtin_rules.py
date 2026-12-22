@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from open_axis.security.builtin_rules import RULES_BY_ID, SourceFile, scan
@@ -218,3 +220,75 @@ def test_scan_reports_code_lines_only_with_stable_fingerprints() -> None:
 def test_disabled_rules_are_skipped() -> None:
     source = SourceFile("a.py", "python", ["eval(x)"], frozenset({1}))
     assert scan([source], "security", frozenset({"security/open-axis/code-injection"})) == []
+
+
+_SWALLOWED = "reliability/open-axis/swallowed-exception"
+
+
+def _swallowed(language: str, code: str) -> list[int]:
+    lines = code.split("\n")
+    source = SourceFile("a", language, lines, frozenset(range(1, len(lines) + 1)))
+    return [finding.location.start_line for finding in scan([source], "reliability")]
+
+
+@pytest.mark.parametrize(
+    ("code", "flagged"),
+    [
+        ("try { a(); } catch {}", [1]),
+        ("try { a(); } catch {} // storage a private window blocks", []),
+        ("// storage a private window blocks\ntry { a(); } catch {}", []),
+        (
+            "function f() {\n  // best effort: reporting must never throw\n"
+            "  try {\n    a();\n  } catch {}\n}",
+            [],
+        ),
+        ("function f() {\n  try {\n    a();\n  } catch {}\n}", [4]),
+        ("const s = `(function(){try{go()}catch(e){}})()`;", []),
+        ("const s = `catch {}`; try { a(); } catch {}", [1]),
+    ],
+)
+def test_a_catch_that_says_why_or_is_not_code_is_not_swallowed(
+    code: str, flagged: list[int]
+) -> None:
+    assert _swallowed("typescript", code) == flagged
+
+
+def test_a_python_except_explained_on_the_line_above_is_not_swallowed() -> None:
+    explained = "try:\n    a()\n# absent is fine\nexcept KeyError: pass\n"
+    silent = "try:\n    a()\nexcept KeyError: pass\n"
+
+    assert (_swallowed("python", explained), _swallowed("python", silent)) == ([], [3])
+
+
+# Text inside a string literal is not code: the rule table's own patterns were three open highs.
+_HASH = "hashlib." + "md5(data)"
+
+
+@pytest.mark.parametrize(
+    ("rule", "language", "line", "flagged"),
+    [
+        ("security/open-axis/weak-hash", "python", f'help = "never call {_HASH}"', False),
+        ("security/open-axis/weak-hash", "python", f'print("sum", {_HASH})', True),
+        ("security/open-axis/weak-hash", "python", f'log("{_HASH}"); {_HASH}', True),
+        (
+            "security/open-axis/tls-verification-disabled",
+            "javascript",
+            'process.env["NODE_TLS_REJECT_' + 'UNAUTHORIZED"] = "0"',
+            True,  # starts inside a string but is an assignment
+        ),
+        (_CREDENTIAL, "python", 'SECRET_RULE = "security/secret"', False),
+        (_CREDENTIAL, "typescript", 'passwordKey: "auth.password.reset"', False),
+        (_CREDENTIAL, "python", 'db_password = "hunter2' + '/prod"', True),
+    ],
+)
+def test_strings_and_names_are_not_code(rule: str, language: str, line: str, flagged: bool) -> None:
+    assert RULES_BY_ID[rule].matches(language, line) is flagged
+
+
+def test_a_long_word_does_not_slow_the_credential_rule_down() -> None:
+    line = f'password = "{"a" * 5000}!"'
+    started = time.perf_counter()
+
+    RULES_BY_ID[_CREDENTIAL].matches("python", line)
+
+    assert time.perf_counter() - started < 1  # exponential before, microseconds now
