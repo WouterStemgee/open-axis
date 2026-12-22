@@ -449,8 +449,8 @@ def _comparable_files(files: dict[str, AnalysedFile]) -> list[CodeLines]:
         facts = rated_facts(item)
         if facts is not None:
             language = item.file.language
-            prefixes = language.import_prefixes if language else ()
-            comparable.append(comparable_lines(item.path, item.lines, facts.code_lines, prefixes))
+            imports = language.imports if language else None
+            comparable.append(comparable_lines(item.path, item.lines, facts.code_lines, imports))
     return comparable
 
 

@@ -15,7 +15,7 @@ lookups, and methods called on values.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import PurePosixPath
 
 from tree_sitter import Node
@@ -188,6 +188,7 @@ class RubyResolver:
         for path, syntax in modules.items():
             for name, defined_line in syntax.definitions.items():
                 self.defined[name].add((path, defined_line))
+        self.required = _by_load_name(modules)
         self.known = {
             prefix
             for name in self.defined
@@ -228,14 +229,8 @@ class RubyResolver:
             candidate = str(PurePosixPath(path).parent / relative)
             normalised = str(PurePosixPath(*_normalised(PurePosixPath(candidate).parts)))
             return normalised if normalised in self.modules else None
-        matches = [
-            module
-            for module in self.modules
-            if module == relative
-            or module.endswith(f"/lib/{relative}")
-            or module == f"lib/{relative}"
-        ]
-        return matches[0] if len(matches) == 1 else None
+        matches = self.required.get(relative, set())
+        return next(iter(matches)) if len(matches) == 1 else None
 
     def externals(self, path: str) -> set[str]:
         """Gems a file requires that are neither in the repository nor standard libraries."""
@@ -247,6 +242,22 @@ class RubyResolver:
             if first not in _STANDARD:
                 found.add(first)
         return found
+
+
+def _by_load_name(paths: Iterable[str]) -> dict[str, set[str]]:
+    """Files by what a `require` can call them."""
+    found: dict[str, set[str]] = defaultdict(set)
+    for path in paths:
+        for name in _load_names(path):
+            found[name].add(path)
+    return found
+
+
+def _load_names(path: str) -> set[str]:
+    """What a `require` can call a file: its path from the root, or from a `lib/` folder."""
+    parts = path.split("/")
+    below_lib = {"/".join(parts[index + 1 :]) for index, part in enumerate(parts) if part == "lib"}
+    return {path, *below_lib} - {""}
 
 
 def _normalised(parts: tuple[str, ...]) -> list[str]:

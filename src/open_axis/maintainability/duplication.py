@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -64,12 +65,14 @@ class DuplicationResult:
 
 
 def comparable_lines(
-    path: str, text_lines: Sequence[str], code_lines: Iterable[int], import_prefixes: Sequence[str]
+    path: str, text_lines: Sequence[str], code_lines: Iterable[int], imports: str | None
 ) -> CodeLines:
-    """Normalise the code lines of a file: strip whitespace and drop import declarations.
+    """Normalise the code lines of a file: strip whitespace and drop import declarations, the
+    lines that start with the pattern `imports`.
 
-    An import that opens a bracket it does not close (``import (``, ``import {``,
-    ``from x import (``) is skipped up to and including the line that closes it.
+    A list of imported names that a line opens and does not close (``import (``, ``import {``,
+    ``from x import (``) is skipped up to and including the line that closes it. Brackets of
+    other declarations (``namespace Shop {``, ``mod tests {``) hold code.
     """
     selected = []
     closing: str | None = None
@@ -80,13 +83,14 @@ def comparable_lines(
         if closing is not None:
             closing = None if closing in text else closing
             continue
-        if text.startswith(tuple(import_prefixes)):
-            closing = _unclosed(text)
+        if imports is not None and re.match(imports, text):
+            closing = _unclosed(text) if _NAME_LIST.match(text) else None
         elif text:
             selected.append((number, text))
     return CodeLines(path, tuple(selected))
 
 
+_NAME_LIST = re.compile(r"(?:import|from|use|export)\b")
 _PAIRS = {"(": ")", "{": "}", "[": "]"}
 
 

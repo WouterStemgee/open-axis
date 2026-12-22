@@ -25,8 +25,8 @@ GITIGNORE_ENTRIES = (
 )
 GITATTRIBUTES_ENTRY = ".open-axis/triage.jsonl merge=union"
 CONFIG_TEMPLATE = """\
-# Open Axis configuration. Every key is optional; see docs/SPEC.md §14 for all of them.
-# https://github.com/WouterStemgee/open-axis
+# Open Axis configuration. Every key is optional; the common ones are explained in
+# https://github.com/WouterStemgee/open-axis/blob/main/docs/configuration.md
 
 [project]
 base = "{base}"                # base branch for change checks; empty: detect
