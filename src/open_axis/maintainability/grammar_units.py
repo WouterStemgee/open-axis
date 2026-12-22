@@ -22,7 +22,7 @@ from itertools import groupby
 
 from tree_sitter import Node, QueryCursor
 
-from open_axis.dependencies.kotlin_gaps import readable_kotlin
+from open_axis.dependencies.kotlin.gaps import readable_kotlin
 from open_axis.dependencies.syntax import line, parser, query, text
 
 

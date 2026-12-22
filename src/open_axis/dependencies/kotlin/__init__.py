@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from tree_sitter import Node
 
-from open_axis.dependencies.kotlin_gaps import readable_kotlin
+from open_axis.dependencies.kotlin.gaps import readable_kotlin
 from open_axis.dependencies.syntax import (
     Import,
     ModuleSyntax,
