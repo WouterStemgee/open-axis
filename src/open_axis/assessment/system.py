@@ -200,6 +200,7 @@ def ratings_dict(result: SystemResult) -> dict[str, Any]:
             for name, value in ratings.properties.items()
         },
         "not_measured": _not_measured(result),
+        "unmeasured_files": result.snapshot.unmeasured(),
         "dependencies": _dependencies_dict(result),
         "volume": {
             "production_loc": result.production_loc,
@@ -447,6 +448,7 @@ def _maintainability_text(result: SystemResult) -> str:
     lines += [
         f"  {name:<24} not measured ({_reason(result, name)})" for name in _not_measured(result)
     ]
+    lines += [f"  {note}" for note in result.snapshot.unmeasured_notes()]
     partial = sorted(set(result.snapshot.graph().partial.values()))
     if partial:
         lines += [
@@ -491,8 +493,7 @@ def render_system_text(result: SystemResult, limit: int) -> str:
         f"Top refactoring candidates: {_severity_counts(open_findings)}",
     ]
     for finding in ranked[:limit]:
-        where = f"{finding.location.path}:{finding.location.start_line}"
-        lines.append(f"  {finding.severity:<7} {where}  {finding.message}")
+        lines.append(f"  {finding.severity:<7} {finding.where}  {finding.message}")
     return "\n".join(lines) + "\n"
 
 

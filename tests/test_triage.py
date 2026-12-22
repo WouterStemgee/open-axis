@@ -51,18 +51,10 @@ def _finding(model: str = "maintainability") -> Finding:
 
 
 def test_recorded_decisions_are_read_back_in_order(tmp_path: Path) -> None:
-    record(
-        tmp_path, _decision("WILL_FIX", timestamp="2026-12-11T11:00:00+00:00"), "maintainability"
-    )
-    record(
-        tmp_path,
-        _decision(
-            "ACCEPTED",
-            evidence="a.py:3 kept on purpose for readability",
-            timestamp="2026-12-11T10:00:00+00:00",
-        ),
-        "maintainability",
-    )
+    accepted = _decision("ACCEPTED", evidence="a.py:3 kept on purpose for readability")
+    record(tmp_path, accepted, "maintainability")
+    later = _decision("WILL_FIX", timestamp="2026-12-11T11:00:00+00:00")
+    record(tmp_path, later, "maintainability")
 
     decisions = read(tmp_path)
 
@@ -92,7 +84,11 @@ def test_invalid_decisions_are_rejected(
 
 
 def test_false_positive_needs_no_scores(tmp_path: Path) -> None:
-    record(tmp_path, _decision("FALSE_POSITIVE", evidence="a.py:9 input is validated"), "security")
+    decision = replace(
+        _decision("FALSE_POSITIVE", evidence="a.py:9 input is validated"),
+        rule="security/open-axis/eval",
+    )
+    record(tmp_path, decision, "security")
     assert read(tmp_path)[0].status == "FALSE_POSITIVE"
 
 

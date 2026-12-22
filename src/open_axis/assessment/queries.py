@@ -140,10 +140,11 @@ class GuardrailResult:
     base: str | None
     findings: list[Finding]
     security: list[Finding] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # why nothing could be measured
 
     @property
     def passed(self) -> bool:
-        return not self.findings and not self.security
+        return not (self.findings or self.security or self.notes)
 
 
 def guardrails_check(
@@ -172,7 +173,8 @@ def guardrails_check(
     security, _ = change_findings(
         repo, config, change, (base, work), model="security", secrets=False
     )
-    return GuardrailResult(path, base_commit, [f for f in worse if _involves(f, path)], security)
+    found = [finding for finding in worse if _involves(finding, path)]
+    return GuardrailResult(path, base_commit, found, security, work.unmeasured_notes({path}))
 
 
 def _involves(finding: Finding, path: str) -> bool:

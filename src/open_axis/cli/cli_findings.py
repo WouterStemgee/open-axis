@@ -15,7 +15,7 @@ from open_axis.assessment.system import SystemResult
 from open_axis.cli.cli_agent import CommandError
 from open_axis.core import git
 from open_axis.core.config import MODELS, OPEN_SOURCE_DIMENSIONS
-from open_axis.core.findings import UNTRIAGED_MODEL, Finding, resolve_id, short_id
+from open_axis.core.findings import UNTRIAGED_MODEL, Finding, one_line, resolve_id, short_id
 from open_axis.core.rating import display, stars
 from open_axis.reports import objectives, report
 from open_axis.security import manual
@@ -206,10 +206,9 @@ def _print_list(repo: Path, findings: Sequence[Finding], output: str) -> None:
 
 
 def _line(finding: Finding) -> str:
-    where = f"{finding.location.path}:{finding.location.start_line}"
     status = "-" if finding.model == UNTRIAGED_MODEL else finding.status
     identifier = short_id(finding.fingerprint)
-    return f"{identifier} {finding.severity:<8} {status:<14} {where} {finding.message}"
+    return f"{identifier} {finding.severity:<8} {status:<14} {finding.where} {finding.message}"
 
 
 def _print_grouped(repo: Path, findings: Sequence[Finding], by: str, output: str) -> None:
@@ -231,7 +230,7 @@ def _print_grouped(repo: Path, findings: Sequence[Finding], by: str, output: str
         print(json.dumps(data, indent=2, sort_keys=True))
         return
     for key, items in groups:
-        print(f"{key} ({len(items)})")
+        print(f"{one_line(key)} ({len(items)})")
         for finding in items:
             print(f"  {_line(finding)}")
 
