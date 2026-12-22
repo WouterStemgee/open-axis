@@ -156,6 +156,9 @@ repos:
 - Per repository: `[agent] enabled = false` in `open-axis.toml`, or `mode = "notify"` to never
   hand findings back during a turn.
 - Per nudge: `[agent] nudges = { guardrails = false }`.
+- Per model: at the end of a turn the stop hook checks maintainability, security (secrets included)
+  and added packages. `[agent] models = ["maintainability"]` narrows that; adding `architecture` or
+  `reliability` widens it. New cycles and dependencies your rules forbid are always reported.
 - The flat-directory warning: at the end of a turn, the stop hook also reports a file the session
   added to a directory with more than 10 loose files, and names the `open-axis architecture split`
   command that proposes subdirectories. Switch it off with `[agent] code_breakdown = false`. For a

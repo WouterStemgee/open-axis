@@ -55,6 +55,7 @@ SpotBugs) are import-only: run them in your own build and import their SARIF.
 
 The built-in rules favour precision over recall. They match single lines of code, skipping comments
 and blank lines.
+Text inside a string literal is not code, so only the credential rule looks there.
 
 | Rule | CWE | Severity | Languages |
 |---|---|---|---|

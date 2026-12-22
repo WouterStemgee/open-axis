@@ -8,6 +8,23 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- **A check now covers what the README promises.** `open-axis check`, the git hooks, the MCP tool and
+  the stop hook run the security and open-source models next to maintainability, and report new
+  cycles between components and dependencies your rules forbid. Before, they ran maintainability
+  only and did not say so. `check` notes what it leaves out, and `agent.models` chooses the stop
+  hook's models. CI that runs `check --fail-on objectives` without `--models` gets stricter
+  (ADR 0040).
+
+### Fixed
+
+- **Fewer false security findings.** Text inside a string literal is no longer read as code, and names
+  such as `SECRET_RULE = "security/secret"` or `"auth.password.reset"` are not credentials. That
+  removed 30 of the 41 built-in findings on Open Axis itself, all false.
+- **Faster checks.** Finding duplicated blocks and running the built-in rules take less time on large
+  repositories.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added
