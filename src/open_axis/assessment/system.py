@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -47,6 +48,8 @@ from open_axis.security.team_model import model_for
 from open_axis.sources.scope import Category
 from open_axis.triage import triage
 
+Commits = list[history.Commit] | None  # None: not measured
+
 
 @dataclass(frozen=True)
 class SystemResult:
@@ -60,13 +63,16 @@ class SystemResult:
     config: Config | None = None
     models: dict[str, ModelFindings] = field(default_factory=dict)
     open_source: OpenSourceResult | None = None
+    commits: Future[Commits] | None = None  # the git history, when it was read ahead
 
     @cached_property
     def architecture(self) -> ArchitectureResult | None:
         """The architecture model, computed on first use: it reads the git history."""
         if self.repo is None or self.config is None:
             return None
-        return analyse_architecture(self.repo, self.config, self.snapshot)
+        if self.commits is None:
+            return analyse_architecture(self.repo, self.config, self.snapshot)
+        return _architecture_of(self.config, self.snapshot, self.commits.result())
 
     @property
     def production_loc(self) -> int:
@@ -144,9 +150,12 @@ def analyse_repository(
     model: Model,
     *,
     findings_models: tuple[str, ...] = FINDINGS_MODELS,
+    rate_architecture: bool = False,
 ) -> SystemResult:
     """Analyse every file of the working tree. `findings_models` chooses which findings-based
-    models (security, reliability) run: they can run external scanners."""
+    models (security, reliability) run: they can run external scanners. With
+    `rate_architecture`, git reads the history those ratings need while the rest runs."""
+    commits = _read_ahead(repo, config) if rate_architecture else None
     snapshot = working_snapshot(repo, config, model)
     models = {
         name: findings_models_module.analyse(repo, config, snapshot, name)
@@ -156,13 +165,7 @@ def analyse_repository(
     if "security" in models:
         _add_vulnerabilities(repo, config, models["security"], health)
     findings = [
-        *unit_findings(snapshot),
-        *duplication_findings(snapshot),
-        *module_coupling_findings(snapshot),
-        *independence_findings(snapshot),
-        *entanglement_findings(snapshot),
-        *architecture_findings(config, snapshot),
-        *roles.file_findings(snapshot, role_settings(config)),
+        *_own_findings(config, snapshot),
         *(finding for result in models.values() for finding in result.findings),
         *health.findings,
     ]
@@ -170,8 +173,43 @@ def analyse_repository(
         key=lambda f: (-(f.weight or 0.0), f.location.path, f.location.start_line, f.rule)
     )
     return SystemResult(
-        snapshot, git.head(repo), snapshot.ratings(), findings, repo, config, models, health
+        snapshot,
+        git.head(repo),
+        snapshot.ratings(),
+        findings,
+        repo,
+        config,
+        models,
+        health,
+        commits,
     )
+
+
+def _read_ahead(repo: Path, config: Config) -> Future[Commits]:
+    """The git history, read by a thread that mostly waits for git."""
+    pool = ThreadPoolExecutor(1)
+    reading = pool.submit(_commits, repo, architecture_settings(config))
+    pool.shutdown(wait=False)
+    return reading
+
+
+def _commits(repo: Path, settings: Settings, identities: dict[str, str] | None = None) -> Commits:
+    if not settings.process_metrics:
+        return None
+    return history.commits(repo, settings.history_months, identities)
+
+
+def _own_findings(config: Config, snapshot: Snapshot) -> list[Finding]:
+    """The findings of the maintainability and architecture models."""
+    return [
+        *unit_findings(snapshot),
+        *duplication_findings(snapshot),
+        *module_coupling_findings(snapshot),
+        *independence_findings(snapshot),
+        *entanglement_findings(snapshot),
+        *architecture_findings(config, snapshot),
+        *roles.file_findings(snapshot, role_settings(config)),
+    ]
 
 
 def architecture_settings(config: Config) -> Settings:
@@ -195,14 +233,16 @@ def analyse_architecture(
     """The architecture model of a snapshot of the working tree (SPEC §9.2). Without `process`
     the git history is not read: enough for views that need no ratings. `identities` is filled
     with the authors behind the opaque keys, for `--show-authors` only."""
-    settings = architecture_settings(config)
-    wanted = process and settings.process_metrics
-    commits = history.commits(repo, settings.history_months, identities) if wanted else None
+    commits = _commits(repo, architecture_settings(config), identities) if process else None
+    return _architecture_of(config, snapshot, commits)
+
+
+def _architecture_of(config: Config, snapshot: Snapshot, commits: Commits) -> ArchitectureResult:
     return architecture.analyse(
         snapshot.graph(),
         snapshot.module_loc(),
         snapshot.model,
-        settings,
+        architecture_settings(config),
         evidence=Evidence(commits, snapshot.data_coupling()),
     )
 

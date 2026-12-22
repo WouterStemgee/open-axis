@@ -20,6 +20,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from open_axis.core.config import Config
+from open_axis.dependencies import SourceModule
 from open_axis.roles import javascript
 from open_axis.roles.javascript import ADAPTER, COMPONENT, HOOK, LOGIC, STYLE, TYPES, Export
 from open_axis.sources.globs import matches_any
@@ -167,9 +168,12 @@ def _is_script(file: ClassifiedFile) -> bool:
 
 def _exports(file: ClassifiedFile, source: str, settings: Settings) -> tuple[Export, ...]:
     """The exports of a script with their roles; none for a catalogue or a declaration file."""
-    if not _is_script(file) or is_catalogue(file.path) or file.path.endswith(".d.ts"):
+    if file.language is None or not _is_script(file):
         return ()
-    return tuple(javascript.exports(file.path, source, settings.io_modules))
+    if is_catalogue(file.path) or file.path.endswith(".d.ts"):
+        return ()
+    module = SourceModule(file.path, file.language.name, source)
+    return tuple(javascript.exports(module, settings.io_modules))
 
 
 def _own_role(file: ClassifiedFile, exports: tuple[Export, ...]) -> str | None:

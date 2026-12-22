@@ -302,7 +302,7 @@ def _condition_holds(condition: str, result: CheckResult) -> bool:
 
 def _cmd_analyze(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
-    result = analyse_repository(repo, config, _model(config))
+    result = analyse_repository(repo, config, _model(config), rate_architecture=True)
     record_fixed(repo, result)
     result = with_triage(repo, result)
     target = repo / ".open-axis" / "reports" / "latest.json"
@@ -315,7 +315,8 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 
 def _cmd_ratings(args: argparse.Namespace) -> int:
     repo, config = _repository(args)
-    result = with_triage(repo, analyse_repository(repo, config, _model(config)))
+    analysed = analyse_repository(repo, config, _model(config), rate_architecture=True)
+    result = with_triage(repo, analysed)
     subset = cli_findings.ratings_subset(result, args)
     if args.format == "json":
         print(json.dumps(subset or ratings_dict(result), indent=2, sort_keys=True))

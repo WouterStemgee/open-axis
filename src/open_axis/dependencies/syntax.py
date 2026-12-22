@@ -178,8 +178,9 @@ def is_field(node: Node, parent: Node | None, name: str) -> bool:
 
 
 @cache
-def _extractor() -> str:
-    grammars = ",".join(
+def grammar_versions() -> str:
+    """The versions of the parser and its grammars, for the keys of caches."""
+    return ",".join(
         f"{name}-{version(name)}"
         for name in (
             "tree-sitter",
@@ -195,9 +196,13 @@ def _extractor() -> str:
             "tree-sitter-ruby",
         )
     )
+
+
+@cache
+def _extractor() -> str:
     # The parsers are this subpackage's code: a change to one, released or not, starts a new cache.
     code = source_fingerprint(Path(__file__).parent)
-    return f"open-axis-{__version__}/{code}/{grammars}"
+    return f"open-axis-{__version__}/{code}/{grammar_versions()}"
 
 
 def cached_syntax(dialect: str, source: str, read: Callable[[str], ModuleSyntax]) -> ModuleSyntax:

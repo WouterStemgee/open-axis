@@ -17,6 +17,7 @@ from open_axis.cli.cli import main
 from open_axis.core.config import ROLE_IO_MODULES, ConfigError, load_config
 from open_axis.core.findings import Finding
 from open_axis.core.model import load_model
+from open_axis.dependencies import SourceModule
 from open_axis.maintainability.analysis import Snapshot, analyse_sources
 from open_axis.roles import casing, javascript
 from open_axis.roles.classify import Defined, FileRole, Settings, classify, settings_of
@@ -47,8 +48,12 @@ def _findings(snapshot: Snapshot, settings: Settings) -> list[Finding]:
     ]
 
 
+def _module(path: str, source: str) -> SourceModule:
+    return SourceModule(path, "typescript", source)
+
+
 def _exports(source: str, path: str = "src/a.tsx") -> dict[str, str]:
-    return {item.name: item.role for item in javascript.exports(path, source, IO)}
+    return {item.name: item.role for item in javascript.exports(_module(path, source), IO)}
 
 
 # -- the fixture -------------------------------------------------------------------------------
@@ -188,7 +193,7 @@ def test_pascal_case_makes_a_component_only_in_a_jsx_file() -> None:
 def test_a_barrel_has_no_exports_of_its_own() -> None:
     source = 'export { a } from "./a";\nexport * from "./b";\n'
 
-    assert javascript.exports("src/index.ts", source, IO) == []
+    assert javascript.exports(_module("src/index.ts", source), IO) == []
 
 
 def test_a_script_without_exports_is_read_whole() -> None:
