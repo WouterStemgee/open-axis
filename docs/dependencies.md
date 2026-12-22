@@ -66,10 +66,12 @@ A folder without an `__init__.py` whose module an import names is not one.
     `types`, `module` or `main`, else `src/index` or `index`. A path inside a package that `exports`
     does not lead to a file of the repository is taken from the package's folder.
 - CommonJS exports (`module.exports`, `exports.name`) are definitions.
+- `import("./View")`, which loads a page or a language on demand, depends on that module. Inside a
+  type (`typeof import("./x")`) it loads nothing and does not count.
 
 **Not resolved:**
 
-- dynamic `import()`;
+- `import()` of a path that is computed;
 - uses inside parameter lists: type annotations and default values;
 - `require` whose result is not assigned to a declaration;
 - path aliases from bundler configuration other than `tsconfig.json`.

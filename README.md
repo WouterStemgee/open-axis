@@ -50,21 +50,26 @@ open-axis findings    # what to fix, most important first
 open-axis init        # write open-axis.toml, only needed to change the defaults
 ```
 
-`check`, after a change took a function's complexity from 2 to 13:
+`check`, after a change took a function's complexity from 2 to 16:
 
 ```text
-open-axis: failed. maintainability worsened (changed code 5.5 → 1.7, objective 3.5)
-model: open-axis-2026.1, base: main
+open-axis: failed (base main, model open-axis-2026.1)
+  maintainability  worsened: changed code 5.5 → 1.7, objective 3.5
+  security         achieved: no introduced findings
+  open-source      achieved: no added or upgraded packages
 
 1. shop/checkout.py:4 apply_discount
-   unit complexity 13 (was 2), guideline ≤ 5 [worsened, medium]
+   unit complexity 16 (was 2), guideline ≤ 5 [worsened, medium]
    Extract branches into well-named units, return early, or replace conditionals with a lookup or polymorphism.
 2. shop/checkout.py:4 apply_discount
    unit interfacing 3 (was 2), guideline ≤ 2 [worsened, low]
    Group parameters that belong together into an object, or split the unit so each part needs fewer inputs.
 3. shop/checkout.py:4 apply_discount
-   unit size 19 (was 4), guideline ≤ 15 [worsened, low]
+   unit size 18 (was 4), guideline ≤ 15 [worsened, low]
    Split the unit into smaller units that each do one thing, named after what they do.
+
+not run: cycles between components (only one top-level component: shop; set project.source_roots or maintainability.component_depth to look inside it)
+not checked: reliability, and new dependencies between components (name them: --models reliability,architecture)
 
 Fix the cause. Do not split code arbitrarily, suppress rules, or change tests to make findings disappear. If you leave a finding, say why.
 ```

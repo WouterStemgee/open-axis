@@ -11,7 +11,7 @@ from open_axis.architecture import architecture_rules, breakdown, drift
 from open_axis.assessment.system import architecture_rules_of, role_lookup
 from open_axis.core import git
 from open_axis.core.config import Config
-from open_axis.core.findings import SECRET_RULE, Finding
+from open_axis.core.findings import SECRET_RULE, Finding, counted
 from open_axis.core.git import Change
 from open_axis.core.layout import layout_of
 from open_axis.core.model import Model
@@ -266,14 +266,11 @@ def _secrets(findings: list[Finding]) -> list[Finding]:
 
 def _findings_detail(introduced: list[Finding], objective: str) -> str:
     if secrets := _secrets(introduced):
-        return f"{_counted(secrets, 'secret')} introduced"
+        return f"{counted(len(secrets), 'secret')} introduced"
     if too_severe := _too_severe(introduced, objective):
-        return f"{_counted(too_severe, 'introduced finding')} above {objective}"
-    return f"{_counted(introduced, 'introduced finding')}, none above {objective}"
-
-
-def _counted(findings: list[Finding], noun: str) -> str:
-    return f"{len(findings)} {noun}{'' if len(findings) == 1 else 's'}"
+        return f"{counted(len(too_severe), 'introduced finding')} above {objective}"
+    found = counted(len(introduced), "introduced finding")
+    return f"{found}, none above {objective}" if introduced else found
 
 
 def _work_content(repo: Path, change: Change) -> Callable[[str], bytes | None] | None:
@@ -297,16 +294,19 @@ def _check_open_source(check: _Check, _model: str, result: CheckResult) -> None:
     elif judged.investigate:
         detail = "needs investigation (no fix known): " + "; ".join(judged.investigate)
     elif unmeasured:
-        detail = f"{judged.changed} added or upgraded dependency(ies); not measured: " + ", ".join(
-            unmeasured
-        )
+        detail = f"{_packages(judged.changed)}; not measured: {', '.join(unmeasured)}"
     else:
-        detail = f"{judged.changed} added or upgraded dependency(ies), none above the objectives"
+        found = _packages(judged.changed)
+        detail = f"{found}, none above the objectives" if judged.changed else found
     if judged.violations or judged.investigate:
         status = "worsened"
     else:
         status = "unknown" if unmeasured else "achieved"
     result.verdicts.append(Verdict("open-source", status, bool(judged.violations), detail))
+
+
+def _packages(changed: int) -> str:
+    return counted(changed, "added or upgraded package")
 
 
 def _check_architecture(check: _Check, _model: str, result: CheckResult) -> None:
@@ -332,14 +332,14 @@ def _architecture_detail(found: tuple[list[Finding], list[Finding], list[Finding
     """The architecture verdict's detail: what the change introduced or worsened, by kind:
     dependencies, loose files and mixed roles."""
     kinds = ("dependency", "loose-files", "mixed-roles")
-    counted = [
-        f"{len(items)} {kind} finding(s)" for kind, items in zip(kinds, found, strict=True) if items
+    parts = [
+        counted(len(items), f"{kind} finding")
+        for kind, items in zip(kinds, found, strict=True)
+        if items
     ]
-    if not counted:
+    if not parts:
         return "no architecture drift"
-    return " and ".join(counted) + (
-        " introduced or worsened; advisory unless --fail-on architecture"
-    )
+    return " and ".join(parts) + (" introduced or worsened; advisory unless --fail-on architecture")
 
 
 def _check_code_breakdown(check: _Check, _model: str, result: CheckResult) -> None:

@@ -2580,8 +2580,10 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 ### B.1 Stop hook report to the agent
 
 ```text
-open-axis: failed. maintainability worsened (changed code 4.1 → 3.2, objective 3.5)
-model: open-axis-2026.1, base: origin/main
+open-axis: failed (base origin/main, model open-axis-2026.1)
+  maintainability  worsened: changed code 4.1 → 3.2, objective 3.5
+  security         achieved: no introduced findings
+  open-source      achieved: no added or upgraded packages
 
 1. src/checkout/discounts.py:88 apply_discount
    unit complexity 14 (was 6), guideline ≤ 5 [worsened, medium]

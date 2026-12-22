@@ -198,6 +198,11 @@ _NAMED = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 _FOUR_DIGITS = 0xFFFF
 
 
+def counted(number: int, noun: str) -> str:
+    """`1 finding`, `2 findings`, `no findings`."""
+    return f"{number or 'no'} {noun}{'' if number == 1 else 's'}"
+
+
 def visible(text: str) -> str:
     """Text whose hidden characters are escaped; it keeps its lines and tabs."""
     return _HIDDEN.sub(_escaped, text.replace("\r\n", "\n"))
