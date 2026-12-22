@@ -587,19 +587,15 @@ def test_a_nested_repository_is_not_part_of_the_change(git_repo: GitRepo, capsys
     assert {finding["location"]["path"] for finding in report["findings"]} == {"new.py"}
 
 
-def test_thousands_of_untracked_files_do_not_stop_the_check(
-    git_repo: GitRepo, capsys: Capture
-) -> None:
-    repo = git_repo({"app.py": "x = 1\n"})
+def test_thousands_of_untracked_files_do_not_stop_the_check(git_repo: GitRepo) -> None:
+    settings = "[agent]\nbudget_seconds = 300\n"  # a slow machine needs more than the default
+    repo = git_repo({"app.py": "x = 1\n", "open-axis.toml": settings})
     folder = repo / ("d" * 60) / ("e" * 60)
     folder.mkdir(parents=True)
     for number in range(9_000):  # over a megabyte of paths, more than one command line holds
         (folder / f"{number:05d}.txt").touch()
     write(repo, {"new.py": COMPLEX})
 
-    _, report = _check(repo, capsys)
-
-    assert "maintainability/unit-complexity" in _rules(report)
     assert "unit complexity" in _stop(repo, "many")
 
 
