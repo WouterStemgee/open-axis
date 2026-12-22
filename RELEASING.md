@@ -13,9 +13,13 @@ nothing is published from a laptop.
      `plugins/open-axis/.claude-plugin/plugin.json`, `plugins/open-axis/.codex-plugin/plugin.json`,
      `plugins/open-axis-desktop/manifest.json` and `.claude-plugin/marketplace.json`,
      `OPEN_AXIS_PLUGIN_VERSION` in
-     `plugins/open-axis/bin/open-axis-run`, and the `@v<version>` install commands in the
-     READMEs and `docs/agents.md`. Between releases the plugin keeps the latest released version,
-     so its install commands always name a tag that exists.
+     `plugins/open-axis/bin/open-axis-run`,
+   - updates every pinned version in the documentation (`open-axis@v<version>` and the pre-commit
+     `rev:`) to the same version. `uv run pytest tests/test_plugin.py` names each file that still
+     has another one.
+
+   Between releases the plugin and the documentation keep the latest released version, so they
+   always name a tag that exists.
 3. Merge it, then tag the merge commit and push the tag:
 
    ```bash
@@ -41,8 +45,4 @@ token is stored anywhere. It is switched off until a maintainer with a PyPI acco
 2. created the `pypi` environment in the repository settings (with required reviewers);
 3. set the repository variable `PYPI_PUBLISHING` to `true`.
 
-Until then, releases are installable from GitHub:
-
-```bash
-uv tool install git+https://github.com/WouterStemgee/open-axis@v0.2.0
-```
+Until then, releases are installable from GitHub, as the [README](README.md#quick-start) shows.

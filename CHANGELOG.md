@@ -8,6 +8,17 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Documentation that matches the tool.** The README shows real output, says how to read a rating
+  and links every guide; a new [configuration page](docs/configuration.md) covers the settings most
+  repositories need; the roadmap says what is released. The CI and pre-commit recipes install the
+  latest release instead of 0.4 and 0.5, and a test keeps every pinned version current. The
+  specification no longer promises a JSON Schema, a performance benchmark job, or KICS and
+  Flawfinder adapters, none of which exist.
+- The `change-feedback` skill names the models it checks by default, and `setup` no longer expects
+  paths from `doctor`.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added
