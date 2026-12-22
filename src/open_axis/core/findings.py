@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -179,13 +180,53 @@ RULES: dict[str, Rule] = {
 }
 
 
+# Repository text in output (SPEC §16.5). File names, unit names and free text of the analysed
+# repository can hold line breaks, terminal codes and invisible characters. Reports and
+# agent-facing output show them escaped, so such text can neither start a line of its own nor hide
+# something from the person who reads it.
+
+# Control characters other than tab and line feed, line and paragraph separators, characters that
+# reorder or hide text, and lone surrogates (bytes of a file name that are not UTF-8).
+_UNSEEN = (
+    "\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f\\u061c\\u200b\\u200e\\u200f\\u2028-\\u202e"
+    "\\u2060-\\u206f\\ufeff\\ud800-\\udfff\\U000e0000-\\U000e007f"
+)
+_HIDDEN = re.compile(f"[{_UNSEEN}]")
+_HIDDEN_OR_BREAK = re.compile(f"[\\t\\n{_UNSEEN}]")
+_NAMED = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+_FOUR_DIGITS = 0xFFFF
+
+
+def visible(text: str) -> str:
+    """Text whose hidden characters are escaped; it keeps its lines and tabs."""
+    return _HIDDEN.sub(_escaped, text.replace("\r\n", "\n"))
+
+
+def one_line(text: str) -> str:
+    """Text on a single line: line breaks, tabs and hidden characters are escaped."""
+    return _HIDDEN_OR_BREAK.sub(_escaped, text)
+
+
+def folded(text: str) -> str:
+    """Prose on a single line: its line breaks and runs of spaces become one space."""
+    return one_line(" ".join(text.split()))
+
+
+def _escaped(match: re.Match[str]) -> str:
+    character = match.group()
+    code = ord(character)
+    return _NAMED.get(character) or (f"\\u{code:04x}" if code <= _FOUR_DIGITS else f"\\U{code:08x}")
+
+
 UNTRUSTED_LIMIT = 1000
 
 
 def quoted(text: str | None) -> str | None:
-    """Free text from the repository, capped and marked as quoted data (SPEC §16.5)."""
+    """Free text from the repository, its hidden characters escaped, capped and marked as quoted
+    data (SPEC §16.5)."""
     if text is None:
         return None
+    text = visible(text)
     capped = text[:UNTRUSTED_LIMIT] + ("…" if len(text) > UNTRUSTED_LIMIT else "")
     return '"""' + capped.replace('"""', '\\"\\"\\"') + '"""'
 
@@ -249,6 +290,15 @@ class Finding:
     categories: tuple[str, ...] = ()
     tool: str = "open-axis"
     tool_guidance: str | None = None  # an external rule's help text, quoted when shown
+
+    def __post_init__(self) -> None:
+        # A message names files, units and packages of the repository: it stays one line.
+        object.__setattr__(self, "message", one_line(self.message))
+
+    @property
+    def where(self) -> str:
+        """`path:line` for people and agents, on one line whatever the file is called."""
+        return f"{one_line(self.location.path)}:{self.location.start_line}"
 
     @property
     def guidance(self) -> str:

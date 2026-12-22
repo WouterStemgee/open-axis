@@ -121,7 +121,7 @@ open-source findings count wherever they are (a secret in a YAML file, a license
 
 Several repositories can share objectives and settings through `extends`. It names a local file
 (never a URL), resolved relative to the file that contains it, and chains go at most 5 levels
-deep. Settings in the repository's own file win.
+deep. The file may be outside the repository. Settings in the repository's own file win.
 
 ```toml
 # open-axis.toml

@@ -16,6 +16,17 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   only and did not say so. `check` notes what it leaves out, and `agent.models` chooses the stop
   hook's models. CI that runs `check --fail-on objectives` without `--models` gets stricter
   (ADR 0040).
+- **`check` explains every finding.** Security, architecture, component and open-source findings
+  now show their message ("A dependency on a cycle between components: component src/hooks on
+  src/components, 0 → 1 references") instead of a rule name with a number. Unit properties and
+  module coupling keep the value and the guideline. Messages read "has a McCabe complexity of 19"
+  and "1 secret introduced".
+- **`init` writes a base branch only when it is one of the remote.** Before, `init` in a repository
+  without a remote wrote `base = "main"`, which failed in a clone that has only `origin/main`. The
+  error for a missing base branch now says what to do.
+- **Manual finding titles and triage actors are quoted** in reports, `findings --history` and the
+  MCP tools, like remarks and evidence. `ratings --format json` has a new list, `unmeasured_files`,
+  and `guardrails_quality_check` a new list, `notes`.
 
 ### Fixed
 
@@ -24,6 +35,30 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
   removed 30 of the 41 built-in findings on Open Axis itself, all false.
 - **Faster checks.** Finding duplicated blocks and running the built-in rules take less time on large
   repositories.
+- **Hooks keep to their time budget whatever the repository holds.** A regular expression in
+  `open-axis.toml` that backtracks without end could hang the stop hook and the git hooks. The hooks
+  that check code now run in a worker process that ends itself (ADR 0034).
+- **One file the unit extractor cannot read no longer stops every check.** A JavaScript file nested
+  hundreds of levels deep made `check` and the hooks fail for the whole repository. Now only that
+  file goes unmeasured, with the note `not run: file too complex`.
+- **The triage ledger survives malformed lines, and recorded decisions take effect.** A line with
+  an unknown label or bytes that are not UTF-8 made every command fail. Lines that break a triage
+  rule are now skipped (`doctor` counts them). A decision is no longer lost when the ledger's last
+  line has no newline, when a remark holds a Unicode line separator, or after an event dated in the
+  future, and events are ordered by time across time zones. `.open-axis/findings.jsonl` is read as
+  strictly.
+- **A configuration file that is not UTF-8** is a configuration error, not an internal error.
+
+### Security
+
+- **Nothing is written through symbolic links in the repository.** `analyze`, `init` and
+  `check --out` followed links that a repository can contain, and could overwrite or add to files
+  outside it. Every write into the repository now goes through one check.
+- **A linked `.open-axis/profile.md` is ignored**, so a repository cannot put a file from elsewhere
+  on the disk into the agent's context.
+- **Repository text stays text in reports.** File names with line breaks or Markdown could add
+  their own lines, headings and mentions to the report an agent reads or to a pull request comment.
+  Line breaks and invisible characters are now shown escaped, and Markdown is escaped.
 
 ## [0.13.0] - 2026-12-21
 

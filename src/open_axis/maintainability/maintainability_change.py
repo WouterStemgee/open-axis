@@ -7,6 +7,7 @@ import math
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
+from functools import cached_property
 from typing import TypeVar
 
 from open_axis.core.config import Config
@@ -110,8 +111,15 @@ class _Versions:
     work: Snapshot
     include_tests: bool
 
+    @cached_property
+    def unmeasured(self) -> frozenset[str]:
+        return frozenset(self.work.unmeasured())
+
     def of(self, item: FileChange) -> tuple[_Side, _Side]:
-        """The base and working versions of a changed file."""
+        """The base and working versions of a changed file; both empty when the working one
+        could not be read, so its units do not look removed."""
+        if item.path in self.unmeasured:
+            return _Side(self.base, item.path, [], ()), _Side(self.work, item.path, [], ())
         before = _side(self.base, item.base_path or item.path, include_tests=self.include_tests)
         if item.status == "deleted":
             return before, _Side(self.work, item.path, [], ())

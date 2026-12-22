@@ -199,6 +199,5 @@ def _cmd_triage(args: argparse.Namespace) -> int:
         record(repo, replace(decision, actor=_actor(repo)), finding.model)
     except TriageError as error:
         raise CommandError(str(error)) from error
-    where = f"{finding.location.path}:{finding.location.start_line}"
-    print(f"recorded {args.status} for {finding.rule} at {where}")
+    print(f"recorded {args.status} for {finding.rule} at {finding.where}")
     return 0

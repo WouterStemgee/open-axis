@@ -58,7 +58,7 @@ Changelog = "https://github.com/WouterStemgee/open-axis/blob/main/CHANGELOG.md"
 Source = "https://github.com/WouterStemgee/open-axis"
 
 [project.scripts]
-open-axis = "open_axis.cli.cli:main"
+open-axis = "open_axis.cli.entry:main"
 
 [dependency-groups]
 dev = [

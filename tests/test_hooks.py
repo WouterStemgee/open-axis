@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from conftest import GitRepo, write
-from open_axis.agents import hooks
+from open_axis.agents import budget, hooks
 from open_axis.agents.hooks import run_hook
 
 COMPLEX = (
@@ -231,9 +231,9 @@ def test_pre_push_judges_the_pushed_commits_only(repo: Path) -> None:
 def test_within_budget_gives_up_and_propagates_errors() -> None:
     import time  # noqa: PLC0415
 
-    assert hooks.within_budget(0.05, lambda: time.sleep(1)) is None
+    assert budget.within_budget(0.05, lambda: time.sleep(1)) is None
     with pytest.raises(ValueError, match="bad"):
-        hooks.within_budget(1, lambda: (_ for _ in ()).throw(ValueError("bad")))
+        budget.within_budget(1, lambda: (_ for _ in ()).throw(ValueError("bad")))
 
 
 def test_pre_push_under_the_pre_commit_framework_reads_its_refs(repo: Path) -> None:

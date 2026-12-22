@@ -13,7 +13,7 @@ from open_axis.assessment.queries import component_ratings, language_ratings
 from open_axis.assessment.system import SystemResult
 from open_axis.cli.cli_agent import CommandError
 from open_axis.core import git
-from open_axis.core.findings import Finding
+from open_axis.core.findings import Finding, one_line
 from open_axis.core.rating import display, stars
 from open_axis.security import manual
 from open_axis.triage import grouping
@@ -99,10 +99,9 @@ def print_grouped(repo: Path, findings: Sequence[Finding], by: str, output: str)
         print(json.dumps(data, indent=2, sort_keys=True))
         return
     for key, items in groups:
-        print(f"{key} ({len(items)})")
+        print(f"{one_line(key)} ({len(items)})")
         for finding in items:
-            where = f"{finding.location.path}:{finding.location.start_line}"
-            print(f"  {finding.severity:<8} {finding.status:<14} {where} {finding.message}")
+            print(f"  {finding.severity:<8} {finding.status:<14} {finding.where} {finding.message}")
 
 
 def with_activity(finding: Finding, fixed: frozenset[str]) -> dict[str, Any]:

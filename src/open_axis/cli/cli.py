@@ -30,7 +30,7 @@ from open_axis.assessment.system import (
 from open_axis.cli import cli_agent, cli_architecture, cli_findings, cli_reports
 from open_axis.cli.cli_findings import with_activity
 from open_axis.cli.setup import add_agent_instructions, diagnose, initialise
-from open_axis.core import git
+from open_axis.core import files, git
 from open_axis.core.config import MODELS, Config, ConfigError, load_config
 from open_axis.core.findings import RULES, UNTRIAGED_MODEL, Finding, severity_rank
 from open_axis.core.model import Model, ModelError, load_model
@@ -173,6 +173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         git.BaseRefError,
         cli_agent.CommandError,
         git.PartialCloneError,
+        files.UnsafePathError,
     ) as error:
         print(f"open-axis: {error}", file=sys.stderr)
         return EXIT_USAGE
@@ -271,10 +272,10 @@ def _write_outputs(
         if sarif_models is None or finding.model in sarif_models
     ]
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "feedback.md").write_text(report.render_markdown(result, limit), encoding="utf-8")
-    (directory / "maintainability.json").write_text(report.render_json(result), encoding="utf-8")
-    (directory / "junit.xml").write_text(report.render_junit(result), encoding="utf-8")
-    (directory / "report.sarif").write_text(report.render_sarif(in_sarif), encoding="utf-8")
+    files.replace(directory / "feedback.md", report.render_markdown(result, limit))
+    files.replace(directory / "maintainability.json", report.render_json(result))
+    files.replace(directory / "junit.xml", report.render_junit(result))
+    files.replace(directory / "report.sarif", report.render_sarif(in_sarif))
 
 
 FAIL_ON_SEVERITIES = ("low", "medium", "high", "critical")
@@ -317,9 +318,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     result = analyse_repository(repo, config, _model(config))
     record_fixed(repo, result)
     result = with_triage(repo, result)
-    target = repo / ".open-axis" / "reports" / "latest.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(system_json(result), encoding="utf-8")
+    target = files.write(repo, Path(".open-axis/reports/latest.json"), system_json(result))
     print(render_system_text(result, limit=10), end="")
     print(f"\nreport: {target.relative_to(repo).as_posix()}")
     return EXIT_OK
@@ -369,9 +368,8 @@ def _print_findings(repo: Path, findings: list[Finding], args: argparse.Namespac
         print(report.render_sarif(findings), end="")
     else:
         for finding in findings:
-            where = f"{finding.location.path}:{finding.location.start_line}"
             status = "-" if finding.model == UNTRIAGED_MODEL else finding.status
-            print(f"{finding.severity:<8} {status:<14} {where} {finding.message}")
+            print(f"{finding.severity:<8} {status:<14} {finding.where} {finding.message}")
 
 
 def _prioritised(
