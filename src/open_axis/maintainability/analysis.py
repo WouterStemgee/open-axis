@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, TypeVar
@@ -12,7 +12,14 @@ from typing import Any, TypeVar
 from open_axis import datastores, interfaces
 from open_axis.core import git
 from open_axis.core.config import Config
-from open_axis.core.findings import Finding, Location, Measure, fingerprint, severity_for_risk
+from open_axis.core.findings import (
+    Finding,
+    Location,
+    Measure,
+    fingerprint,
+    one_line,
+    severity_for_risk,
+)
 from open_axis.core.layout import Layout, tree
 from open_axis.core.model import UNIT_PROPERTIES, Model
 from open_axis.core.rating import Risk, risk_category
@@ -59,6 +66,7 @@ from open_axis.sources.scope import (
 
 _T = TypeVar("_T")
 
+_MEASURED = (Category.PRODUCTION, Category.TEST)  # code whose units are extracted
 _RULE_OF = {
     "unit_size": "maintainability/unit-size",
     "unit_complexity": "maintainability/unit-complexity",
@@ -66,7 +74,6 @@ _RULE_OF = {
 }
 _METRIC_LABEL = {
     "unit_size": "lines of code",
-    "unit_complexity": "McCabe complexity",
     "unit_interfacing": "parameters",
 }
 
@@ -125,6 +132,22 @@ class Snapshot:
 
     def production(self) -> list[AnalysedFile]:
         return [item for item in self.files.values() if item.file.category is Category.PRODUCTION]
+
+    def unmeasured(self) -> list[str]:
+        """Code files the unit extractor could not read: nothing in them is measured."""
+        return sorted(
+            path
+            for path, item in self.files.items()
+            if item.facts is None and item.file.language and item.file.category in _MEASURED
+        )
+
+    def unmeasured_notes(self, paths: Collection[str] | None = None) -> list[str]:
+        """A note on each unmeasured file, optionally only on some files (SPEC §16.4)."""
+        return [
+            f"not run: file too complex: {one_line(path)}"
+            for path in self.unmeasured()
+            if paths is None or path in paths
+        ]
 
     def loc_of(self, category: Category) -> int:
         return sum(
@@ -404,10 +427,7 @@ def _analyse_file(path: str, content: bytes, rules: ScopeRules) -> AnalysedFile:
     classified = classify(path, content[:4096], rules)
     if len(content) > MAX_FILE_BYTES:
         classified = ClassifiedFile(path, Category.EXCLUDED, classified.language)
-    if classified.language is None or classified.category not in (
-        Category.PRODUCTION,
-        Category.TEST,
-    ):
+    if classified.language is None or classified.category not in _MEASURED:
         return AnalysedFile(classified, None)
     text = content.decode("utf-8", "replace")
     return AnalysedFile(
@@ -547,6 +567,8 @@ def unit_finding(snapshot: Snapshot, path: str, unit: Unit, prop: str) -> Findin
 
 def _measured(unit: Unit, prop: str) -> str:
     """The metric in words, saying how many lines of JSX markup unit size left out."""
+    if prop == "unit_complexity":
+        return f"a McCabe complexity of {unit.mccabe}"
     measured = f"{metric_value(unit, prop)} {_METRIC_LABEL[prop]}"
     if prop == "unit_size" and unit.markup:
         return f"{measured} besides {unit.markup} lines of JSX markup"

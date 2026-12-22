@@ -1530,7 +1530,7 @@ Every model reports findings in one schema. The JSON form (schema version `1`) i
   },
   "measure": { "metric": "mccabe", "value": 14, "base_value": 6, "threshold": 5 },
   "weight": 0.0042,
-  "message": "place_order has McCabe complexity 14 (was 6); the guideline is at most 5.",
+  "message": "place_order has a McCabe complexity of 14; the guideline is at most 5.",
   "guidance": "Extract the validation and pricing branches into separate methods; replace the status switch with a lookup.",
   "change": "worsened",
   "source": { "tool": "open-axis", "version": "0.3.0" },
@@ -1642,8 +1642,12 @@ Rules for triage decisions, enforced by `open-axis triage` and the `update_findi
 Decisions are appended to `.open-axis/triage.jsonl` ([ADR 0009](adr/0009-committed-triage-ledger.md)):
 fingerprint, rule, status, labels, remark, evidence, actor (the git author identity, plus
 `agent:<runtime>` when an agent recorded it), and timestamp. Readers order events by fingerprint,
-then timestamp; the newest event per fingerprint is the current state, and all events form the
-**audit trail** (`open-axis findings --history <id>`). `open-axis init` marks the file
+then by moment in time (across time zones; events of one moment keep the file's order); the newest
+event per fingerprint is the current state, and all events form the
+**audit trail** (`open-axis findings --history <id>`). A new event is never dated before
+the one it follows, so a decision takes effect even after an event from a clock that ran ahead. A
+line ends at a line feed only. A line that is not UTF-8 or JSON, or that breaks one of the rules
+above, is skipped and decides nothing; `open-axis doctor` says how many there are. `open-axis init` marks the file
 `merge=union` in `.gitattributes`, so appends on different branches merge without conflicts.
 
 Rules can be disabled for a repository (`security.disabled_rules`, `reliability.disabled_rules`).
@@ -1767,8 +1771,10 @@ open-axis hook <event> --runtime <claude-code|codex|generic>
 - **Fail open.** On any internal error, timeout or missing dependency, the hook exits 0 and, where
   the runtime supports it, shows one line to the user (`open-axis: check skipped: <reason>`). It
   MUST NOT exit with a status that the runtime interprets as blocking.
-- **Budget.** The hook stops work at `agent.budget_seconds` (default 20) and reports what it
-  finished, marking skipped models as `not run: time budget`.
+- **Budget.** The hook stops work at `agent.budget_seconds` (default 20; `post-edit`: 2 seconds)
+  and says `open-axis: check skipped: time budget`. The hooks that check code run in a worker
+  process that ends itself half a second later at the latest, whatever it is doing
+  ([ADR 0034](adr/0034-hooks-check-in-a-worker-process.md)).
 - **Quiet when irrelevant.** Outside a git repository, with `OPEN_AXIS_DISABLE=1`, or when the
   repository sets `agent.enabled = false`, every event returns immediately with no output.
 
@@ -1812,7 +1818,7 @@ Nudges are short, fixed texts added on every `prompt` event. Each can be switche
 | `guardrails` | on | Keep units short and focused, branching shallow, parameter lists small, and code in one place. Open Axis checks your change when you finish; you can check earlier with `guardrails_quality_check` or `open-axis check`. Resolve what your change introduced or worsened in production code. If you decide to keep something, say what and why. Fix security findings when the fix stays within your change; otherwise tell the user. |
 | `architecture_explorer` | on | Prefer the `open-axis:architecture-explorer` agent over a generic explorer for questions about code structure. |
 | `architecture_drift` | off | Before pushing or opening a pull request, run the `architecture-drift` skill; fix drift or explain why the new dependency is intended. |
-| `profile` | on when `.open-axis/profile.md` has behaviour guidance | Adds the profile's behaviour guidance verbatim, capped at 1,000 characters. |
+| `profile` | on when `.open-axis/profile.md` has behaviour guidance | Adds the profile's behaviour guidance, quoted and capped at 1,000 characters ([§16](#16-security-and-privacy)). A profile behind a symbolic link is ignored. |
 
 `open-axis init --agents-md` adds the same standing instructions to `AGENTS.md` (or `CLAUDE.md`) for
 agents without hook support.
@@ -1824,8 +1830,9 @@ turn:
 
 1. **Short.** At most `agent.max_findings` findings (default 10), secrets first, then most severe
    first, then the count of the rest with the command to see them. Target under 2,000 tokens.
-2. **Actionable.** Each finding: `path:line`, unit, measured value and base value, threshold, one
-   sentence of fix guidance.
+2. **Actionable.** Each finding: `path:line`, unit, what is wrong, one sentence of fix guidance.
+   For unit properties and module coupling, what is wrong is the measured value, the base value and
+   the threshold; every other finding shows its message.
 3. **No raw repository text** beyond identifiers (unit and file names). Messages are templates
    filled with measured values, so repository content cannot inject instructions; the exceptions are
    listed in [§16](#16-security-and-privacy).
@@ -1868,7 +1875,7 @@ desktop app) or an `mcpServers` entry, and exits.
 
 | Tool | Parameters | Returns |
 |---|---|---|
-| `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass. No rating. |
+| `guardrails_quality_check` | `filename`, `code_snippet` (the full file content as it would be written) | maintainability guideline violations per unit with severity and line range, compared with the file at the base revision, and a separate list of security findings from the built-in rules. Both empty means pass, unless `notes` says the file could not be measured. No rating. |
 | `check_changes` | `models`, `base` | the change check ([§11](#11-change-check)) |
 | `maintainability_get_ratings` | `component` (bool), `technology` (bool) | ratings per property, sub-characteristic and overall, the accepted findings per model and property (`accepted_findings`), optionally per top-level component and per language, with the model name and calibration status |
 | `maintainability_get_findings` | `system_property`, `count` (default 20), `technology`, `status` (default `RAW`, `WILL_FIX`, `ACCEPTED`) | refactoring candidates, most severe first and by weight within a severity, each with its fingerprint as `id`; `total` and `by_severity` |
@@ -1970,7 +1977,7 @@ earlier names for the same number.
 
 | Command | Purpose |
 |---|---|
-| `open-axis init` | Detect languages, source roots, base branch and scope patterns; write `open-axis.toml`; add local paths to `.gitignore`; mark the triage ledger `merge=union` in `.gitattributes`; `--agents-md` adds standing instructions for agents to `AGENTS.md` (or `CLAUDE.md`). |
+| `open-axis init` | Detect languages, source roots, base branch and scope patterns; write `open-axis.toml` (with a base branch only when it is one of the remote: a local branch is not in every clone); add local paths to `.gitignore`; mark the triage ledger `merge=union` in `.gitattributes`; `--agents-md` adds standing instructions for agents to `AGENTS.md` (or `CLAUDE.md`). |
 | `open-axis check` | Change check ([§11](#11-change-check)). Options: `--base`, `--staged`, `--models`, `--format`, `--out <dir>`, `--sarif-models` (the models in `report.sarif`; `none` for none), `--detail-level default|full`, `--fail-on`, `--max-findings`. |
 | `open-axis analyze` | Full analysis of the system; writes `.open-axis/reports/latest.json`. |
 | `open-axis ratings` | Ratings of the last analysis (runs one if missing or stale), with the accepted findings per property; `--component <path>` or `--technology <language>` for the maintainability ratings of one top-level component or one language. |
@@ -2120,7 +2127,9 @@ matched against repository-relative paths (or package names, for the blocklist a
 
 **Precedence.** Command-line flags, then environment variables, then the configuration file, then
 the file named by `extends`, then defaults. `extends` takes a local path (never a URL), resolved
-relative to the file that contains it; chains are limited to 5 levels. Environment variables are
+relative to the file that contains it; chains are limited to 5 levels. That file may be outside the
+repository, so that repositories can share one; it is read as configuration only. A configuration
+file that is not UTF-8 or not TOML is a configuration error. Environment variables are
 named `OPEN_AXIS__<SECTION>__<KEY>` (double underscores, case-insensitive) and their values are
 parsed as TOML values (for example `OPEN_AXIS__AGENT__MAX_FINDINGS=5`,
 `OPEN_AXIS__SCOPE__EXCLUDE='["docs/"]'`). `OPEN_AXIS_DISABLE=1` turns every hook off.
@@ -2161,16 +2170,24 @@ only (`ratings` are the maintainability model's).
    that do not load code, plugins or executable configuration from the repository
    ([§9.3.1](#931-sources)), on explicit file lists.
 4. **Untrusted input.** Repository content is untrusted. Parsers have size and time limits;
-   pathological input yields `not run: file too complex`, never a crash or a hang. Paths are
-   normalised and confined to the repository, and in the MCP server's workspace mode repositories
-   are confined to the roots ([§12.6](#126-mcp-server)).
+   pathological input yields `not run: file too complex`, never a crash or a hang. A code file
+   whose units cannot be extracted is left out of every measurement; `ratings` and `analyze` name
+   it (JSON: `unmeasured_files`), and so does a change check when the change touches it. Paths are
+   normalised and confined to the repository, except a shared configuration that `extends` names
+   ([§14](#14-configuration)), and in the MCP server's workspace mode repositories are confined to
+   the roots ([§12.6](#126-mcp-server)).
 5. **Prompt-injection resistance.** Agent-facing output is built from templates and measured values.
    It includes identifiers (file, unit and component names) but no other text from the repository,
    with these explicit exceptions, each quoted and limited to 1,000 characters: the behaviour
-   guidance in `.open-axis/profile.md` (the `profile` nudge), triage remarks and evidence (returned
-   by `get_finding`), the `reason` of an architecture rule, rule messages of scanner rules, and the source and category titles of a team
+   guidance in `.open-axis/profile.md` (the `profile` nudge), triage remarks, evidence and actors
+   (returned by `get_finding`), titles of manual findings (200 characters), the `reason`
+   of an architecture rule, rule messages of scanner rules, and the source and category titles of a team
    security model (`security.model_file`). Rule messages are taken from the rule
    definition without metavariable substitution, so matched source code never appears in them.
+   Text reports, annotations and finding messages keep each identifier on one line: line breaks,
+   control characters and invisible or reordering characters are shown escaped (`\n`, `\u202e`).
+   Markdown reports also escape markup, table cells and mentions in repository text. JSON keeps a
+   location's path as it is.
 6. **Secrets.** Secret findings show the rule, file and line, never the secret. Scanner output that
    contains secrets is redacted before it is stored or rendered: an imported SARIF file is stored
    without result messages, snippets, code flows and fixes. Fingerprints of secret findings hash
@@ -2182,6 +2199,8 @@ only (`ratings` are the maintainability model's).
 8. **Writes.** Open Axis writes only to `.open-axis/` in the repository; to `open-axis.toml`,
    `.gitignore`, `.gitattributes` and `AGENTS.md` or `CLAUDE.md` on `init` (the last two only with
    `--agents-md`); to the user cache and state directories; and to files named on the command line.
+   It does not write into the repository through a symbolic link: the command stops with exit
+   status 2 and names the path.
 9. **Supply chain.** Releases are built in GitHub Actions with build attestations, attached to a
    GitHub release, and tagged from `main` only. Publishing to PyPI, with trusted publishing, is
    prepared but not switched on. Plugin manifests pin the engine
@@ -2524,8 +2543,8 @@ model: open-axis-2026.1, base: origin/main
    A block of 9 lines occurs 2 times across components (9 redundant lines). Also at src/orders/totals.py:40. [introduced, low]
    Extract the shared code into one unit and call it from every place that duplicated it.
 3. src/checkout/api.py:22 -> src/db/models.py
-   new dependency checkout -> db bypasses the entry modules of db [BYPASSED_GATEWAY, low]
-   Depend on the component through its entry modules instead of its internals.
+   A dependency on a module behind another component's entry modules: component src/checkout on src/db, 0 → 1 references. [introduced, low]
+   Call the component through its entry modules; if the entry modules lack what you need, extend them rather than reaching past them.
 
 Fix the cause. Do not split code arbitrarily, suppress rules, or change tests to make findings
 disappear. If you leave a finding, say why.

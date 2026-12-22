@@ -531,8 +531,12 @@ def _read_repository_config(repo: Path) -> tuple[dict[str, Any], Path | None]:
 def _parse(path: Path) -> dict[str, Any]:
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as error:
+        raise ConfigError(f"{path.name}: not UTF-8 text (byte {error.start})") from error
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path.name}: {error}") from error
+    except RecursionError as error:
+        raise ConfigError(f"{path.name}: nested too deeply") from error
 
 
 def _resolve_extends(repo: Path, raw: dict[str, Any], depth: int) -> dict[str, Any]:
