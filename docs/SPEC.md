@@ -114,8 +114,8 @@ These definitions are normative. Metrics in [§9](#9-quality-models) are defined
 | **Repository** | A git working tree. Open Axis always runs relative to the repository root (`git rev-parse --show-toplevel`). Worktrees are repositories. |
 | **Source root** | A directory below the repository root whose contents are analysed. Default: the repository root. A repository MAY have several. |
 | **File category** | Every file in a source root is exactly one of: `production`, `test`, `generated`, `vendored`, `excluded`, or `non-code` ([§6](#6-analysis-scope)). Only `production` code counts towards ratings by default. |
-| **Line of code (LOC)** | A physical line that contains at least one character that is neither whitespace nor part of a comment. Blank lines and comment-only lines are not LOC. A line with code and a trailing comment is one LOC. LOC is counted with the reference extractor's tokenizer ([§8](#8-language-support)), so comment markers inside strings are not comments, and standalone string literals used as documentation (Python docstrings) count as comments. |
-| **Unit** | The smallest separately invocable piece of code: a function, method, constructor or property accessor, including nested functions. Anonymous functions are separate units, named `(anonymous)`, where the reference extractor reports them (for example JavaScript and TypeScript function expressions and arrow functions); otherwise (for example Python lambdas) they belong to their enclosing unit. A nested unit's lines and decision points are not counted in the unit that encloses it, except the line on which the nested unit starts, which counts for both. Code outside any unit (module-level statements, field initialisers) belongs to no unit. A declaration without a body (an abstract or interface method, or a constructor that only declares its parameters, such as Dart's `Account(this.balance);` or a Kotlin primary constructor) is not a unit: it has no code of its own. |
+| **Line of code (LOC)** | A physical line that contains at least one character that is neither whitespace nor part of a comment. Blank lines and comment-only lines are not LOC. A line with code and a trailing comment is one LOC. LOC is counted with the reference line counter, Lizard's tokenizer ([§8](#8-language-support)), so comment markers inside strings are not comments, and standalone string literals used as documentation (Python docstrings) count as comments. |
+| **Unit** | The smallest separately invocable piece of code: a function, method, constructor or property accessor, including nested functions. Anonymous functions are separate units, named `(anonymous)`, where the unit extractor reports them (for example JavaScript and TypeScript function expressions and arrow functions). In C#, Kotlin, PHP, Python and Ruby, lambdas, closures and blocks belong to their enclosing unit; only a PHP `function` closure outside every other unit is a unit. A nested unit's lines and decision points are not counted in the unit that encloses it, except the line on which the nested unit starts, which counts for both. Code outside any unit (module-level statements, field initialisers) belongs to no unit. A declaration without a body (an abstract or interface method, or a constructor that only declares its parameters, such as Dart's `Account(this.balance);` or a Kotlin primary constructor, or an accessor without one, such as C#'s `get;`) is not a unit: it has no code of its own. |
 | **Module** | A source file. Language-specific nuances (for example several classes in one file) do not change this. |
 | **Component** | A directory together with everything below it, or a component defined in configuration ([§9.2.2](#922-components-and-roles)). The *top-level components* used by component-level maintainability properties are the directories `maintainability.component_depth` levels below each source root, counting only directories that `architecture.flatten` does not flatten, or the components defined explicitly in `architecture.components` ([§14](#14-configuration)). Files in a directory shallower than the component depth belong to a top-level component named after their own directory; files directly in a source root belong to a component named after the root (`(root)` for the repository root); with defined components, files that none of them includes form the component `(other)`. |
 | **System** | All `production` code in all source roots of the repository, as measured at one revision. |
@@ -163,7 +163,7 @@ flowchart LR
 |---|---|
 | **CLI and hook contract** | Parses commands, loads configuration, normalises hook payloads from each runtime, enforces time budgets, and fails open ([§12.1](#121-hook-contract)). |
 | **Scope and change detection** | Classifies files ([§6](#6-analysis-scope)), resolves the base revision, lists changed files and line ranges, and reads base versions without checking them out ([§7](#7-change-detection)). |
-| **Extractors** | Unit extractor (Lizard by default), dependency extractor (tree-sitter), clone detector (built in). Pure functions from source text to facts, cached by content hash. |
+| **Extractors** | Unit extractor (Lizard, or tree-sitter for some languages, [§8](#8-language-support)), dependency extractor (tree-sitter), clone detector (built in). Pure functions from source text to facts, cached by content hash. |
 | **Quality models** | Turn facts into risk profiles, ratings and metric findings ([§9](#9-quality-models)). |
 | **Scanner adapters** | Detect, run and map external tools for security, reliability, secrets and dependencies ([ADR 0008](adr/0008-external-scanners-via-sarif.md)). |
 | **Findings and triage ledger** | One schema for every finding, stable fingerprints, statuses from `.open-axis/triage.jsonl` ([§10](#10-findings)). |
@@ -293,11 +293,12 @@ Support has two layers. A language is **supported** when both have fixtures in t
 
 | Layer | Provides | Implementation |
 |---|---|---|
-| **Units** | units with LOC, McCabe complexity, parameters, location | Lizard |
+| **Units** | units with LOC, McCabe complexity, parameters, location | tree-sitter grammars for C#, Kotlin, PHP, Python and Ruby; Lizard for the others |
 | **Dependencies** | imports, references and resolution to modules | tree-sitter grammars plus a per-language resolver |
 
-LOC counting and duplication use the unit extractor's tokenizer, so they work for every language
-with a unit extractor.
+Lizard's state machines misread ordinary code in five languages, so those take their units from the
+grammar ([ADR 0036](adr/0036-units-from-the-grammar.md)). LOC counting and duplication use Lizard's
+tokenizer in every language with a unit extractor, whichever extractor finds its units.
 
 Initial support targets, in this order: Python, TypeScript, JavaScript, Java, Kotlin, C#, Go, Rust,
 PHP, Ruby, C, C++, Swift, Scala. Version 0.3 has dependency resolvers for Python, TypeScript,
@@ -313,13 +314,26 @@ Definitions that depend on the language:
 - **McCabe complexity** is 1 plus the number of decision points in the unit's own body: branches
   (`if`, `else if`/`elif`, `case`/`when` arms), loops (`for`, `foreach`, `while`, `do`, and
   comprehension clauses), exception handlers (`catch`, `except`), conditional expressions, and
-  short-circuit boolean operators (`&&`, `||`, `and`, `or`). `else` does not count. Exactly which
-  tokens count per language is defined by the reference unit extractor (Lizard, pinned version);
-  the conformance fixtures under `tests/fixtures/units/` are normative, and any deviation we
-  introduce is documented next to its fixture.
+  short-circuit boolean operators (`&&`, `||`, `and`, `or`). `else`, `default` and a `_` arm of a
+  C# switch expression do not count, and neither does a default value (`a = 1` in a signature or a
+  destructuring pattern), optional access (`a?.b`) or a nullable type (`string?`). For the
+  languages read from their grammar, these tokens count:
+
+  | Language | Decision points |
+  |---|---|
+  | C# | `if`, `for`, `foreach`, `while`, `catch`, `case` (not in `goto case`), switch-expression arms, `?:`, `&&`, `\|\|`, `??`, `??=`, `#if`, `#elif` |
+  | Kotlin | `if` (not a `when` guard's), `for`, `while`, `catch`, `when` arms, `&&`, `\|\|`, `?:` |
+  | PHP | `if`, `elseif`, `for`, `foreach`, `while`, `catch`, `case`, `match` arms, `? :` and `?:`, `&&`, `\|\|`, `and`, `or` |
+  | Python | `if`, `elif`, `for`, `while`, `except`, `finally`, `case`, `and`, `or`, also in comprehensions and conditional expressions |
+  | Ruby | `if`, `elsif`, `unless`, `while`, `until`, `for`, `rescue`, `ensure`, `when`, `in` arms, `? :`, `&&`, `\|\|`, `and`, `or`, `&&=`, `\|\|=` |
+
+  For every other language, the reference unit extractor (Lizard, pinned version) defines exactly
+  which tokens count. The conformance fixtures under `tests/fixtures/units/` are normative, and any
+  deviation we introduce is documented next to its fixture.
 - **Parameters** are the declared parameters of a unit, excluding a leading receiver parameter
   (`self`, `cls`, `this`, `&self`, `&mut self`). A variadic parameter counts as one. Type parameters
-  do not count.
+  do not count, nor do the receiver of a Kotlin extension function and the value of a C#, Kotlin or
+  PHP property setter.
 - **Unit size** is a unit's LOC, except in TSX and JSX files (`.tsx`, `.jsx`), where it leaves out
   the unit's lines of code that hold only JSX markup: opening, closing and self-closing tags,
   attributes whose values are string literals or bare names, element text, and expression
@@ -1578,8 +1592,10 @@ the SHA-256 of a canonical string:
 
 - unit findings: rule, path, the unit's qualified name, its parameter count, and its ordinal among
   units of the same file with the same name and parameter count (by start line). The qualified name
-  is the reference extractor's name, qualified with the enclosing classes where it leaves them out
-  (Python, from indentation) and with the receiver type for Go methods;
+  is the name the unit extractor gives, qualified with the receiver type for Go methods, with the
+  enclosing classes and functions for Python (`Class.function.inner`) and with the innermost type
+  for C# and PHP (`Type::Method`). A C# or PHP accessor is named after its property
+  (`Cart::Total.get`);
 - module findings, mixed-role files and file name casing: rule, path;
 - mixed roles: rule, directory;
 - duplication: rule and the sorted hashes of the clone class's duplicated windows;

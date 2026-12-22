@@ -1,0 +1,86 @@
+{
+  "loc": 34,
+  "units": [
+    {
+      "name": "Tree.key",
+      "start_line": 6,
+      "end_line": 10,
+      "loc": 5,
+      "mccabe": 2,
+      "parameters": 2
+    },
+    {
+      "name": "Tree.key.inner",
+      "start_line": 9,
+      "end_line": 9,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0
+    },
+    {
+      "name": "Tree.size",
+      "start_line": 12,
+      "end_line": 12,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0
+    },
+    {
+      "name": "Tree.pick",
+      "start_line": 14,
+      "end_line": 14,
+      "loc": 1,
+      "mccabe": 2,
+      "parameters": 3
+    },
+    {
+      "name": "Tree.get",
+      "start_line": 17,
+      "end_line": 17,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "Tree.get",
+      "start_line": 19,
+      "end_line": 22,
+      "loc": 4,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "Tree.get",
+      "start_line": 25,
+      "end_line": 33,
+      "loc": 7,
+      "mccabe": 2,
+      "parameters": 3
+    },
+    {
+      "name": "Tree.Local.get.run",
+      "start_line": 27,
+      "end_line": 28,
+      "loc": 2,
+      "mccabe": 4,
+      "parameters": 0
+    },
+    {
+      "name": "main",
+      "start_line": 36,
+      "end_line": 36,
+      "loc": 1,
+      "mccabe": 2,
+      "parameters": 1
+    },
+    {
+      "name": "last",
+      "start_line": 42,
+      "end_line": 47,
+      "loc": 6,
+      "mccabe": 3,
+      "parameters": 1
+    }
+  ],
+  "note": "Counted by hand. A `def` on one line is a unit like any other; `/` and `*` are not parameters."
+}

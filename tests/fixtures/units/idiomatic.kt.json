@@ -1,0 +1,94 @@
+{
+  "loc": 55,
+  "units": [
+    {
+      "name": "constructor",
+      "start_line": 6,
+      "end_line": 8,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 2
+    },
+    {
+      "name": "get",
+      "start_line": 11,
+      "end_line": 11,
+      "loc": 1,
+      "mccabe": 2,
+      "parameters": 0
+    },
+    {
+      "name": "set",
+      "start_line": 12,
+      "end_line": 15,
+      "loc": 4,
+      "mccabe": 3,
+      "parameters": 0
+    },
+    {
+      "name": "print",
+      "start_line": 21,
+      "end_line": 28,
+      "loc": 8,
+      "mccabe": 2,
+      "parameters": 3
+    },
+    {
+      "name": "other",
+      "start_line": 30,
+      "end_line": 32,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 3
+    },
+    {
+      "name": "pad",
+      "start_line": 35,
+      "end_line": 41,
+      "loc": 7,
+      "mccabe": 2,
+      "parameters": 2
+    },
+    {
+      "name": "pick",
+      "start_line": 43,
+      "end_line": 43,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 2
+    },
+    {
+      "name": "band",
+      "start_line": 45,
+      "end_line": 49,
+      "loc": 5,
+      "mccabe": 4,
+      "parameters": 0
+    },
+    {
+      "name": "describe",
+      "start_line": 54,
+      "end_line": 56,
+      "loc": 3,
+      "mccabe": 1,
+      "parameters": 1
+    },
+    {
+      "name": "load",
+      "start_line": 59,
+      "end_line": 68,
+      "loc": 10,
+      "mccabe": 3,
+      "parameters": 2
+    },
+    {
+      "name": "area",
+      "start_line": 61,
+      "end_line": 61,
+      "loc": 1,
+      "mccabe": 1,
+      "parameters": 0
+    }
+  ],
+  "note": "Counted by hand. Lambdas belong to the function around them; an extension function's receiver and the types of a function-typed parameter are not parameters. Every `when` arm but `else` counts."
+}

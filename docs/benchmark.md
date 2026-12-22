@@ -102,7 +102,9 @@ on nothing but those results and the base model.
   they keep the published 4-star limits and the derived points.
 - Measurement changes in Open Axis (a resolver that finds more dependencies, a unit rule) change
   the results; a model names the Open Axis version its results were measured with, and a
-  recalibration is an ADR.
+  recalibration is an ADR. The results here predate
+  [ADR 0036](adr/0036-units-from-the-grammar.md), which corrected the units of C#, Kotlin, PHP and
+  Ruby, nine of the 31 systems; the ADR says how little the tables depend on them.
 
 ## The split benchmark
 

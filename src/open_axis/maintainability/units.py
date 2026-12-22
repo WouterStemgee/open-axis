@@ -16,12 +16,11 @@ from typing import Any
 
 import lizard
 from lizard_languages import CLikeReader, get_reader_for
-from lizard_languages.kotlin import KotlinReader
-from lizard_languages.tsx import TSXReader
 
 from open_axis import __version__
 from open_axis.core.cache import cache_dir, source_fingerprint
-from open_axis.maintainability import kotlin_reader, tsx_reader, unit_corrections
+from open_axis.dependencies.syntax import grammar_versions
+from open_axis.maintainability import grammar_units, lizard_readers, unit_corrections
 
 _RECEIVERS = frozenset({"self", "cls", "this"})
 
@@ -95,21 +94,12 @@ def extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts
     ``reader_path`` picks the reference extractor's language reader by a representative file name
     when the real extension is one it does not know (for example ``.mts``).
     """
-    recorder = _CodeLineRecorder()
-    builder = _Builder(path)
-    reader = _reader_for(reader_path or path)(builder)
-    tokens = reader.generate_tokens(text)
-    for processor in lizard.get_extensions([recorder]):
-        tokens = processor(tokens, reader)
-    for _ in reader(tokens, reader):
-        pass
-    lines = frozenset(recorder.lines - builder.uncounted)
-    source = text.split("\n")
     style = Path(reader_path or path).suffix.lower()
-    units = [
-        _unit(function, _qualified(function, source, style))
-        for function in builder.fileinfo.function_list
-    ]
+    lines, functions = _read(path, text, reader_path or path)
+    if style in grammar_units.LANGUAGES:
+        units = [_grammar_unit(scope, lines) for scope in grammar_units.read(style, text)]
+    else:
+        units = [_unit(function, _qualified(function, style)) for function in functions]
     jsx = Path(path).suffix.lower() in unit_corrections.JSX
     units = unit_corrections.corrected(units, unit_corrections.Source(text, style, lines, jsx))
     return SourceFacts(
@@ -117,13 +107,18 @@ def extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts
     )
 
 
-_OWN_READERS: dict[Any, Any] = {KotlinReader: kotlin_reader.Reader, TSXReader: tsx_reader.Reader}
-
-
-def _reader_for(path: str) -> Any:
-    """The reference extractor's reader for a file, with Open Axis's own Kotlin and TSX readers."""
-    reader = get_reader_for(path) or CLikeReader
-    return _OWN_READERS.get(reader, reader)
+def _read(path: str, text: str, reader_path: str) -> tuple[frozenset[int], list[Any]]:
+    """A file's lines of code and its functions, as the reference extractor reads them."""
+    recorder = _CodeLineRecorder()
+    builder = _Builder(path)
+    reader = get_reader_for(reader_path) or CLikeReader
+    reader = lizard_readers.OWN.get(reader, reader)(builder)
+    tokens = reader.generate_tokens(text)
+    for processor in lizard.get_extensions([recorder]):
+        tokens = processor(tokens, reader)
+    for _ in reader(tokens, reader):
+        pass
+    return frozenset(recorder.lines - builder.uncounted), builder.fileinfo.function_list
 
 
 def _unit_order(unit: Unit) -> tuple[int, str]:
@@ -141,20 +136,25 @@ def _unit(function: Any, name: str) -> Unit:
     )
 
 
-_PYTHON_CLASS = re.compile(r"^(?P<indent>[ \t]*)class\s+(?P<name>[A-Za-z_]\w*)")
+def _grammar_unit(scope: grammar_units.Scope, code_lines: frozenset[int]) -> Unit:
+    return Unit(
+        name=scope.qualified,
+        start_line=scope.start_line,
+        end_line=scope.end_line,
+        loc=len(scope.own_lines() & code_lines),
+        mccabe=scope.decisions + 1,
+        parameters=scope.parameters,
+    )
+
+
 _IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 
 
-def _qualified(function: Any, source: list[str], style: str) -> str:
-    """The unit's name, qualified with its class or receiver type where Lizard leaves it out."""
+def _qualified(function: Any, style: str) -> str:
+    """The unit's name, qualified with its receiver type where Lizard leaves it out."""
     name = str(function.name)
-    if style == ".py":
-        owners = _python_owners(source, int(function.start_line))
-        return ".".join([*owners, name]) if owners else name
-    if style == ".go":
-        receiver = _go_receiver(str(function.long_name))
-        return f"{receiver}.{name}" if receiver else name
-    return name
+    receiver = _go_receiver(str(function.long_name)) if style == ".go" else None
+    return f"{receiver}.{name}" if receiver else name
 
 
 def _go_receiver(long_name: str) -> str | None:
@@ -164,26 +164,6 @@ def _go_receiver(long_name: str) -> str | None:
     inner = re.sub(r"\[.*?\]", "", long_name[1 : long_name.index(")")])
     identifiers = _IDENTIFIER.findall(inner)
     return identifiers[-1] if identifiers else None
-
-
-def _python_owners(source: list[str], start_line: int) -> list[str]:
-    """The classes enclosing a Python ``def`` at ``start_line``, outermost first."""
-    owners: list[str] = []
-    limit = _indent(source[start_line - 1]) if start_line <= len(source) else 0
-    for line in reversed(source[: start_line - 1]):
-        if limit == 0:
-            break
-        if not line.strip() or _indent(line) >= limit or line.lstrip().startswith(("#", "@")):
-            continue
-        limit = _indent(line)
-        match = _PYTHON_CLASS.match(line)
-        if match:
-            owners.insert(0, match.group("name"))
-    return owners
-
-
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" \t"))
 
 
 def _parameter_count(names: list[str], count: int) -> int:
@@ -198,7 +178,7 @@ def _parameter_count(names: list[str], count: int) -> int:
 def _extractor() -> str:
     # The extractor is this subpackage's code: a change to it, released or not, starts a new cache.
     code = source_fingerprint(Path(__file__).parent)
-    return f"open-axis-{__version__}/{code}/lizard-{version('lizard')}"
+    return f"open-axis-{__version__}/{code}/lizard-{version('lizard')}/{grammar_versions()}"
 
 
 def cached_extract(path: str, text: str, reader_path: str | None = None) -> SourceFacts | None:

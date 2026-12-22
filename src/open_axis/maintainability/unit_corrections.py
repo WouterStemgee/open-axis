@@ -1,9 +1,7 @@
 """Corrections to the reference extractor where it deviates from SPEC §4 and §8, documented next
-to the fixtures in `tests/fixtures/units/`:
+to the fixtures in `tests/fixtures/units/`. `lizard_readers` and `tsx_reader` correct how it reads a
+file; the languages of `grammar_units` do not take their units from it at all (ADR 0036).
 
-- **PHP parameters.** Lizard merges a parameter with a default value into the next one and drops
-  heredoc markers, so `$a, $b = 1` counts 1. The declared parameters are counted from the source:
-  the top-level parts of the parameter list, with string literals and comments blanked.
 - **Scala ends.** Lizard ends a method on the line of the next token, which belongs to the next
   definition or the enclosing type. A braced body (`= {` or procedure syntax) ends at its own
   closing brace; an expression body (`= if (c) {...} else {...}`, `= x match {...}`) on the last
@@ -13,9 +11,6 @@ to the fixtures in `tests/fixtures/units/`:
   JSX, unit size leaves out the unit's lines that hold only JSX markup (ADR 0029); the unit's
   `markup` is their number, read by `tsx_reader` whichever reader counted the file's lines. Its
   LOC, complexity and parameters stay Lizard's. Fixtures: `sample.tsx`, `markup.tsx`, `logic.tsx`.
-- **Kotlin expression bodies.** Lizard ends one only at a few keywords, so a body followed by a
-  `companion object`, a modifier or a statement swallowed what came after it. Open Axis reads
-  Kotlin with its own reader, `kotlin_reader`, which ends the body where Kotlin does.
 """
 
 from __future__ import annotations
@@ -45,58 +40,16 @@ class Source:
 
     @cached_property
     def blanked(self) -> list[str]:
-        """Its lines, with string literals and comments blanked."""
-        return blanked(self.text, self.style).split("\n")
+        """The lines of a Scala file, with string literals and comments blanked."""
+        return _blanked(self.text).split("\n")
 
 
 def corrected(units: list[Unit], file: Source) -> list[Unit]:
     """The units of a file with the corrections for its language and, in TSX and JSX, the lines
     of JSX markup that unit size leaves out."""
-    units = _for_language(units, file)
-    return without_markup(units, file) if file.jsx else units
-
-
-def _for_language(units: list[Unit], file: Source) -> list[Unit]:
-    if file.style == ".php":
-        return [_php(unit, file) for unit in units]
     if file.style == ".scala":
-        return _without_nested([_scala(unit, file) for unit in units], file.code_lines)
-    return units
-
-
-# -- PHP --------------------------------------------------------------------------------------
-
-_SIGNATURE_LINES = 50
-_PHP_SIGNATURE = re.compile(r"\b(?:function|fn)\b[^(;{]*\(", re.IGNORECASE)
-_BRACKETS = {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}
-
-
-def _php(unit: Unit, file: Source) -> Unit:
-    text = "\n".join(file.blanked[unit.start_line - 1 : unit.start_line + _SIGNATURE_LINES])
-    opening = _PHP_SIGNATURE.search(text)
-    if opening is None:
-        return unit
-    parts = _segments(text, opening.end())
-    return replace(unit, parameters=sum(1 for part in parts if part.strip()))
-
-
-def _segments(text: str, position: int) -> list[str]:
-    """The top-level comma-separated parts of a bracketed list that opens just before
-    `position`."""
-    depth = 1
-    parts: list[str] = []
-    current: list[str] = []
-    for char in text[position:]:
-        depth += _BRACKETS.get(char, 0)
-        if depth == 0:
-            break
-        if char == "," and depth == 1:
-            parts.append("".join(current))
-            current = []
-        else:
-            current.append(char)
-    parts.append("".join(current))
-    return parts
+        units = _without_nested([_scala(unit, file) for unit in units], file.code_lines)
+    return without_markup(units, file) if file.jsx else units
 
 
 # -- Scala ------------------------------------------------------------------------------------
@@ -199,55 +152,43 @@ def without_markup(units: list[Unit], file: Source) -> list[Unit]:
     ]
 
 
-# -- string literals and comments -------------------------------------------------------------
+# -- Scala's string literals and comments ------------------------------------------------------
 
-_COMMON = r'"""|/\*|//|"|\'(?:\\.|[^\'\\\n])\'|\''
-_LITERALS = {
-    ".php": re.compile(r"#(?!\[)|" + _COMMON),  # `#[...]` is an attribute, not a comment
-    ".scala": re.compile(_COMMON),
-}
-# PHP heredoc and nowdoc: `<<<EOT` or `<<<'EOT'` up to the line that closes it (PHP 7.3+ allows
-# the closing label to be indented).
-_HEREDOC = re.compile(r"<<<[ \t]*([\"']?)([A-Za-z_]\w*)\1[^\n]*\n.*?^[ \t]*\2\b", re.S | re.M)
+_LITERAL = re.compile(r'"""|/\*|//|"|\'(?:\\.|[^\'\\\n])\'|\'')
 
 
-def blanked(text: str, style: str) -> str:
+def _blanked(text: str) -> str:
     """`text` with string literals and comments replaced by spaces, keeping line breaks, so the
-    braces, commas and `$` signs inside them do not count."""
-    if style == ".php":
-        text = _HEREDOC.sub(_spaces, text)
-    pattern = _LITERALS.get(style, _LITERALS[".scala"])
+    braces inside them do not count."""
     out: list[str] = []
     position = 0
-    while (match := pattern.search(text, position)) is not None:
+    while (match := _LITERAL.search(text, position)) is not None:
         out.append(text[position : match.start()])
-        close = _literal_end(text, match, style)
+        close = _literal_end(text, match)
         out.append(re.sub(r"[^\n]", " ", text[match.start() : close]))
         position = close
     out.append(text[position:])
     return "".join(out)
 
 
-def _spaces(match: re.Match[str]) -> str:
-    return re.sub(r"[^\n]", " ", match.group(0))
-
-
-def _line_end(text: str, position: int, style: str) -> int:
+def _line_end(text: str, position: int) -> int:
     newline = text.find("\n", position)
     return len(text) if newline < 0 else newline
 
 
-def _triple_end(text: str, position: int, style: str) -> int:
+def _triple_end(text: str, position: int) -> int:
     close = text.find('"""', position)
     return len(text) if close < 0 else close + 3
 
 
-def _block_comment_end(text: str, position: int, style: str) -> int:
+_COMMENT_MARK = re.compile(r"/\*|\*/")
+
+
+def _block_comment_end(text: str, position: int) -> int:
     """The end of a block comment; Scala's nest."""
-    marks = _COMMENT_MARK if style == ".scala" else _COMMENT_CLOSE
     depth = 1
     while depth:
-        found = marks.search(text, position)
+        found = _COMMENT_MARK.search(text, position)
         if found is None:
             return len(text)
         depth += 1 if found.group(0) == "/*" else -1
@@ -255,31 +196,26 @@ def _block_comment_end(text: str, position: int, style: str) -> int:
     return position
 
 
-_COMMENT_MARK = re.compile(r"/\*|\*/")
-_COMMENT_CLOSE = re.compile(r"\*/")
-_ENDS: dict[str, Callable[[str, int, str], int]] = {
-    "//": _line_end,
-    "#": _line_end,
-    "/*": _block_comment_end,
-    '"""': _triple_end,
-}
-
-
-def _literal_end(text: str, match: re.Match[str], style: str) -> int:
-    """Where the literal or comment that `match` opens ends (exclusive)."""
-    opener = match.group(0)
-    if opener in _ENDS:
-        return _ENDS[opener](text, match.end(), style)
-    if len(opener) > 1 or (opener == "'" and style == ".scala"):  # a character or symbol literal
-        return match.end()
-    return _quoted_end(text, match.end(), opener)
-
-
-def _quoted_end(text: str, position: int, quote: str) -> int:
-    """The end of a string opened by `quote`, honouring backslash escapes."""
+def _quoted_end(text: str, position: int) -> int:
+    """The end of a string, honouring backslash escapes."""
     while position < len(text):
         char = text[position]
         position += 2 if char == "\\" else 1
-        if char == quote:
+        if char == '"':
             return position
     return len(text)
+
+
+_ENDS: dict[str, Callable[[str, int], int]] = {
+    "//": _line_end,
+    "/*": _block_comment_end,
+    '"""': _triple_end,
+    '"': _quoted_end,
+}
+
+
+def _literal_end(text: str, match: re.Match[str]) -> int:
+    """Where the literal or comment that `match` opens ends (exclusive). A character or symbol
+    literal is the match itself."""
+    end = _ENDS.get(match.group(0))
+    return end(text, match.end()) if end else match.end()
