@@ -21,7 +21,7 @@ from open_axis.architecture.architecture import (
 )
 from open_axis.architecture.direction import layering
 from open_axis.architecture.direction.layering import BREAKING_LIMIT
-from open_axis.architecture.split_view import Given
+from open_axis.architecture.split.split_view import Given
 from open_axis.assessment.architecture_findings import Query, findings_report
 from open_axis.assessment.splits import split_report
 from open_axis.assessment.system import analyse_architecture, repository_area, working_snapshot

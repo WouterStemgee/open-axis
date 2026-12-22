@@ -14,7 +14,7 @@ from open_axis.architecture.architecture import (
     worst_view,
 )
 from open_axis.architecture.direction.layering import Scope, proposal_view, propose
-from open_axis.architecture.split_view import Given
+from open_axis.architecture.split.split_view import Given
 from open_axis.architecture.standing import FINDINGS_LIMIT
 from open_axis.assessment.architecture_findings import Query, findings_report
 from open_axis.assessment.splits import split_report

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from open_axis.architecture.architecture import ArchitectureResult
-from open_axis.architecture.split_view import Given, Sources, split_view
+from open_axis.architecture.split.split_view import Given, Sources, split_view
 from open_axis.core.config import Config
 from open_axis.maintainability.analysis import Snapshot
 from open_axis.roles.classify import settings_of

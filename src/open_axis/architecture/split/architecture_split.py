@@ -35,7 +35,7 @@ from typing import Any
 from open_axis.architecture.architecture import (
     Component,
 )
-from open_axis.architecture.split_roles import RoleGroup, Roles, role_groups, spelled
+from open_axis.architecture.split.split_roles import RoleGroup, Roles, role_groups, spelled
 from open_axis.core.rating import PERCENT
 from open_axis.dependencies.graph import DependencyGraph
 from open_axis.maintainability.components import cycles_of, entanglement

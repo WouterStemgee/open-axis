@@ -14,7 +14,7 @@ from open_axis.architecture.architecture import (
     Component,
     component_at,
 )
-from open_axis.architecture.architecture_split import (
+from open_axis.architecture.split.architecture_split import (
     Inputs,
     Proposal,
     check,

@@ -122,7 +122,7 @@ def _proposal(  # Any: TOML values
 ) -> tuple[list[str], Grouping, dict[str, int]]:
     """The proposal for the case, as a grouping of its files, with its cycles between groups
     and its groups without references inside."""
-    from open_axis.architecture.architecture_split import dependencies, propose  # noqa: PLC0415
+    from open_axis.architecture.split.architecture_split import dependencies, propose  # noqa: PLC0415
 
     inputs = _inputs(repo, case)
     found = propose(inputs)
@@ -139,7 +139,7 @@ def _proposal(  # Any: TOML values
 def _inputs(repo: Path, case: dict[str, Any]) -> Any:  # Any: TOML values; Inputs imported late
     """What the proposal reads. With hand groupings, the directory as it is: its loose files next
     to its subdirectories. Otherwise every module below the path counts as loose."""
-    from open_axis.architecture.architecture_split import Inputs  # noqa: PLC0415 - this checkout
+    from open_axis.architecture.split.architecture_split import Inputs  # noqa: PLC0415 - this checkout
 
     config, snapshot = _snapshot(repo, case)
     texts = {module.path: module.text for module in snapshot.source_modules()}
