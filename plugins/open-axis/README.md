@@ -15,7 +15,7 @@ This plugin connects your coding agent to [Open Axis](../../README.md), which ru
   - open source: `opensource_get_risks`, `opensource_get_vulnerabilities`;
   - `list_repositories`, when it serves several repositories.
 - **Skills.** `setup`, `change-feedback`, `diagnose`, `autofix`, `triage-findings`,
-  `explore-architecture` and `architecture-drift`.
+  `explore-architecture`, `architecture-drift` and `vibe-check`.
 - **Agents** (Claude Code).
   - `architecture-explorer` answers questions about code structure from the dependency graph.
   - `dependency-researcher` researches fixed versions, upgrade size and alternatives for one

@@ -14,6 +14,7 @@ import pytest
 from open_axis.agents.hooks import EVENTS, RUNTIMES
 from open_axis.agents.mcp_workspace import workspace_server
 from open_axis.core.config import DEFAULTS, load_config
+from open_axis.security.builtin_rules import STAND_IN_RULES
 
 ROOT = Path(__file__).parent.parent
 PLUGIN = ROOT / "plugins" / "open-axis"
@@ -125,6 +126,29 @@ def test_skills_have_frontmatter(skill: Path) -> None:
     frontmatter = text.split("---\n")[1]
     assert re.search(rf"^name: {re.escape(skill.name)}$", frontmatter, re.MULTILINE)
     assert re.search(r"^description: ", frontmatter, re.MULTILINE)
+
+
+@pytest.mark.parametrize("skill", SKILLS, ids=[path.name for path in SKILLS])
+def test_every_skill_is_documented(skill: Path) -> None:
+    assert f"`{skill.name}`" in (PLUGIN / "README.md").read_text(encoding="utf-8")
+    assert f"\n| `{skill.name}` |" in (ROOT / "docs" / "SPEC.md").read_text(encoding="utf-8")
+
+
+def _vibe_check() -> str:
+    return (PLUGIN / "skills" / "vibe-check" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_the_vibe_check_rubric_adds_up_to_100() -> None:
+    levels = re.findall(r"^\| [^|]+ \| 0 \| (\d+) \| (\d+) \| (\d+) \|$", _vibe_check(), re.M)
+    assert len(levels) == 6
+    assert all(int(some) < int(much) < int(full) for some, much, full in levels)
+    assert sum(int(full) for *_, full in levels) == 100
+
+
+def test_the_vibe_check_starts_from_rules_that_exist() -> None:
+    assert {rule.rsplit("/", 1)[-1] for rule in STAND_IN_RULES} <= set(
+        re.findall(r"`([a-z-]+)`", _vibe_check())
+    )
 
 
 def test_launcher_is_executable() -> None:

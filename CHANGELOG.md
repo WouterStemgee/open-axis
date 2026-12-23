@@ -19,6 +19,9 @@ drop. `--fail-on objectives` does not change.
   `placeholder-implementation` ("in a real app, this would go to the backend"). Test and demonstration
   code is left alone. Every check covers them, so an agent hears at the end of its turn that a feature
   it called done does not work yet (ADR 0042).
+- **A vibe check.** The skill `/open-axis:vibe-check` scores how vibe coded an application feels, from 0
+  to 100, with evidence for every point, and names the defects worth fixing. It is the agent's
+  judgement: no rating, objective or CI gate uses it.
 
 ## [0.15.0] - 2026-12-23
 

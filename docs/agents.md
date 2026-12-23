@@ -39,6 +39,11 @@ install the plugin:
 The plugin brings the hooks (prompt nudges and the end-of-turn change check), the MCP server and the
 skills. Run `/open-axis:setup` once per repository.
 
+For fun, and for a real list of fakes, run `/open-axis:vibe-check` on an application with a user
+interface. It scores how vibe coded the application feels, from 0 (hand-crafted) to 100 (pure prompt
+soup), with a file and line for every point, and names the few defects worth fixing. The score is the
+agent's judgement, not an Open Axis rating, and says nothing about who wrote the code.
+
 To use only the MCP server, without the plugin:
 
 ```bash
