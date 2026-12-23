@@ -30,6 +30,7 @@ from open_axis.roles import casing, mixed, modules
 from open_axis.roles.classify import settings_of as role_settings
 from open_axis.roles.touched import Found, Touched
 from open_axis.security import findings_models, scanners
+from open_axis.security.builtin_rules import STAND_IN_RULES
 from open_axis.security.security import FINDINGS_MODELS, above
 
 # Rules of the architecture model that run on their own, without its verdict (SPEC §11.1): facts
@@ -38,9 +39,14 @@ CODE_BREAKDOWN = breakdown.RULE
 MIXED_ROLES = mixed.RULE
 DEPENDENCY_RULES = (architecture_rules.UNDESIRABLE, architecture_rules.CYCLIC)
 ARCHITECTURE_RULES = (CODE_BREAKDOWN, MIXED_ROLES, *DEPENDENCY_RULES)
+# The reliability model's rules on stand-in code, which run on their own in the same way: whoever
+# wrote a simulated call knows that it is one.
+STAND_INS = "stand-ins"
 # What a check covers when nobody chooses: `open-axis check`, the git hooks, the MCP tool and,
 # unless configured otherwise, the stop hook.
-DEFAULT_CHECKS = ("maintainability", *ARCHITECTURE_RULES, "security", "open-source")
+DEFAULT_CHECKS = ("maintainability", *ARCHITECTURE_RULES, "security", STAND_INS, "open-source")
+# The checks that each model already includes.
+_INCLUDED = {"architecture": ARCHITECTURE_RULES, "reliability": (STAND_INS,)}
 # The rules on file roles, a heuristic: their findings never fail a check through `--fail-on`
 # with a severity (SPEC §11.4).
 ROLE_RULES = (mixed.RULE, modules.RULE, casing.RULE)
@@ -156,8 +162,8 @@ def run_check(
     *,
     models: tuple[str, ...] = DEFAULT_CHECKS,
 ) -> CheckResult:
-    """Run the change check for the requested models, and for the `ARCHITECTURE_RULES` that are
-    requested without the architecture model."""
+    """Run the change check for the requested models, and for the `ARCHITECTURE_RULES` and
+    `STAND_INS` that are requested without their model."""
     result = CheckResult(change, model.label, [], [], [], [], {})
     check = _Check(repo, config, change, snapshots(repo, change, config, model))
     result.notes += _unmeasured(check)
@@ -168,10 +174,9 @@ def run_check(
 
 
 def _requested(models: tuple[str, ...]) -> tuple[str, ...]:
-    """The checks to run: the architecture model already includes its rules."""
-    if "architecture" in models:
-        return tuple(name for name in models if name not in ARCHITECTURE_RULES)
-    return models
+    """The checks to run: a requested model already includes its rules."""
+    included = {name for model in models for name in _INCLUDED.get(model, ())}
+    return tuple(name for name in models if name not in included)
 
 
 @dataclass(frozen=True)
@@ -243,6 +248,15 @@ def _check_findings_model(check: _Check, model: str, result: CheckResult) -> Non
         detail = f"secrets were not checked; {verdict.detail}"
         verdict = Verdict(model, "unknown", failed=True, detail=detail)
     result.verdicts.append(verdict)
+
+
+def _check_stand_ins(check: _Check, _model: str, result: CheckResult) -> None:
+    """The reliability model's `STAND_IN_RULES` on their own: findings, and no verdict."""
+    introduced, fixed, _ = findings_models.change_findings(
+        check.repo, check.config, check.change, check.sides, model="reliability"
+    )
+    result.findings += [finding for finding in introduced if finding.rule in STAND_IN_RULES]
+    result.resolved += [finding for finding in fixed if finding.rule in STAND_IN_RULES]
 
 
 def _findings_verdict(model: str, introduced: list[Finding], objective: str) -> Verdict:
@@ -372,5 +386,6 @@ _CHECKS: tuple[tuple[str, Callable[[_Check, str, CheckResult], None]], ...] = (
     (MIXED_ROLES, _check_mixed_roles),
     *((rule, _check_dependency_rule) for rule in DEPENDENCY_RULES),
     *((name, _check_findings_model) for name in FINDINGS_MODELS),
+    (STAND_INS, _check_stand_ins),
     ("open-source", _check_open_source),
 )

@@ -18,8 +18,9 @@ tells the agent exactly what *its own change* made worse, at the moment it can s
 
 - **Change guardrail.** When your agent finishes a turn, Open Axis compares the changed code with
   the base revision and hands the agent a short, prioritised list of what got worse: secrets and
-  security findings on new lines, units that grew too long or too complex, new duplication, new
-  dependency cycles, risky new packages. The agent fixes them or says why not. Commits and pushes
+  security findings on new lines, calls that are only simulated, units that grew too long or too
+  complex, new duplication, new dependency cycles, risky new packages. The agent fixes them or says
+  why not. Commits and pushes
   are never blocked, and the agent is handed findings at most once per prompt.
 - **An open quality model.** Ratings for maintainability and architecture, and findings for
   security, reliability and open-source health. Every definition and threshold is in the
@@ -69,7 +70,7 @@ open-axis: failed (base main, model open-axis-2026.2)
    Split the unit into smaller units that each do one thing, named after what they do.
 
 not run: cycles between components (only one top-level component: shop; set project.source_roots or maintainability.component_depth to look inside it)
-not checked: reliability, and new dependencies between components (name them: --models reliability,architecture)
+not checked: reliability beyond stand-in code, and new dependencies between components (name them: --models reliability,architecture)
 
 Fix the cause. Do not split code arbitrarily, suppress rules, or change tests to make findings disappear. If you leave a finding, say why.
 ```

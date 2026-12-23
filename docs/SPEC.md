@@ -1330,6 +1330,23 @@ The built-in `reliability/open-axis/swallowed-exception` rule reports an empty `
 on the line above the `try` it closes. An empty catch inside a string literal on its line (an
 inline script) is not code and is not reported.
 
+**Stand-in code** takes the place of work it does not do: a form that waits two seconds and then says
+the booking was submitted. Two built-in rules report it ([ADR 0042](adr/0042-stand-in-code.md)). They
+read comments, in every supported language, because whoever writes a stand-in usually says so:
+
+- `reliability/open-axis/simulated-call` (`medium`): a comment opens by saying that a call to a
+  service (an API, a request, a payment, saving, …), or the wait for one, is simulated or pretended,
+  or that a call or delay is faked or mocked. "TODO:", "for now" and "we'll" may come first.
+- `reliability/open-axis/placeholder-implementation` (`low`): a comment says what happens "in a real
+  app" (or an actual or real-world application, implementation, project, product, scenario, system or
+  service), or a JavaScript or TypeScript `alert` says so to the user.
+
+A comment is a line without code, which includes the lines of a Python docstring, or what follows a
+comment marker outside the string literals of a line with code. The finding is located at the comment.
+Both rules leave test code alone, and demonstration code, whose purpose is to simulate: files below a
+directory named `example`, `demo`, `sample`, `tutorial`, `playground`, `showcase`, `mock` or `fixture`
+(also in the plural, in any case, or after an underscore) or `stories`, and `*.stories.*` files.
+
 ### 9.5 Open-source health
 
 #### 9.5.1 Inventory
@@ -1740,10 +1757,12 @@ worse, and does the change meet the objectives?*
 
 When nobody names models, a check covers the maintainability, security and open-source models, and
 four rules of the architecture model on their own, without its verdict: `cyclic-dependency`,
-`undesirable-dependency`, `code-breakdown` and `mixed-roles`. This default is the same for
+`undesirable-dependency`, `code-breakdown` and `mixed-roles`; and, in the same way, the two rules
+of the reliability model on stand-in code ([§9.4](#94-reliability)). This default is the same for
 `open-axis check`, the git hooks, `check_changes` and the stop hook
-([ADR 0040](adr/0040-what-a-check-covers-by-default.md)). `open-axis check` then notes what it did
-not cover: new dependencies between components, bypassed gateways and reliability.
+([ADR 0040](adr/0040-what-a-check-covers-by-default.md),
+[ADR 0042](adr/0042-stand-in-code.md)). `open-axis check` then notes what it did not cover: new
+dependencies between components, bypassed gateways and the rest of reliability.
 
 ### 11.2 Matching units
 
@@ -1843,7 +1862,7 @@ open-axis hook <event> --runtime <claude-code|codex|generic>
 | `session-start` | Records the session's starting `HEAD`. Adds no context unless `agent.session_context = true`. |
 | `prompt` | Adds the enabled nudges ([§12.4](#124-nudges)) and any report queued by an earlier `notify`-mode stop, as additional context for the agent. |
 | `post-edit` | Off by default. When `agent.post_edit = true`, measures the edited file's units only (no scanners) and returns new unit findings as context. Budget 2 seconds. |
-| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers the models of `agent.models` (default: maintainability, security and open-source) and four rules of the architecture model on their own ([§11.3](#113-findings-in-a-change)): new cycles between components; dependencies that a configured rule forbids; unless `agent.code_breakdown = false`, code breakdown (a file the session added to a directory over the limit of loose files), and unless `agent.mixed_roles = false`, mixed roles (a directory the session made mix view and model files, or mix more of them). |
+| `stop` | Runs the change check if the session touched the repository ([§7.3](#73-session-scope)), then acts according to `agent.mode` ([ADR 0003](adr/0003-advisory-by-default.md)). The check covers the models of `agent.models` (default: maintainability, security and open-source) and four rules of the architecture model on their own ([§11.3](#113-findings-in-a-change)): new cycles between components; dependencies that a configured rule forbids; unless `agent.code_breakdown = false`, code breakdown (a file the session added to a directory over the limit of loose files), and unless `agent.mixed_roles = false`, mixed roles (a directory the session made mix view and model files, or mix more of them). It also covers the reliability rules on stand-in code ([§9.4](#94-reliability)), which `reliability.disabled_rules` switches off. |
 
 Stop behaviour per mode:
 
@@ -2585,6 +2604,7 @@ trademarks of their owners. "Covered" means "the same kind of capability", not "
 | Capability | Open Axis | Milestone |
 |---|---|---|
 | AI-generated code detection | Not planned before 1.0: needs an open, well-labelled training corpus; to be proposed as an ADR | — |
+| Stand-in code: simulated calls and placeholders | Yes, whoever wrote it ([§9.4](#94-reliability)) | 0.16.0 |
 | AI-generated explanations | Equivalent: the agent explains findings using the MCP tools; the engine stays deterministic | M2 |
 | Hotspots | Yes: change activity in prioritised findings and in the overview | M6 |
 | IDE extensions | Equivalent: SARIF output for IDE SARIF viewers; the agent integration | M1 |

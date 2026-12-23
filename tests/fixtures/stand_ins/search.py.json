@@ -1,0 +1,4 @@
+[
+  { "line": 9, "rule": "reliability/open-axis/placeholder-implementation", "severity": "low" },
+  { "line": 12, "rule": "reliability/open-axis/simulated-call", "severity": "medium" }
+]

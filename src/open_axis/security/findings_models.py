@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple
@@ -22,7 +22,7 @@ from open_axis.core import files
 from open_axis.core.config import Config
 from open_axis.core.findings import SECRET_RULE, Finding, severity_rank
 from open_axis.core.git import Change
-from open_axis.maintainability.analysis import Snapshot
+from open_axis.maintainability.analysis import AnalysedFile, Snapshot
 from open_axis.security import builtin_rules, manual, scanners
 from open_axis.security.builtin_rules import SourceFile
 from open_axis.security.deadlines import Deadline, deadlines
@@ -86,13 +86,23 @@ def secret_scope(snapshot: Snapshot, config: Config, path: str) -> bool:
 
 def source_files(snapshot: Snapshot, config: Config, model: str) -> list[SourceFile]:
     """The code files a model's built-in rules read."""
-    return [
-        SourceFile(item.path, item.file.language.name, item.lines, item.facts.code_lines)
-        for item in snapshot.files.values()
-        if item.facts is not None
-        and item.file.language is not None
-        and in_scope(snapshot, config, model, item.path)
-    ]
+    scoped = (path for path in snapshot.files if in_scope(snapshot, config, model, path))
+    return _sources(snapshot, ((path, path) for path in scoped))
+
+
+def _sources(snapshot: Snapshot, named: Iterable[tuple[str, str]]) -> list[SourceFile]:
+    """The files at the given paths that are code Open Axis reads, each under the name that
+    findings give it."""
+    sources = (_source(snapshot.files[path], name) for path, name in named)
+    return [source for source in sources if source is not None]
+
+
+def _source(item: AnalysedFile, name: str) -> SourceFile | None:
+    if item.facts is None or item.file.language is None:
+        return None
+    production = item.file.category is Category.PRODUCTION
+    shipped = production and not builtin_rules.demonstrates(item.path)
+    return SourceFile(name, item.file.language.name, item.lines, item.facts.code_lines, shipped)
 
 
 def lines_reader(snapshot: Snapshot, repo: Path) -> scanners.LinesOf:
@@ -434,15 +444,7 @@ def _changed_files(
     snapshot: Snapshot, config: Config, model: str, kept: Mapping[str, str], *, use_base: bool
 ) -> list[SourceFile]:
     """The changed files of one version, named by their working path."""
-    files = []
-    for work_path, base_path in kept.items():
-        path = base_path if use_base else work_path
-        item = snapshot.files.get(path)
-        if item is None or item.facts is None or item.file.language is None:
-            continue
-        if not in_scope(snapshot, config, model, path):
-            continue
-        files.append(
-            SourceFile(work_path, item.file.language.name, item.lines, item.facts.code_lines)
-        )
-    return files
+    named = ((base if use_base else work, work) for work, base in kept.items())
+    return _sources(
+        snapshot, (pair for pair in named if in_scope(snapshot, config, model, pair[0]))
+    )

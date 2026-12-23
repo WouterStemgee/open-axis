@@ -60,7 +60,8 @@ SpotBugs) are import-only: run them in your own build and import their SARIF.
 
 The built-in rules favour precision over recall. They match single lines of code, skipping comments
 and blank lines.
-Text inside a string literal is not code, so only the credential rule looks there.
+Text inside a string literal is not code, so only the credential rule looks there. The two rules on
+[stand-in code](#stand-in-code) read comments instead.
 
 | Rule | CWE | Severity | Languages |
 |---|---|---|---|
@@ -75,6 +76,8 @@ Text inside a string literal is not code, so only the credential rule looks ther
 | `reliability/open-axis/bare-except` | 396 | low | Python |
 | `reliability/open-axis/mutable-default-argument` | 665 | low | Python |
 | `reliability/open-axis/swallowed-exception` | 390 | low | Python, JavaScript, TypeScript |
+| `reliability/open-axis/simulated-call` | 670 | medium | all |
+| `reliability/open-axis/placeholder-implementation` | 670 | low | all |
 
 `open-axis explain <rule>` shows a rule's definition and how to fix it.
 
@@ -96,6 +99,34 @@ A swallowed exception (`except KeyError: pass`, `catch {}`) is not flagged when 
 after it on its line, on the line above it, or on the line above the `try` it closes. Nor is an
 empty catch inside a string on its line, such as an inline script a page writes into its HTML.
 
+### Stand-in code
+
+Stand-in code looks finished but does not do its work. It usually says so in a comment, and that is
+what these rules read:
+
+```ts
+const submit = async () => {
+  // Simulate API call                                    ← simulated-call
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  alert("Booking submitted!");
+};
+
+localStorage.setItem("settings", json); // in a real app, this goes to the backend
+//                                         ↑ placeholder-implementation
+```
+
+Every check reports new stand-ins, also at the end of an agent's turn, without the rest of the
+reliability model. The fix is to do the work, or to tell the user that the feature does not work yet.
+Deleting the comment hides the finding and fixes nothing.
+
+Test code and demonstration code (directories such as `examples/`, `demo/` and `mocks/`, and
+`*.stories.*` files) may simulate. When simulating is what your program does, switch the rule off:
+
+```toml
+[reliability]
+disabled_rules = ["reliability/open-axis/simulated-call"]
+```
+
 ## Scope
 
 Findings come from production and test code, plus the files matching `security.include` (or
@@ -111,6 +142,7 @@ is a secret, the merged finding is `security/secret`.
 
 ## In the change check
 
+Without `--models`, a check covers security and, of reliability, only [stand-in code](#stand-in-code).
 `open-axis check --models security,reliability` does three things:
 
 - It runs the built-in rules on both versions of the changed files.
