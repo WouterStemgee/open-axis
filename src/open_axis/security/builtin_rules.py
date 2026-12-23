@@ -2,7 +2,8 @@
 
 A small rule set chosen for precision over recall. Rules match single lines of code (comments and
 blank lines are skipped) with patterns per language; text inside a string literal is not code, so
-only the credential rule looks there. Their IDs are stable whichever engine runs
+only the credential rule looks there. The stand-in rules read comments instead: code that takes the
+place of work it does not do usually says so. Their IDs are stable whichever engine runs
 them: `security/open-axis/<rule>` and `reliability/open-axis/<rule>`. Severities here apply until
 the CWE benchmark gives a finding its score (SPEC §9.3.3).
 """
@@ -63,6 +64,8 @@ class Rule:
     in_strings: bool = False  # whether a match wholly inside a string literal counts
     # Clears a match from the lines around it: the lines and the 1-based line number.
     cleared: Callable[[Sequence[str], int], bool] | None = None
+    comments: tuple[re.Pattern[str], ...] = ()  # patterns on comments, in every language
+    shipped_only: bool = False  # leaves test and demonstration code alone
 
     @property
     def rule_id(self) -> str:
@@ -84,11 +87,25 @@ class Rule:
 
     def reports(self, source: SourceFile, number: int) -> bool:
         """Whether the rule reports a line, its surroundings considered."""
-        if number > len(source.lines) or not self.matches(
-            source.language, source.lines[number - 1]
-        ):
+        if not (self._in_code(source, number) or self._in_comment(source, number)):
             return False
         return self.cleared is None or not self.cleared(source.lines, number)
+
+    def likely_in(self, source: SourceFile, text: str) -> bool:
+        """Whether the rule can report the file: a pattern that matches a line matches the whole
+        text too, so one search of the text spares most files most rules."""
+        if self.shipped_only and not source.shipped:
+            return False
+        return any(pattern.search(text) for pattern in (*self.of(source.language), *self.comments))
+
+    def _in_code(self, source: SourceFile, number: int) -> bool:
+        return number in source.code_lines and self.matches(
+            source.language, source.lines[number - 1]
+        )
+
+    def _in_comment(self, source: SourceFile, number: int) -> bool:
+        said = source.comment_on(number) if self.comments else ""
+        return any(pattern.search(said) for pattern in self.comments)
 
     def _kept(self, line: str) -> bool:
         """No `unless` pattern clears the line, and every `requires` pattern is on it."""
@@ -174,6 +191,25 @@ def _try_line(lines: Sequence[str], number: int) -> int:
 def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
+
+# -- stand-in code ------------------------------------------------------------------------------
+
+# How a comment opens, and the words that may come before the verb.
+_OPENS = (
+    r"(?i)(?:^[ \t]*|[/*#({][ \t]*)"
+    r"(?:todo:?\s+)?(?:for now,?\s+)?(?:(?:we(?:'ll| will)?|just)\s+)*"
+)
+_ARTICLES = r"(?:(?:an?|the|some|this|async|slow|real|remote|external|empty|successful)\s+)*"
+# The work that is only simulated: a call to something outside the program, or the wait for it.
+_SERVICE = (
+    r"(?:api|backend|server|network|https?|database|db|requests?|responses?|fetch\w*|uploads?|"
+    r"uploading|payments?|purchases?|checkout|e-?mails?|submission|submitting|sending|saving|"
+    r"loading|processing|delay|latency)\b"
+)
+_REAL_APP = (
+    r"(?i:\bin (?:an? )?(?:real|actual)(?:[- ](?:world|life))? "
+    r"(?:app|application|implementation|project|product|scenario|system|service)\b)"
+)
 
 _SQL = r"(?i:\b(?:select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from)\b)"
 
@@ -349,8 +385,38 @@ RULES: tuple[Rule, ...] = (
         },
         cleared=_explained,
     ),
+    Rule(
+        "reliability",
+        "simulated-call",
+        "A call that is only simulated, as its comment says: nothing is sent, saved or paid.",
+        (670,),
+        "medium",
+        {},
+        comments=_p(
+            _OPENS + r"(?:simulat(?:e|es|ing)|pretend(?:s|ing)?(?: to)?)\s+" + _ARTICLES + _SERVICE,
+            _OPENS + r"(?:fak(?:e|es|ing)|mock(?:s|ing)?)\s+" + _ARTICLES + r"(?:\w+\s+)?"
+            r"(?:calls?|delay|latency)\b",
+        ),
+        shipped_only=True,
+    ),
+    Rule(
+        "reliability",
+        "placeholder-implementation",
+        "Code that stands in for what, in its own words, a real application would do.",
+        (670,),
+        "low",
+        {SCRIPT: _p(r"\balert\(\s*['\"`][^'\"`]*" + _REAL_APP)},
+        comments=_p(_REAL_APP),
+        shipped_only=True,
+    ),
 )
 RULES_BY_ID = {rule.rule_id: rule for rule in RULES}
+# Code that takes the place of work it does not do. A change check reports these rules on their
+# own when nobody names models (SPEC §11.1).
+STAND_IN_RULES = (
+    "reliability/open-axis/simulated-call",
+    "reliability/open-axis/placeholder-implementation",
+)
 
 _GUIDANCE = {
     "hardcoded-credential": "Read the value from the environment or a secret store, rotate the "
@@ -374,6 +440,11 @@ _GUIDANCE = {
     "the function.",
     "swallowed-exception": "Handle the exception, log it, or let it propagate; if ignoring it "
     "is right, say why in a comment.",
+    "simulated-call": "Make the real call and show its real result. If you cannot, never show "
+    "success: make the feature say it does not work yet, and tell the user. Removing the comment "
+    "fixes nothing.",
+    "placeholder-implementation": "Build what the comment says is missing, or tell the user what "
+    "does not work yet. Removing the comment fixes nothing.",
 }
 for _rule in RULES:
     register(
@@ -393,6 +464,11 @@ register(
 )
 
 
+_HASH = re.compile(r"#.*$")
+_SLASHES = re.compile(r"(?://|/\*).*$")
+_COMMENT_MARKERS = {"python": _HASH, "ruby": _HASH, "php": _TRAILING_COMMENT}
+
+
 @dataclass(frozen=True)
 class SourceFile:
     """A file to scan: its path, language, lines and the line numbers that hold code."""
@@ -401,6 +477,31 @@ class SourceFile:
     language: str
     lines: Sequence[str]
     code_lines: frozenset[int]
+    shipped: bool = True  # part of the product: neither test nor demonstration code
+
+    def comment_on(self, number: int) -> str:
+        """The comment on a line (SPEC §9.4): a line without code as a whole, which includes the
+        lines of a Python docstring; else what follows a marker outside every string literal."""
+        line = self.lines[number - 1]
+        if number not in self.code_lines:
+            return line
+        blanked = _STRING.sub(lambda literal: " " * len(literal.group()), line)
+        found = _COMMENT_MARKERS.get(self.language, _SLASHES).search(blanked)
+        return line[found.start() :] if found else ""
+
+
+# Directories, and Storybook's files, whose code shows how something looks or works: simulating a
+# service is their purpose.
+_DEMONSTRATION = re.compile(
+    r"(?:^|/)(?:_?(?:examples?|demos?|samples?|tutorials?|playgrounds?|showcases?|stories|"
+    r"mocks?|fixtures?)/|[^/]+\.stories\.\w+$)",
+    re.IGNORECASE,
+)
+
+
+def demonstrates(path: str) -> bool:
+    """Whether a path holds demonstration code (SPEC §9.4)."""
+    return _DEMONSTRATION.search(path) is not None
 
 
 def scan(
@@ -421,9 +522,9 @@ def _rules(model: str, disabled: frozenset[str]) -> list[Rule]:
 
 
 def _hits(source: SourceFile, rules: list[Rule]) -> list[Hit]:
-    """Each rule that reports a code line of the file, line by line."""
+    """Each rule that reports a line of the file, line by line."""
     likely = _likely(source, rules)
-    numbers = sorted(source.code_lines) if likely else ()
+    numbers = range(1, len(source.lines) + 1) if likely else ()
     return [
         (rule, source, number)
         for number in numbers
@@ -433,12 +534,8 @@ def _hits(source: SourceFile, rules: list[Rule]) -> list[Hit]:
 
 
 def _likely(source: SourceFile, rules: list[Rule]) -> list[Rule]:
-    """The rules that can report the file: a pattern that matches a line matches the whole text
-    too, so one search of the text spares most files most rules."""
     text = "\n".join(source.lines)
-    return [
-        rule for rule in rules if any(pattern.search(text) for pattern in rule.of(source.language))
-    ]
+    return [rule for rule in rules if rule.likely_in(source, text)]
 
 
 def _fingerprints(hits: list[Hit], sources: list[SourceFile]) -> list[str]:

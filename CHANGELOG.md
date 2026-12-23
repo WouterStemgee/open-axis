@@ -8,6 +8,18 @@ contain breaking changes; they are called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+**Before you upgrade.** `open-axis check`, the git hooks and the stop hook now report new stand-in
+code. A CI gate with `--fail-on medium` or `--fail-on low` may fail on it, and a reliability rating may
+drop. `--fail-on objectives` does not change.
+
+### Added
+
+- **Code that only pretends to work is reported.** Two reliability rules find stand-in code by what its
+  comments admit: `simulated-call` ("Simulate API call", then a wait and a success message) and
+  `placeholder-implementation` ("in a real app, this would go to the backend"). Test and demonstration
+  code is left alone. Every check covers them, so an agent hears at the end of its turn that a feature
+  it called done does not work yet (ADR 0042).
+
 ## [0.15.0] - 2026-12-23
 
 **Before you upgrade.** Ratings move, without a change to your code, because the default model is now

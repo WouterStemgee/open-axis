@@ -59,3 +59,4 @@ ADRs are never deleted. They are the project's memory of *why*.
 | [0038](0038-one-answer-on-file-roles.md) | One answer on file roles for findings and split proposals | Accepted |
 | [0040](0040-what-a-check-covers-by-default.md) | A check covers security, dependencies and cycles by default | Accepted |
 | [0041](0041-recalibrated-model.md) | Recalibrate the maintainability tables: open-axis-2026.2 | Accepted |
+| [0042](0042-stand-in-code.md) | Report code that stands in for work it does not do | Accepted |

@@ -14,9 +14,10 @@ Run the change check and explain the result in terms of the code.
 
 ## Which models
 
-Take them from `$ARGUMENTS` or the request. With none named, use
-`maintainability,security,open-source`. Add `architecture` and `reliability` when the user asks for
-them or for everything. Say which models you did not check.
+Take them from `$ARGUMENTS` or the request. With none named, leave `--models` out: the check then
+covers maintainability, security and open-source health, and the rules of the other models that need
+no judgement (new cycles, forbidden dependencies, simulated calls). Name `architecture` and
+`reliability` too when the user asks for them or for everything. Say which models you did not check.
 
 ## Steps
 

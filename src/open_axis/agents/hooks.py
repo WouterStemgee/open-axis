@@ -18,6 +18,7 @@ from open_axis.assessment.change import (
     CODE_BREAKDOWN,
     DEPENDENCY_RULES,
     MIXED_ROLES,
+    STAND_INS,
     CheckResult,
     detect_change,
     run_check,
@@ -308,12 +309,14 @@ def _stop_check(call: HookCall, state: SessionState) -> tuple[CheckResult | None
 
 
 def _stop_models(config: Config) -> tuple[str, ...]:
-    """The models of `agent.models`; new cycles and forbidden dependencies; and the code-breakdown
-    and mixed-roles rules unless `agent.code_breakdown` or `agent.mixed_roles` is off."""
+    """The models of `agent.models`; new cycles, forbidden dependencies and stand-in code; and the
+    code-breakdown and mixed-roles rules unless `agent.code_breakdown` or `agent.mixed_roles` is
+    off."""
     rules = {CODE_BREAKDOWN: "code_breakdown", MIXED_ROLES: "mixed_roles"}
     return (
         *config.get("agent", "models"),
         *DEPENDENCY_RULES,
+        STAND_INS,
         *(rule for rule, key in rules.items() if config.get("agent", key)),
     )
 

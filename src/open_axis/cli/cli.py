@@ -225,7 +225,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 _NOT_COVERED = (
-    "not checked: reliability, and new dependencies between components "
+    "not checked: reliability beyond stand-in code, and new dependencies between components "
     "(name them: --models reliability,architecture)"
 )
 
