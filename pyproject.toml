@@ -36,9 +36,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-    "lizard==1.26.1", # pinned: it is the reference extractor (SPEC §8), and a patch release moves numbers
+    "lizard==1.26.2", # pinned: it is the reference extractor (SPEC §8), and a patch release moves numbers
     "tree-sitter>=0.25,<0.28",
-    "tree-sitter-c-sharp>=0.23,<0.25",
+    "tree-sitter-c-sharp>=0.23,<0.26",
     "tree-sitter-go>=0.25,<0.26",
     "tree-sitter-java>=0.23,<0.24",
     "tree-sitter-javascript>=0.25,<0.26",
